@@ -57,7 +57,7 @@ Le logo principal intégré à la présentation et gluck_one_app/assets/logo.png
 - **Builds Flutter après les changements :** APK Android debug recompilé avec succès (164 922 682 octets; 20,7 s); EXE Windows debug recompilé avec succès (15,0 s). Ces builds prouvent la compilation, pas l’installation sur un appareil ni la préparation à la distribution.
 - Aucun paiement réel ni changement de service distant n’a été effectué. Aucune migration Supabase n’a été appliquée.
 
-Les tests de cette mise à jour ont été exécutés après les changements de code locaux. Le commit documentaire antérieur est df0d3ba1be4700d19a153166b00dd68c9078a0b4; les modifications de développement présentées ici sont encore locales à la date de ce rapport.
+Les tests de cette mise à jour ont été exécutés après les changements de code. Le commit de développement `4b92f7c` et le commit documentaire de comparaison `fdf9d8a` ont été poussés normalement sur `main`; `origin/main` a été relu et correspondait à `fdf9d8a7cd58d1dea52a10a1cca36705c0f634e8`. GitHub CLI n’est pas installé dans cet environnement, donc aucun état CI postérieur à ces commits n’a pu être vérifié.
 
 ## Écarts qui bloquent une promesse commerciale
 

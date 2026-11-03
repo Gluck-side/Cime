@@ -20,7 +20,8 @@ type AuditEntry = {id:string;actor_id:string|null;actor_name:string|null;action:
 type Integration = {id:string;name:string;configured:boolean;status:string;configuration_source:string|null;test_available:boolean;details:string;environment?:string};
 type Health = {status:string;version:string;checked_at:string;services:{backend:{status:string;checked_at:string};database:{status:string;checked_at:string}}};
 type CheckResult = {service:string;status:string;checked_at:string;message:string};
-type Tab = 'overview'|'integrations'|'subscriptions'|'plans'|'users'|'workspaces'|'payments'|'audit'|'platform';
+type PaymentProvider = {provider:string;active_provider:string|null;enabled_for_new_payments:boolean;environment:string;currency:string;credentials_configured:boolean;connection_status:string;last_checked_at:string|null;configuration_source:string;payment_methods_status:string;payment_methods_message:string;legacy_providers:{provider:string;new_payments_enabled:boolean;purpose:string}[];updated_at:string|null;updated_by:string|null};
+type Tab = 'overview'|'integrations'|'payment_configuration'|'subscriptions'|'plans'|'users'|'workspaces'|'payments'|'audit'|'platform';
 
 class ApiError extends Error {
   status: number;
@@ -45,6 +46,7 @@ function App() {
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
   const [audit, setAudit] = useState<AuditEntry[]>([]);
   const [integrations, setIntegrations] = useState<Integration[]>([]);
+  const [paymentProvider, setPaymentProvider] = useState<PaymentProvider|null>(null);
   const [checks, setChecks] = useState<Record<string,CheckResult>>({});
   const [tab, setTab] = useState<Tab>('overview');
   const [notice, setNotice] = useState('');
@@ -90,6 +92,7 @@ function App() {
       request<Feature[]>('/admin/feature-registry'), request<{grace_days:number}>('/admin/subscription-settings'),
       request<Workspace[]>('/admin/workspaces'),
       request<AdminProfile>('/me'), request<{configured:boolean;whatsapp_number:string|null}>('/admin/support/contact'),
+      request<PaymentProvider>('/admin/payment-provider'),
     ]);
     const expired = results.some(result => result.status === 'rejected' && result.reason instanceof ApiError && result.reason.status === 401);
     if (expired) {
@@ -125,6 +128,7 @@ function App() {
     apply(10,setWorkspaces,'Espaces de travail');
     apply(11,setAdminProfile,'Profil administrateur');
     apply(12,(value:{configured:boolean;whatsapp_number:string|null})=>setSupportNumber(value.whatsapp_number||''),'Contact assistance');
+    apply(13,setPaymentProvider,'Configuration des paiements');
     if (errors.length) setNotice(`Certaines données ne sont pas disponibles. ${errors.join(' · ')}`);
     setBusy(false);
   }
@@ -189,6 +193,17 @@ function App() {
     } catch(error) { setNotice(String(error)); }
     finally { setChecking(''); }
   }
+  async function savePaydunyaStatus(enabled:boolean) {
+    if (!window.confirm(`${enabled?'Activer':'Désactiver'} PayDunya Sandbox pour les nouvelles demandes de paiement ? Les transactions existantes ne seront pas modifiées.`)) return;
+    try {
+      const result = await request<PaymentProvider>('/admin/payment-provider',{
+        method:'PUT',body:JSON.stringify({enabled}),
+      });
+      setPaymentProvider(result);
+      setNotice(`PayDunya ${enabled?'activé':'désactivé'} pour les nouvelles demandes. Changement journalisé.`);
+      await refresh();
+    } catch(error) { setNotice(String(error)); }
+  }
   async function activateSubscription(event:React.FormEvent) {
     event.preventDefault();
     if (!activationUser) return;
@@ -244,11 +259,12 @@ function App() {
 
   const tabs:{id:Tab;label:string;icon:string}[] = [
     {id:'overview',label:'Vue générale',icon:'⌂'}, {id:'integrations',label:'Intégrations',icon:'◎'},
+    {id:'payment_configuration',label:'Prestataire de paiement',icon:'¤'},
     {id:'subscriptions',label:'Abonnements',icon:'◷'}, {id:'plans',label:'Formules',icon:'◇'},
     {id:'users',label:'Utilisateurs',icon:'♙'}, {id:'workspaces',label:'Entreprises',icon:'▦'}, {id:'payments',label:'Paiements',icon:'↔'},
     {id:'audit',label:'Journal admin',icon:'≡'}, {id:'platform',label:'Paramètres plateforme',icon:'⚙'},
   ];
-  const titles:Record<Tab,string> = {overview:'Vue générale',integrations:'Intégrations et services',subscriptions:'Abonnements',plans:'Formules et quotas',users:'Comptes utilisateurs',workspaces:'Entreprises et équipes',payments:'Historique des paiements',audit:'Journal des actions',platform:'Paramètres plateforme'};
+  const titles:Record<Tab,string> = {overview:'Vue générale',integrations:'Intégrations et services',payment_configuration:'Configuration des paiements',subscriptions:'Abonnements',plans:'Formules et quotas',users:'Comptes utilisateurs',workspaces:'Entreprises et équipes',payments:'Historique des paiements',audit:'Journal des actions',platform:'Paramètres plateforme'};
   return <div className="layout">
     <aside><div className="brand"><img className="brand-mark" src="/brand_symbol.png" alt=""/><strong>GLUCK ONE<br/><small>CENTRE DE PILOTAGE</small></strong></div>
       <nav>{tabs.map(item=><button className={tab===item.id?'selected':''} onClick={()=>setTab(item.id)} key={item.id}><span className="nav-icon">{item.icon}</span>{item.label}</button>)}</nav>
@@ -277,6 +293,25 @@ function App() {
         <div className="integration-grid">{integrations.map(item=><IntegrationCard key={item.id} item={item} result={checks[item.id]} checking={checking===item.id} onCheck={()=>void checkService(item.id)}/>)}</div>
         <section className="panel"><h2>Authentification et rôles</h2><p>La connexion utilise Supabase Auth; chaque appel d’administration est autorisé à nouveau par le backend selon le rôle du profil en base. Le jeton est renouvelé par le client Supabase et expire à l’heure affichée dans la barre latérale.</p><p className="muted">Le code actuel ne définit pas de rôle propriétaire distinct : `admin` et `super_admin` ont les mêmes droits. La révocation globale des sessions et la politique MFA restent à gérer et vérifier dans le projet Supabase.</p></section>
         <section className="panel"><h2>Services non intégrés</h2><p>Notifications, demandes d’assistance, annonces et sauvegarde/restauration ne sont pas connectées à un fournisseur ou à un service backend. Aucun bouton de test ou d’action n’est proposé pour ces fonctions.</p></section>
+      </>}
+      {tab==='payment_configuration'&&<>
+        <section className="panel info-panel"><span className="eyebrow">PRESTATAIRE ACTUEL</span><h2>PayDunya · Sandbox</h2>
+          <p>Cette console peut uniquement activer ou suspendre PayDunya pour les nouvelles demandes. L’environnement Live n’est pas disponible ici et les clés restent dans l’environnement sécurisé du backend.</p>
+          {paymentProvider&&<div className="provider-status-grid">
+            <div><span>Prestataire actif</span><strong>{paymentProvider.active_provider||'Aucun'}</strong></div>
+            <div><span>Nouvelles demandes</span><strong>{paymentProvider.enabled_for_new_payments?'Activées':'Désactivées'}</strong></div>
+            <div><span>Environnement</span><strong>{paymentProvider.environment.toUpperCase()}</strong></div>
+            <div><span>Devise</span><strong>{paymentProvider.currency}</strong></div>
+            <div><span>Identifiants côté serveur</span><strong>{paymentProvider.credentials_configured?'Présents':'Absents ou invalides'}</strong></div>
+            <div><span>Connexion fournisseur</span><strong>{paymentProvider.connection_status==='not_checked'?'Non testée':paymentProvider.connection_status}</strong></div>
+            <div><span>Dernière vérification réseau</span><strong>{paymentProvider.last_checked_at?formatDate(paymentProvider.last_checked_at):'Aucune'}</strong></div>
+          </div>}
+          {paymentProvider&&<><p>{paymentProvider.payment_methods_message}</p><p className="muted">Méthodes de paiement : disponibilité non vérifiée. {paymentProvider.configuration_source}.</p>
+            {paymentProvider.updated_at&&<p className="muted">Dernière modification du réglage : {formatDate(paymentProvider.updated_at)} · {paymentProvider.updated_by||'administrateur'}</p>}
+            {adminProfile?.role==='super_admin'?<button disabled={!paymentProvider.enabled_for_new_payments&&!paymentProvider.credentials_configured} title={!paymentProvider.enabled_for_new_payments&&!paymentProvider.credentials_configured?'Configurez les identifiants Sandbox côté serveur avant activation.':''} onClick={()=>void savePaydunyaStatus(!paymentProvider.enabled_for_new_payments)}>{paymentProvider.enabled_for_new_payments?'Désactiver PayDunya pour les nouveaux paiements':'Activer PayDunya pour les nouveaux paiements'}</button>:<p className="muted">La modification est réservée au Super Administrateur.</p>}
+          </>}
+        </section>
+        <section className="panel"><h2>Clés et état du compte marchand</h2><p>Les clés ne sont ni reçues ni affichées dans le navigateur. Leur configuration ou rotation nécessite l’accès sécurisé à l’hébergement du backend. La connexion PayDunya n’est pas testée automatiquement car l’API Sandbox ne fournit pas de test neutre ici; créer une facture pendant ce contrôle déclencherait un véritable flux Sandbox.</p><p>Les moyens de paiement proposés par PayDunya dépendent du compte marchand et doivent être confirmés dans le tableau de bord fournisseur. YengaPay est conservé pour l’historique et reste désactivé pour les nouveaux paiements.</p></section>
       </>}
       {tab==='subscriptions'&&<section className="panel table-wrap"><table><thead><tr><th>Compte / entreprise</th><th>Formule</th><th>Statut</th><th>Début</th><th>Expiration</th><th>Grâce</th><th>Action</th></tr></thead><tbody>{subscriptions.map(item=><tr key={item.id}><td>{item.full_name||item.phone_number||item.user_id}<small>{workspaces.find(space=>space.id===item.workspace_id)?.name||item.workspace_id||'Espace personnel historique'}</small></td><td>{item.plan_code}</td><td><StatusBadge value={item.status}/></td><td>{formatDate(item.started_at)}</td><td>{formatDate(item.expires_at)}</td><td>{item.grace_days} j</td><td><button className="small" onClick={()=>{const user=users.find(row=>row.id===item.user_id);if(user){setActivationUser(user);setActivationWorkspaceId(item.workspace_id||'');setPlanCode(item.plan_code);setMonths(1);setAmount(plans.find(plan=>plan.code===item.plan_code)?.monthly_price||0);}}}>Renouveler</button></td></tr>)}</tbody></table>{subscriptions.length===0&&<Empty>Pas d’abonnement enregistré.</Empty>}</section>}
       {tab==='plans'&&<><div className="info-banner">Les quotas de membres sont globaux, stockés en base et modifiables uniquement par le Super Administrateur. Ils s’appliquent immédiatement aux nouvelles invitations; une baisse ne retire aucun membre existant. Les droits commerciaux souscrits restent figés. Délai de grâce : <strong>{graceDays??'—'} jours</strong>.</div><section className="plan-grid"><PlanEditor key="new-plan" plan={draftPlan} features={features} onSave={createPlan} canManageSeats={adminProfile?.role==='super_admin'} create/>{plans.map(plan=><PlanEditor key={plan.code} plan={plan} features={features} onSave={savePlan} canManageSeats={adminProfile?.role==='super_admin'}/>)}</section></>}

@@ -10,7 +10,7 @@ from pydantic import ValidationError
 from sqlalchemy import func, select
 
 from app.config import settings
-from app.models import (PaymentStatus, Profile, Subscription, SubscriptionPayment,
+from app.models import (PaymentProviderSetting, PaymentStatus, Profile, Subscription, SubscriptionPayment,
                         SubscriptionPlan, WorkspaceMember)
 from app.paydunya import (SANDBOX_API, PayDunyaError, amount_matches,
                           confirm_invoice, create_invoice, valid_checkout_url,
@@ -169,6 +169,31 @@ def test_paydunya_payment_intent_is_workspace_scoped_and_reuses_pending_invoice(
     assert payment.workspace_id is not None
     assert payment.created_by == client.current_user.id
     assert payment.provider_payment_id == "test"
+    db.close()
+    settings.cache_clear()
+
+
+def test_disabled_paydunya_provider_blocks_new_invoice_without_external_call(
+        client, database, monkeypatch):
+    _configure(monkeypatch)
+    db = database()
+    db.add(PaymentProviderSetting(id=1, provider="paydunya", enabled=False))
+    db.commit()
+    db.close()
+    calls = []
+
+    async def fake_create_invoice(**kwargs):
+        calls.append(kwargs)
+        raise AssertionError("Le fournisseur doit rester inactif")
+
+    monkeypatch.setattr("app.payment_routes.create_invoice", fake_create_invoice)
+    response = client.post("/api/v1/subscription/payment-intents",
+        json={"plan_code": "basic", "months": 1})
+    assert response.status_code == 503
+    assert response.json()["detail"]["code"] == "payment_provider_disabled"
+    assert calls == []
+    db = database()
+    assert db.query(SubscriptionPayment).count() == 0
     db.close()
     settings.cache_clear()
 

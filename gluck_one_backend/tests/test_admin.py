@@ -7,7 +7,7 @@ import app.admin as admin_routes
 from app.auth import current_profile
 from app.config import settings
 from app.models import (AdminAuditLog, PaymentStatus, Profile, Role, Subscription,
-                        SubscriptionPayment, SubscriptionStatus)
+                        PaymentProviderSetting, SubscriptionPayment, SubscriptionStatus)
 
 
 def _admin_and_customer(client, database):
@@ -154,6 +154,66 @@ def test_integration_inventory_reports_configuration_without_secret_values(clien
     assert rows["notifications"]["status"] == "not_implemented"
     assert rows["backups"]["status"] == "not_configured"
     assert "secret" not in str(response.json()).lower()
+
+
+def test_payment_provider_settings_are_super_admin_only_and_never_return_secrets(
+        client, database, monkeypatch):
+    admin, _ = _admin_and_customer(client, database)
+    monkeypatch.setenv("PAYDUNYA_MASTER_KEY", "sandbox-master-test-only")
+    monkeypatch.setenv("PAYDUNYA_PRIVATE_KEY", "sandbox-private-test-only")
+    monkeypatch.setenv("PAYDUNYA_TOKEN", "sandbox-token-test-only")
+    monkeypatch.setenv("PAYDUNYA_MODE", "test")
+    monkeypatch.setenv("PAYDUNYA_CURRENCY", "XOF")
+    settings.cache_clear()
+    try:
+        before = client.get("/api/v1/admin/payment-provider")
+        assert before.status_code == 200, before.text
+        assert before.json()["provider"] == "paydunya"
+        assert before.json()["active_provider"] == "paydunya"
+        assert before.json()["enabled_for_new_payments"] is True
+        assert before.json()["environment"] == "sandbox"
+        assert before.json()["credentials_configured"] is True
+        assert before.json()["connection_status"] == "not_checked"
+        assert before.json()["last_checked_at"] is None
+        assert "sandbox-master-test-only" not in before.text
+        assert "sandbox-private-test-only" not in before.text
+        assert "sandbox-token-test-only" not in before.text
+
+        denied = client.put("/api/v1/admin/payment-provider", json={"enabled": False})
+        assert denied.status_code == 403
+        client.current_user.role = Role.super_admin
+        db = database()
+        db.get(Profile, admin.id).role = Role.super_admin
+        db.commit()
+        db.close()
+
+        saved = client.put("/api/v1/admin/payment-provider", json={"enabled": False})
+        assert saved.status_code == 200, saved.text
+        assert saved.json()["enabled_for_new_payments"] is False
+        assert saved.json()["active_provider"] is None
+        assert saved.json()["legacy_providers"][0]["new_payments_enabled"] is False
+        db = database()
+        row = db.get(PaymentProviderSetting, 1)
+        assert row is not None and row.provider == "paydunya" and row.enabled is False
+        entry = db.scalar(select(AdminAuditLog).where(
+            AdminAuditLog.action == "payment_provider.new_payments_toggled"))
+        assert entry is not None and entry.actor_id == admin.id
+        assert entry.old_value == {"enabled_for_new_payments": True}
+        assert entry.new_value == {"enabled_for_new_payments": False, "environment": "sandbox"}
+        db.close()
+
+        for key in ("PAYDUNYA_MASTER_KEY", "PAYDUNYA_PRIVATE_KEY", "PAYDUNYA_TOKEN"):
+            monkeypatch.delenv(key, raising=False)
+        settings.cache_clear()
+        cannot_enable = client.put("/api/v1/admin/payment-provider", json={"enabled": True})
+        assert cannot_enable.status_code == 409
+        assert cannot_enable.json()["detail"]["code"] == "payment_provider_not_configured"
+        db = database()
+        row = db.get(PaymentProviderSetting, 1)
+        assert row is not None and row.enabled is False
+        db.close()
+    finally:
+        settings.cache_clear()
 
 
 def test_ordinary_user_cannot_use_admin_supervision_routes(client):

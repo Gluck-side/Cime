@@ -287,6 +287,20 @@ class PlatformSetting(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
+class PaymentProviderSetting(Base):
+    """Server-side toggle for the one integrated provider used for new checkouts."""
+    __tablename__ = "payment_provider_settings"
+    __table_args__ = (
+        CheckConstraint("id = 1", name="payment_provider_settings_singleton_check"),
+        CheckConstraint("provider = 'paydunya'", name="payment_provider_settings_provider_check"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    provider: Mapped[str] = mapped_column(String(24), default="paydunya", nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("profiles.id"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
 class SubscriptionStatus(str, enum.Enum):
     active = "active"
     suspended = "suspended"

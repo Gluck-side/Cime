@@ -11,7 +11,7 @@ from app.auth import CurrentProfile
 from app.config import settings
 from app.db import get_db
 from app.models import (AdminAuditLog, PaymentStatus, Profile, Subscription,
-                        SubscriptionPayment, SubscriptionPlan, SubscriptionStatus,
+                        PaymentProviderSetting, SubscriptionPayment, SubscriptionPlan, SubscriptionStatus,
                         Workspace)
 from app.plans import (DEFAULT_PLANS, effective_plan, plan_snapshot,
                        plan_is_purchasable, price_for_duration,
@@ -33,6 +33,10 @@ async def start_subscription_payment(payload: PaymentIntentRequest,
                                      workspace: ActiveWorkspace,
                                      db: Session = Depends(get_db)):
     require_workspace_permission(workspace, "subscriptions.manage")
+    provider_setting = db.get(PaymentProviderSetting, 1)
+    if provider_setting is not None and not provider_setting.enabled:
+        raise HTTPException(503, {"code": "payment_provider_disabled",
+            "message": "Les nouveaux paiements PayDunya sont temporairement désactivés. Aucune facture n’a été créée."})
     if settings().app_env.lower() == "production":
         raise HTTPException(503, {"code": "sandbox_payments_disabled_in_production",
             "message": "La passerelle est limitée au Sandbox; les paiements sont désactivés en production."})

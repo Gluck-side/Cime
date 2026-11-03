@@ -17,7 +17,7 @@ from app.auth import CurrentProfile
 from app.config import settings
 from app.db import get_db
 from app.models import (AdminAuditLog, PaymentStatus, Profile, Role, Subscription,
-                        PlatformSetting, SubscriptionPayment, SubscriptionPlan, SubscriptionStatus,
+                        PaymentProviderSetting, PlatformSetting, SubscriptionPayment, SubscriptionPlan, SubscriptionStatus,
                         Workspace, WorkspaceInvitation, WorkspaceMember)
 from app.plans import (DEFAULT_PLANS, FEATURE_REGISTRY, effective_plan,
                        effective_price, feature_catalog, plan_catalog,
@@ -25,7 +25,8 @@ from app.plans import (DEFAULT_PLANS, FEATURE_REGISTRY, effective_plan,
                        plan_snapshot, price_for_duration, quota_usage,
                        state_for_user, state_for_workspace)
 from app.schemas import (AdminActivation, AdminPaymentDecision, PlanRead,
-                         PlanCreate, PlanUpsert, SupportContactUpdate, SubscriptionMe,
+                         PlanCreate, PlanUpsert, PaymentProviderSettingUpdate,
+                         SupportContactUpdate, SubscriptionMe,
                          SubscriptionPaymentRequest)
 from app.workspace_routes import (ActiveWorkspace, ensure_personal_workspace,
                                   require_workspace_permission)
@@ -248,6 +249,77 @@ def update_admin_support_contact(payload: SupportContactUpdate,
     db.commit()
     return {"configured": payload.whatsapp_number is not None,
         "whatsapp_number": payload.whatsapp_number}
+
+
+def _paydunya_credentials_configured(cfg) -> bool:
+    return all((_secret_is_set(cfg.paydunya_master_key),
+                _secret_is_set(cfg.paydunya_private_key),
+                _secret_is_set(cfg.paydunya_token),
+                cfg.paydunya_mode == "test", cfg.paydunya_currency == "XOF"))
+
+
+@router.get("/admin/payment-provider")
+def admin_payment_provider(admin: AdminProfile, db: Session = Depends(get_db)):
+    """Expose safe operational status only; provider secrets never leave the backend."""
+    row = db.get(PaymentProviderSetting, 1)
+    enabled = row.enabled if row is not None else True
+    provider = row.provider if row is not None else "paydunya"
+    try:
+        cfg = settings()
+        configured = _paydunya_credentials_configured(cfg)
+    except ValidationError:
+        configured = False
+    return {
+        "provider": provider,
+        "active_provider": provider if enabled else None,
+        "enabled_for_new_payments": enabled,
+        "environment": "sandbox",
+        "currency": "XOF",
+        "credentials_configured": configured,
+        "connection_status": "not_checked" if configured else "configuration_missing_or_invalid",
+        "last_checked_at": None,
+        "configuration_source": "secrets de l’environnement serveur; modification hors interface admin",
+        "payment_methods_status": "provider_managed_unverified",
+        "payment_methods_message": "Les moyens de paiement réellement disponibles dépendent du compte marchand et s’affichent dans le checkout PayDunya; aucune méthode n’a été vérifiée auprès du fournisseur dans cette console.",
+        "legacy_providers": [{"provider": "yengapay", "new_payments_enabled": False,
+                              "purpose": "historique et rapprochement uniquement"}],
+        "updated_at": row.updated_at if row is not None else None,
+        "updated_by": str(row.updated_by) if row and row.updated_by else None,
+    }
+
+
+@router.put("/admin/payment-provider")
+def update_admin_payment_provider(payload: PaymentProviderSettingUpdate,
+        admin: SuperAdminProfile, db: Session = Depends(get_db)):
+    if payload.enabled:
+        try:
+            cfg = settings()
+        except ValidationError as exc:
+            raise HTTPException(409, {"code": "payment_provider_not_configured",
+                "message": "PayDunya Sandbox n’est pas configuré côté serveur; aucune activation n’a été enregistrée."}) from exc
+        if not _paydunya_credentials_configured(cfg):
+            raise HTTPException(409, {"code": "payment_provider_not_configured",
+                "message": "PayDunya Sandbox ou la devise XOF n’est pas configuré côté serveur; aucune activation n’a été enregistrée."})
+    row = db.scalar(select(PaymentProviderSetting).where(
+        PaymentProviderSetting.id == 1).with_for_update())
+    old_enabled = row.enabled if row is not None else True
+    if row is None:
+        row = PaymentProviderSetting(id=1, provider="paydunya", enabled=payload.enabled,
+                                     updated_by=admin.id)
+        db.add(row)
+    else:
+        row.enabled = payload.enabled
+        row.updated_by = admin.id
+        row.updated_at = datetime.now(timezone.utc)
+    db.add(AdminAuditLog(actor_id=admin.id,
+        action="payment_provider.new_payments_toggled", target_id="paydunya",
+        justification="Activation/désactivation du prestataire pour les nouvelles demandes uniquement.",
+        old_value={"enabled_for_new_payments": old_enabled},
+        new_value={"enabled_for_new_payments": payload.enabled,
+                   "environment": "sandbox"}))
+    db.commit()
+    db.refresh(row)
+    return admin_payment_provider(admin, db)
 
 
 @router.get("/subscription/plans")

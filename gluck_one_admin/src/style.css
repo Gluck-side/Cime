@@ -3,3 +3,5 @@
 
 img.brand-mark{object-fit:contain;padding:3px;background:#fff}
 
+.provider-status-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin:18px 0}.provider-status-grid>div{display:grid;gap:5px;padding:14px;border:1px solid #e4ebe5;border-radius:12px}.provider-status-grid span{color:#6c7d75;font-size:12px}.provider-status-grid strong{overflow-wrap:anywhere}.info-panel{border-left:4px solid #08704e}
+

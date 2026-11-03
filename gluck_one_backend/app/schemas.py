@@ -209,6 +209,10 @@ class SupportContactUpdate(BaseModel):
     whatsapp_number: str | None = Field(default=None, pattern=r"^\+[1-9][0-9]{7,14}$")
 
 
+class PaymentProviderSettingUpdate(BaseModel):
+    enabled: bool
+
+
 class SupportContactRead(BaseModel):
     configured: bool
     whatsapp_number: str | None

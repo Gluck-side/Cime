@@ -28,5 +28,5 @@ Ne mettez pas de secret dans l’application mobile ou le frontend admin. Utilis
 - Démarrage/arrêt local : `START_GLUCk_ONE_INSPECTION.ps1` et `STOP_GLUCk_ONE_INSPECTION.ps1` (serveurs liés à `127.0.0.1`, base de test séparée, secrets externes neutralisés).
 - Parcours d'inspection avec les limites connues : `documentation/GUIDE_PREMIERE_INSPECTION_GLUCk_ONE.md`.
 - Audits : `documentation/AUDIT_INITIAL_GLUCk_ONE.md`, `documentation/AUDIT_SECURITE_APPROFONDI.md` et `documentation/RAPPORT_SECURITE.md`.
-- CI proposée : `.github/workflows/ci.yml`. Elle n'a pas encore été publiée ni exécutée, car aucun historique Git local ni accès GitHub authentifié n'a été détecté.
+- GitHub Actions : workflow publié dans `.github/workflows/ci.yml`. Le run contrôlé avant cette mise à jour documentaire (3 novembre 2026, commit `d5a80d18`) a réussi pour Flutter, Admin et Gitleaks; le job Python a échoué sur `pip-audit`. Les journaux détaillés restent à examiner avant de conclure sur le risque de dépendance.
 - Les preuves et dépendances externes encore requises sont dans `documentation/INTERVENTIONS_HUMAINES.md`.

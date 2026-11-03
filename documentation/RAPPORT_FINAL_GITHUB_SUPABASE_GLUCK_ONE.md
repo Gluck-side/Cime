@@ -6,7 +6,7 @@ Projet : `C:\Gluck_One\GLUCK_ONE`
 ## Résumé exécutif
 
 - Le dépôt Git local est initialisé sur `main`. Le commit local initial est `a0b7aa56e649a572e678208ef8bc6dbd9a2f6473` (`chore: initialize GLUCK ONE repository`), avec 213 fichiers versionnés.
-- Le push normal a été effectué le 2026-11-03 après autorisation explicite. Les commits `a0b7aa56e649a572e678208ef8bc6dbd9a2f6473` et `2a563583ff6f36d2b8b18ab586a3fcc1754254a0` sont publiés sur `origin/main`; le SHA distant correspond au HEAD local au contrôle.
+- Trois commits sont publiés sur `origin/main`, dont la mise à jour documentaire `d5a80d18bfd09e9a4951113934b0db3daeb4322a`; le SHA distant correspond au HEAD local au dernier contrôle.
 - L’audit distant Supabase a confirmé un projet actif en PostgreSQL 17.11, mais aucune migration métier n’a été appliquée. Les migrations locales ne sont pas encore validées dans un environnement PostgreSQL isolé; le déploiement reste suspendu.
 - Les tests backend, l’analyse et les tests Flutter ainsi que le build de l’administration web ont réussi selon les comptes rendus d’exécution de cette mission.
 - Aucun paiement réel YengaPay n’a été effectué. Aucun secret n’a été ajouté au dépôt.
@@ -19,13 +19,13 @@ Projet : `C:\Gluck_One\GLUCK_ONE`
 - Le dépôt local a été initialisé sur `main`; le remote `origin` pointe vers `https://github.com/Gluck-side/GLUCK-ONE.git`.
 - Avant l’initialisation, `git ls-remote` avait réussi sans retourner de référence, ce qui indiquait un dépôt distant vide à cet instant.
 - Git Credential Manager 2.9.1 reconnaissait un compte authentifié. Une requête GitHub API sécurisée a confirmé que le dépôt est privé, actif, que le compte possède les permissions `push` et `admin`, et que la branche par défaut est `main`. Aucun jeton ni identifiant privé n’a été inscrit dans ce rapport.
-- Le commit initial `a0b7aa56e649a572e678208ef8bc6dbd9a2f6473` contient 213 fichiers; le commit documentaire `2a563583ff6f36d2b8b18ab586a3fcc1754254a0` ajoute le rapport. `origin/main` correspond au HEAD local et l’arbre de travail était propre après publication.
+- Commit initial `a0b7aa56e649a572e678208ef8bc6dbd9a2f6473` : 213 fichiers. Commits documentaires `2a563583ff6f36d2b8b18ab586a3fcc1754254a0` et `d5a80d18bfd09e9a4951113934b0db3daeb4322a`. `origin/main` correspondait au HEAD au contrôle du 3 novembre.
 - Les fichiers `.env` réels, dépendances, résultats de build, archives et dossiers de sauvegarde sont exclus par `.gitignore`. Le fichier local généré `supabase/.temp/` a également été exclu.
 - Le contrôle heuristique précédent n’avait détecté aucun candidat; un scan Gitleaks complet de l’historique est maintenant réalisé, voir la section « Scan de sécurité ».
 
 ### Publication vérifiée
 
-Le 2026-11-03, après autorisation explicite, un push normal sans force a publié les commits `a0b7aa56e649a572e678208ef8bc6dbd9a2f6473` (initial) et `2a563583ff6f36d2b8b18ab586a3fcc1754254a0` (rapport). Après le push, `git ls-remote origin refs/heads/main` a retourné `2a563583ff6f36d2b8b18ab586a3fcc1754254a0`, identique à `git rev-parse HEAD`; `a0b7aa56…` est son parent. La branche locale suit `origin/main`.
+Le 2026-11-03, un push normal sans force a publié les commits `a0b7aa56e649a572e678208ef8bc6dbd9a2f6473`, `2a563583ff6f36d2b8b18ab586a3fcc1754254a0` et `d5a80d18bfd09e9a4951113934b0db3daeb4322a`. Au dernier contrôle, `origin/main` et le HEAD local étaient égaux; l’arbre était propre.
 
 
 
@@ -33,8 +33,12 @@ Le 2026-11-03, après autorisation explicite, un push normal sans force a publi�
 
 - Outil : Gitleaks `v8.30.1`, téléchargé temporairement depuis la [release officielle](https://github.com/gitleaks/gitleaks/releases/tag/v8.30.1); archive Windows x64 vérifiée (8 438 883 octets, SHA-256 `d29144deff3a68aa93ced33dddf84b7fdc26070add4aa0f4513094c8332afc4e`).
 - Commande de portée : scan Git avec `--log-opts=--all`, couvrant toutes les références et l’historique accessible, avec redaction activée. Les valeurs de détection éventuelles n’ont pas été affichées.
-- Résultat au 2026-11-03 : 2 commits parcourus, 0 détection, aucun faux positif à classifier. Aucun secret confirmé; aucune révocation n’est indiquée par ce scan.
+- Résultat au 2026-11-03 : scan final après le commit d5a80d1, 3 commits parcourus, 0 détection, aucun faux positif à classifier. Aucun secret confirmé; aucune révocation n’est indiquée par ce scan.
 - Limite : un résultat nul réduit le risque mais ne prouve pas l’absence absolue de secret inconnu de l’outil. Le contrôle porte sur les commits/références présents à l’exécution.
+
+## CI GitHub observé le 3 novembre 2026
+
+Le run `41595770719`, associé au commit `d5a80d18bfd09e9a4951113934b0db3daeb4322a`, a terminé avec les jobs Admin, Flutter et Gitleaks en succès. Le job Python a échoué sur l’étape `Audit Python dependencies` (`pip-audit`). Les journaux Actions ont renvoyé HTTP 403 au contrôle de lecture; le paquet ou l’avis en cause n’est pas confirmé. La tentative locale temporaire de reproduction a été interrompue après blocage du résolveur. Aucune dépendance n’a été changée.
 
 ## Modifications locales effectuées
 
@@ -53,9 +57,10 @@ Le 2026-11-03, après autorisation explicite, un push normal sans force a publi�
 | Flutter — tests | VALIDÉ | 2 tests de calcul financier réussis. |
 | Administration web | VALIDÉ | `tsc --noEmit && vite build` réussi avec Vite 7.3.7. |
 | Build natif Android/Windows | PARTIEL | Aucun nouveau build natif réalisé dans cette phase; les validations précédentes ne constituent pas une preuve de publication. |
-| Scan des secrets | VALIDÉ | Gitleaks 8.30.1, scan `git --log-opts=--all`, 2 commits parcourus, 0 détection; aucun faux positif à classifier. Binaire officiel temporaire vérifié par SHA-256. |
-| Git local | VALIDÉ | Branche `main`, HEAD `2a563583…`, commit initial `a0b7aa56…`, arbre propre après publication. |
-| Publication GitHub | VALIDÉ | Push normal; SHA `origin/main` égal au HEAD local `2a563583ff6f36d2b8b18ab586a3fcc1754254a0`. |
+| Scan des secrets | VALIDÉ | Gitleaks 8.30.1, historique accessible sur toutes références : 3 commits, 0 détection. |
+| Git local | VALIDÉ | Branche `main`; trois commits publiés; dernier HEAD vérifié `d5a80d18…`. |
+| Publication GitHub | VALIDÉ | Push normal sans force; dernier SHA distant égal au HEAD local au contrôle. |
+| CI GitHub | NON VALIDÉ | Le job Python échoue sur `pip-audit`; les jobs Admin, Flutter et Gitleaks réussissent. Le détail de l’avis reste inaccessible (HTTP 403). |
 | Paiements YengaPay | NON EXÉCUTÉ | Aucun compte marchand ni accès Sandbox établi; tests simulés/mocks uniquement, aucun paiement réel. |
 
 Les compilations/tests identiques non nécessaires n’ont pas été relancés pour produire ce rapport.
@@ -121,5 +126,5 @@ Le manifeste se trouve dans le même dossier sous `RESTORE_MANIFEST.json`. Les 1
 
 ## Verdict
 
-**PARTIELLEMENT PRÊT.** Les deux commits sont publiés sur `main` et Gitleaks n’a signalé aucun secret dans l’historique analysé. Les migrations n’ont pas été exécutées, l’isolation multi-entreprises et la synchronisation descendante ne sont pas validées, et YengaPay n’est pas relié à un compte marchand. Aucune déclaration de préparation à la production n’est justifiée.
+**PARTIELLEMENT PRÊT.** Trois commits sont publiés sur `main` et Gitleaks n’a signalé aucune détection dans les trois commits analysés. Le dernier CI GitHub échoue pendant `pip-audit`; les logs détaillés ont renvoyé HTTP 403. Les migrations n’ont pas été exécutées, l’isolation multi-entreprises et la synchronisation descendante ne sont pas validées, et YengaPay n’est pas relié à un compte marchand. Pas de déclaration de préparation à la production.
 

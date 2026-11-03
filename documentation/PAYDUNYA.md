@@ -43,3 +43,7 @@ Pour le test marchand ultérieur : renseigner localement les clés Sandbox, conf
 - [Documentation PayDunya — HTTP/JSON, checkout, confirmation d’état et IPN](https://developers.paydunya.com/doc/FR/http_json)
 - [Introduction PayDunya — compte fictif, application Sandbox et opérateurs](https://developers.paydunya.com/doc/FR/introduction)
 - [Documentation PayDunya Python — hash SHA-512 et IPN](https://developers.paydunya.com/doc/FR/Python)
+
+## État Sandbox — 3 novembre 2026
+
+Le modèle `gluck_one_backend/.env.example` comprend maintenant les variables PayDunya et placeholders fictifs : mode test, devise XOF à confirmer, trois clés serveur, nom marchand et URL callback/retour/annulation. Les URL restent vides jusqu’au staging HTTPS. Aucun secret n’est chargé dans cette session et aucun appel PayDunya Sandbox n’a été exécuté. Tests actuels synthétiques; production refusée par configuration.

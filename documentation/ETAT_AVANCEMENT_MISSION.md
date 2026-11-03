@@ -119,3 +119,8 @@ Le projet n'est pas prêt pour la préproduction : projet Supabase staging et va
 Le commit `6ab7fd27e0af233ce27039f46c3f1bdeee0d94f4` est présent sur `stabilisation/preproduction`; le HEAD local et `origin/stabilisation/preproduction` ont été vérifiés égaux. Les runs [#8](https://github.com/Gluck-side/GLUCK-ONE/actions/runs/41690402085) et [#9](https://github.com/Gluck-side/GLUCK-ONE/actions/runs/41690410678) sont réussis. Dans chacun, Python/tests et sécurité, Flutter analyse/tests, Gitleaks et Admin build/audit sont verts. La [PR #1](https://github.com/Gluck-side/GLUCK-ONE/pull/1) vers `main` est ouverte et non fusionnée.
 
 Cette preuve clôt le blocage CI décrit dans les sections précédentes. Le verdict global reste **NON PRÊT POUR PRÉPRODUCTION** : staging Supabase, tests Auth/RLS/PostgreSQL/restauration, essais PayDunya Sandbox et parcours Android sur appareil ne sont pas validés.
+
+
+## Finalisation préproduction — 3 novembre 2026
+
+Fast-forward local vers `43052703247c5f1717d8e9423e50789860a3ec8e`; arbre propre. Backend 145 tests; Flutter analyse propre et 15 tests; build Admin réussi; Android et Windows Debug contrôlés. GitHub Actions #13 sur le HEAD : quatre jobs réussis. Le projet Supabase PostgreSQL 17 accessible n’est pas identifié comme staging et ne contient aucune migration enregistrée ni table publique. Avis 0028/0029 sur `rls_auto_enable()`; aucune migration distante appliquée. Verdict : **NON PRÊT POUR PRÉPRODUCTION**. Détails : `documentation/RAPPORT_FINALISATION_PREPRODUCTION_GLUCK_ONE_2026-11-03.md`.

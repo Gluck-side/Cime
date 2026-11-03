@@ -170,3 +170,7 @@ Cette section complète et remplace les lignes plus anciennes de ce rapport lors
 ### Verdict révisé
 
 **ENVIRONNEMENT LOCAL PARTIELLEMENT PRÊT; GLUCK ONE NON PRÊT POUR PRÉPRODUCTION OU LANCEMENT.** Le backend, l’Admin, les tests Flutter et le build Windows donnent des preuves locales. Restent notamment: analyse Flutter finale propre, build Android après correction d’environnement Flutter/Gradle, test multi-connexion PostgreSQL 17, staging Supabase, GitHub Actions réel, numéro WhatsApp configuré et essais par plateforme, vérification API de statut YengaPay et rattachement des souscriptions automatiques au workspace avant toute utilisation réelle.
+
+## Mise à jour de préproduction — 3 novembre 2026
+
+HEAD local synchronisé `43052703247c5f1717d8e9423e50789860a3ec8e`; Actions #13 réussie. Tests backend/Flutter/Admin et builds Debug contrôlés. Projet Supabase PostgreSQL 17 accessible mais staging non confirmé; aucune migration/table publique distante. Pas de test Sandbox, restauration ou appareil. Verdict : **NON PRÊT POUR PRÉPRODUCTION**. Voir `documentation/RAPPORT_FINALISATION_PREPRODUCTION_GLUCK_ONE_2026-11-03.md`.

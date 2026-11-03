@@ -75,3 +75,8 @@ Consulter `AUDIT_SECURITE_APPROFONDI.md` pour les preuves, les niveaux et les co
 Le triage Gitleaks a été corrigé puis validé par deux exécutions GitHub Actions réussies sur `6ab7fd27e0af233ce27039f46c3f1bdeee0d94f4` : [run #8](https://github.com/Gluck-side/GLUCK-ONE/actions/runs/41690402085) et [run #9](https://github.com/Gluck-side/GLUCK-ONE/actions/runs/41690410678). Le job Gitleaks et les jobs Python/audit, Flutter et Admin sont verts sur les deux runs. Le premier échec demeure documenté comme finding non secret confirmé dans des exemples et une fixture, corrigé avant ces validations. Aucun paiement réel ni test de secrets de production n'a été réalisé; le contrôle CI ne constitue pas une certification de sécurité.
 
 Les contrôles RLS, Auth, isolation inter-workspaces, gestion des secrets de staging et restauration restent non vérifiés sur Supabase staging.
+
+
+## Supabase — vérification distante en lecture seule — 3 novembre 2026
+
+Projet actif PostgreSQL 17 visible mais non désigné staging : 0 table publique, 0 migration enregistrée; `auth.users` existe. Supabase confirme 0028/0029 : `public.rls_auto_enable()`, owner postgres, SECURITY DEFINER, search_path pg_catalog, EXECUTE accessible à anon/authenticated/service_role; trigger DDL `ensure_rls` actif pour les CREATE TABLE concernés. La fonction active RLS mais ne crée pas de policy. Migration locale de durcissement existante, non appliquée. Pas de test Auth, RLS, isolation, backup ou restauration sur staging.

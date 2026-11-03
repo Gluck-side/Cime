@@ -184,3 +184,13 @@ Actions humaines restantes, sans fournir de secret dans le chat :
 2. **Supabase — staging :** créer/désigner un projet distinct de production, rendre disponible son accès via le coffre/CLI local, puis autoriser séparément l'application des migrations sur staging après sauvegarde vérifiée.
 3. **PayDunya — Sandbox :** configurer les clés Sandbox dans le coffre du backend de staging, confirmer l'acceptation de XOF, puis déclarer une URL IPN HTTPS lorsque le backend staging sera disponible. Aucun test de paiement n'a encore eu lieu.
 4. **Android — E2E :** connecter un appareil de test ou démarrer un émulateur pour valider les parcours réels.
+
+## Interventions restantes — préproduction — 3 novembre 2026
+
+1. Confirmer si le projet Supabase `GLUCK-ONE`, ref `ajdjswrdgcorthyedljo`, est staging; sinon désigner un projet distinct et confirmer son ref.
+2. Après confirmation et autorisation distincte, vérifier backup/restauration, appliquer les migrations staging et tester Auth, RLS, rôles et isolation.
+3. Configurer `DATABASE_URL`, les paramètres Supabase/Auth et clés PayDunya Sandbox dans le coffre serveur; confirmer XOF.
+4. Après publication du backend staging HTTPS, déclarer et tester l’IPN Sandbox.
+5. Connecter un appareil ou émulateur Android pour les E2E.
+6. Examiner PR #1; aucune fusion dans `main` n’est incluse.
+Ne transmettre aucun secret dans le chat.

@@ -224,3 +224,10 @@ Ce répertoire contient principalement un cache/distribution Gradle 9.3.1 et des
 Sur le commit distant `6ab7fd27e0af233ce27039f46c3f1bdeee0d94f4`, les runs GitHub Actions [#8](https://github.com/Gluck-side/GLUCK-ONE/actions/runs/41690402085) et [#9](https://github.com/Gluck-side/GLUCK-ONE/actions/runs/41690410678) sont terminés avec succès. Jobs confirmés : tests/audit Python, analyse et tests Flutter, scan Gitleaks, build et audit des dépendances Admin. Les passages antérieurs indiquant que ces contrôles distants étaient en attente sont remplacés par cette preuve pour ce commit.
 
 Aucun test Supabase staging, aucun paiement PayDunya Sandbox et aucun test E2E sur appareil ne sont inclus dans ces runs. Ces validations restent ouvertes.
+
+
+## Reprise de validation préproduction — 3 novembre 2026
+
+Checkout `43052703247c5f1717d8e9423e50789860a3ec8e` : backend **145 passed**; Flutter analyse **No issues found**, tests **15 passed**; Admin build réussi; Android Debug compilé (185 545 220 octets, SHA-256 `D897DB51E2C6BEB31CAB62820BDE44EF9B6CD7A6E1822EE95092B4B0A8E0E056`); Windows Debug code 0, EXE inchangé. Actions #13 sur le HEAD : quatre jobs verts.
+
+Aucun test Auth/RLS/isolation réel, backup/restore Supabase, appel PayDunya Sandbox ni E2E appareil. Après ajout du modèle d'environnement, `tests/test_paydunya.py` : **10 passed**. Les tests PayDunya restent simulés, sans requête au fournisseur.

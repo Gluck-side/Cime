@@ -40,3 +40,7 @@ La checklist unique d'actions humaines, organisée par service et plateforme, es
 
 Pour les paiements manuels, recouper la référence auprès du marchand avant activation. Les numéros Mobile Money réels doivent être fournis et vérifiés par le propriétaire du service.
 
+
+## Mise à jour préproduction — 3 novembre 2026
+
+Checkout synchronisé à `43052703247c5f1717d8e9423e50789860a3ec8e`; PR #1 ouverte; CI #13 réussie. Backend, Flutter et Admin validés localement; builds Android/Windows Debug. Préproduction **NON VALIDÉE** : staging Supabase, Auth/RLS/isolation/restore, appel PayDunya Sandbox et E2E appareil manquent. Rapport : `documentation/RAPPORT_FINALISATION_PREPRODUCTION_GLUCK_ONE_2026-11-03.md`.

@@ -91,3 +91,7 @@ Les fichiers `*.env` réels, caches, sorties de build et `gluck_one_app/codex_te
 2. Mettre à disposition un projet Supabase staging distinct et son accès via le coffre/CLI local. Les migrations staging attendent une sauvegarde vérifiée et une autorisation distincte.
 3. Configurer les valeurs PayDunya Sandbox dans le gestionnaire de secrets du backend de staging, confirmer XOF et fournir une URL HTTPS de callback après déploiement staging. Aucun secret ne doit être transmis dans le chat.
 4. Connecter un appareil Android ou démarrer un émulateur pour les tests E2E.
+
+## Reprise Git et CI — 3 novembre 2026
+
+GCM 2.9.1; fetch réussi avec les droits du poste. Fast-forward sans réécriture à `43052703247c5f1717d8e9423e50789860a3ec8e`; HEAD local=origin, arbre propre. Les rapports locaux préexistants sont sauvegardés dans `stash@{0}`. PR #1 ouverte et non fusionnée. Actions #13 sur le HEAD : Python/sécurité, Flutter, Gitleaks et Admin, tous réussis.

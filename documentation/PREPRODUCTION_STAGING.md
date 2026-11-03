@@ -45,3 +45,9 @@ La documentation Supabase recommande une séparation staging/production; les bra
 - [Supabase — déploiement des migrations](https://supabase.com/docs/guides/deployment/database-migrations)
 - [Supabase CLI — dump, dry-run et db push](https://supabase.com/docs/reference/cli/introduction)
 - [Supabase — sauvegardes](https://supabase.com/docs/guides/platform/backups)
+
+## Diagnostic distant — 3 novembre 2026
+
+Seul projet accessible : `GLUCK-ONE`, ref `ajdjswrdgcorthyedljo`, région `eu-central-1`, PostgreSQL 17.11, ACTIVE_HEALTHY. Aucun projet distinct ni branche staging listé; son rôle production/staging est inconnu. 0 table publique, 0 migration enregistrée. `auth.users` existe, sans test de connexion applicative. Aucune migration exécutée.
+
+`rls_auto_enable()` et le trigger `ensure_rls` existent; l’advisor signale 0028/0029 et EXECUTE est accordé à anon/authenticated/service_role. La migration locale `20261102160921_harden_rls_auto_enable.sql` n’est pas appliquée. Confirmer d’abord le staging; tester backup/restore; demander une autorisation séparée avant migration.

@@ -138,3 +138,7 @@ Le manifeste se trouve dans le même dossier sous `RESTORE_MANIFEST.json`. Les 1
 
 La version réellement déployable reste bloquée par staging Supabase, validation PostgreSQL 17/RLS, migration, restauration, CI GitHub accessible et vérification des politiques commerciales de membres. YengaPay est reporté à la demande du propriétaire.
 
+
+## Mise à jour — 3 novembre 2026
+
+Branche `stabilisation/preproduction` au commit `43052703247c5f1717d8e9423e50789860a3ec8e`; PR #1 ouverte; Actions #13 quatre jobs réussis. Projet Supabase actif PostgreSQL 17 non identifié staging, sans migrations/table publique; avis 0028/0029. Pas de modification distante. Préproduction non validée. Rapport : `documentation/RAPPORT_FINALISATION_PREPRODUCTION_GLUCK_ONE_2026-11-03.md`.

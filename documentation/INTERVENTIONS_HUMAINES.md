@@ -173,3 +173,14 @@ YengaPay reste reporté comme convenu jusqu’à la transmission ultérieure des
 3. **Supabase :** créer ou désigner un projet distinct de production, confirmer son Project Ref dans le dashboard, sa région, PostgreSQL 17 et ses capacités de sauvegarde. Placer l'accès en coffre local puis communiquer uniquement l'existence du staging; aucune migration distante n'a été appliquée.
 4. **GitHub :** après publication autorisée de `stabilisation/preproduction`, consulter le run `quality` dans GitHub Actions et partager son URL ou rattacher la PR pour lecture de diagnostics. Si l'authentification Git Credential Manager échoue, refaire le flux d'authentification navigateur Windows; ne pas envoyer de token ni de mot de passe.
 5. **Android :** connecter un appareil Android de test ou démarrer un émulateur puis installer le nouvel APK Debug. Il faut encore valider les parcours réels de connexion, invitation, synchronisation hors ligne et ouverture WhatsApp.
+
+## Mise à jour — actions restantes après CI GitHub — 3 novembre 2026
+
+GitHub est maintenant vérifié pour le commit `6ab7fd27e0af233ce27039f46c3f1bdeee0d94f4` : les runs [#8](https://github.com/Gluck-side/GLUCK-ONE/actions/runs/41690402085) et [#9](https://github.com/Gluck-side/GLUCK-ONE/actions/runs/41690410678) sont intégralement réussis; la [PR #1](https://github.com/Gluck-side/GLUCK-ONE/pull/1) reste ouverte et non fusionnée. Les anciennes lignes de ce document qui indiquent que le push, l'accès aux runs ou l'autorisation de publication restent à obtenir sont historiques et ne décrivent plus l'état courant.
+
+Actions humaines restantes, sans fournir de secret dans le chat :
+
+1. **GitHub — revue :** examiner la PR #1; toute fusion dans `main` exige une autorisation séparée.
+2. **Supabase — staging :** créer/désigner un projet distinct de production, rendre disponible son accès via le coffre/CLI local, puis autoriser séparément l'application des migrations sur staging après sauvegarde vérifiée.
+3. **PayDunya — Sandbox :** configurer les clés Sandbox dans le coffre du backend de staging, confirmer l'acceptation de XOF, puis déclarer une URL IPN HTTPS lorsque le backend staging sera disponible. Aucun test de paiement n'a encore eu lieu.
+4. **Android — E2E :** connecter un appareil de test ou démarrer un émulateur pour valider les parcours réels.

@@ -74,3 +74,20 @@ Les fichiers `*.env` réels, caches, sorties de build et `gluck_one_app/codex_te
 - Configuration et essais PayDunya : `documentation/PAYDUNYA.md`.
 - Résultats locaux et limites : `documentation/RAPPORT_TESTS.md`.
 - Sécurité : `documentation/RAPPORT_SECURITE.md`.
+
+## Mise à jour finale — CI GitHub vérifiée — 3 novembre 2026
+
+- Commit distant vérifié : `6ab7fd27e0af233ce27039f46c3f1bdeee0d94f4`; branche locale et `origin/stabilisation/preproduction` étaient égales au contrôle.
+- Les deux exécutions GitHub Actions sur ce commit sont réussies : [run #8](https://github.com/Gluck-side/GLUCK-ONE/actions/runs/41690402085) et [run #9](https://github.com/Gluck-side/GLUCK-ONE/actions/runs/41690410678). Pour chacune, Python/tests et audit, analyse/tests Flutter, scan Gitleaks, build/audit Admin ont terminé avec succès.
+- La [PR #1](https://github.com/Gluck-side/GLUCK-ONE/pull/1) cible `main`, reste ouverte et n'est pas fusionnée.
+- L'ancien blocage Gitleaks est corrigé et vérifié en CI. Cela ne prouve pas l'absence absolue de secrets hors des contenus scannés; aucun secret opérationnel n'a été confirmé par ce triage.
+- Les validations locales consignées plus haut restent des preuves distinctes; aucune nouvelle compilation locale n'a été relancée dans cette reprise.
+
+**Verdict : NON PRÊT POUR PRÉPRODUCTION.** La CI GitHub est verte, mais aucun staging Supabase distant n'a été validé, aucun essai marchand PayDunya Sandbox n'a eu lieu, et les parcours Android sur appareil restent à exécuter.
+
+### Interventions humaines encore nécessaires
+
+1. Examiner la PR #1; aucune fusion n'est autorisée dans cette mission.
+2. Mettre à disposition un projet Supabase staging distinct et son accès via le coffre/CLI local. Les migrations staging attendent une sauvegarde vérifiée et une autorisation distincte.
+3. Configurer les valeurs PayDunya Sandbox dans le gestionnaire de secrets du backend de staging, confirmer XOF et fournir une URL HTTPS de callback après déploiement staging. Aucun secret ne doit être transmis dans le chat.
+4. Connecter un appareil Android ou démarrer un émulateur pour les tests E2E.

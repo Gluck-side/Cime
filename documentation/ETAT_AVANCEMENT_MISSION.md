@@ -113,3 +113,9 @@ Le projet n'est pas prêt pour la préproduction : projet Supabase staging et va
 - Gitleaks officiel v8.30.1, téléchargé depuis GitHub et vérifié par le digest SHA-256 officiel, a permis de préciser les candidats : deux noms de variables vides dans les `.env.example` et un token fictif de test. Les colonnes du finding confirmaient la détection des noms de variables, pas d'une valeur secrète. Le token du test portait une valeur de fixture.
 - Les exemples contiennent maintenant uniquement des chaînes évidentes `replace_with_...` et le token de test a été remplacé par un sentinelle court. Le scan Gitleaks local v8.30.1 sur une archive propre de la branche ne trouve plus de fuite. Le workflow CI est ajusté pour afficher uniquement fichier/ligne/règle en cas d'alerte, avec le contenu secret entièrement masqué; le cache Go inutile est désactivé.
 - Ces corrections locales ne seront déclarées publiées et validées qu'après commit, push normal, égalité du SHA distant et réussite du nouveau run GitHub Actions. Aucun secret réel n'a été confirmé et aucune valeur de secret n'a été reproduite.
+
+## Mise à jour de clôture GitHub — 3 novembre 2026
+
+Le commit `6ab7fd27e0af233ce27039f46c3f1bdeee0d94f4` est présent sur `stabilisation/preproduction`; le HEAD local et `origin/stabilisation/preproduction` ont été vérifiés égaux. Les runs [#8](https://github.com/Gluck-side/GLUCK-ONE/actions/runs/41690402085) et [#9](https://github.com/Gluck-side/GLUCK-ONE/actions/runs/41690410678) sont réussis. Dans chacun, Python/tests et sécurité, Flutter analyse/tests, Gitleaks et Admin build/audit sont verts. La [PR #1](https://github.com/Gluck-side/GLUCK-ONE/pull/1) vers `main` est ouverte et non fusionnée.
+
+Cette preuve clôt le blocage CI décrit dans les sections précédentes. Le verdict global reste **NON PRÊT POUR PRÉPRODUCTION** : staging Supabase, tests Auth/RLS/PostgreSQL/restauration, essais PayDunya Sandbox et parcours Android sur appareil ne sont pas validés.

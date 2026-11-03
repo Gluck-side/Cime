@@ -218,3 +218,9 @@ Ce répertoire contient principalement un cache/distribution Gradle 9.3.1 et des
 - Le run Actions sur `d0074b2` a échoué sur le job Gitleaks; les jobs Python, Flutter et Admin ont réussi. Le journal a signalé un finding mais ne donnait pas son chemin.
 - Reproduction avec le binaire officiel Gitleaks 8.30.1 dont le SHA-256 correspond au digest de l'asset GitHub : l'archive source propre a relevé deux faux positifs sur les noms de variables vides des fichiers `.env.example` et un token de fixture dans `test_paydunya.py`. Les valeurs n'ont pas été affichées. Les exemples utilisent maintenant des placeholders `replace_with_...` et la fixture utilise un sentinelle court.
 - Après ces changements, même scanner sur la même archive source : **aucune fuite détectée**, code de sortie 0. Le workflow CI a été amélioré pour n'afficher que chemin, ligne, règle et commit; `--redact=100` garde les valeurs masquées. Les nouvelles corrections attendent une exécution GitHub Actions sur leur commit.
+
+## Mise à jour des preuves CI — 3 novembre 2026
+
+Sur le commit distant `6ab7fd27e0af233ce27039f46c3f1bdeee0d94f4`, les runs GitHub Actions [#8](https://github.com/Gluck-side/GLUCK-ONE/actions/runs/41690402085) et [#9](https://github.com/Gluck-side/GLUCK-ONE/actions/runs/41690410678) sont terminés avec succès. Jobs confirmés : tests/audit Python, analyse et tests Flutter, scan Gitleaks, build et audit des dépendances Admin. Les passages antérieurs indiquant que ces contrôles distants étaient en attente sont remplacés par cette preuve pour ce commit.
+
+Aucun test Supabase staging, aucun paiement PayDunya Sandbox et aucun test E2E sur appareil ne sont inclus dans ces runs. Ces validations restent ouvertes.

@@ -69,3 +69,9 @@ Consulter `AUDIT_SECURITE_APPROFONDI.md` pour les preuves, les niveaux et les co
 - Le premier scan GitHub a échoué. Le binaire officiel Gitleaks 8.30.1 a été exécuté localement sur une archive propre correspondant aux sources suivies. Les findings concernaient des noms de variables sans valeur dans deux exemples `.env.example` et une courte valeur de test PayDunya; ils ne contenaient pas de secret opérationnel. Les colonnes détectées correspondaient aux noms de variables.
 - Les exemples ont été remplacés par des chaînes clairement factices `replace_with_...`; la fixture utilise un sentinelle court. Le scan local après correction termine avec **aucune fuite**. Le digest SHA-256 du binaire utilisé correspond au digest publié par GitHub. Les fichiers temporaires de l'outil et son rapport redacted restent sous `codex_test_tmp`, ignoré par Git.
 - Aucun secret réel n'a été confirmé dans ces findings; aucune révocation n'est indiquée par ce contrôle. Le résultat doit encore être confirmé sur le nouveau run GitHub Actions après publication de la correction.
+
+## Mise à jour sécurité CI — 3 novembre 2026
+
+Le triage Gitleaks a été corrigé puis validé par deux exécutions GitHub Actions réussies sur `6ab7fd27e0af233ce27039f46c3f1bdeee0d94f4` : [run #8](https://github.com/Gluck-side/GLUCK-ONE/actions/runs/41690402085) et [run #9](https://github.com/Gluck-side/GLUCK-ONE/actions/runs/41690410678). Le job Gitleaks et les jobs Python/audit, Flutter et Admin sont verts sur les deux runs. Le premier échec demeure documenté comme finding non secret confirmé dans des exemples et une fixture, corrigé avant ces validations. Aucun paiement réel ni test de secrets de production n'a été réalisé; le contrôle CI ne constitue pas une certification de sécurité.
+
+Les contrôles RLS, Auth, isolation inter-workspaces, gestion des secrets de staging et restauration restent non vérifiés sur Supabase staging.

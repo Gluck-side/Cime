@@ -1,0 +1,226 @@
+# Rapport de tests et compilations — GLUCK ONE
+
+## Reprise et finalisation du 1 novembre 2026
+
+### Environnement
+
+- Flutter 3.47.9; Dart 3.13.7.
+- Android SDK 36; Java OpenJDK 25.0.4.
+- Visual Studio Community 2026 18.11.3 et Windows SDK 10.0.26100.
+- AVD `Medium_Phone_API_37.0` démarré; aucun téléphone Android physique détecté.
+- Chrome absent; cela ne bloque ni Android ni Windows natif.
+
+### Résultats vérifiés
+
+| Composant | Commande/contrôle | Résultat |
+|---|---|---|
+| Flutter dépendances | `flutter pub get --offline` | Réussi; le lockfile a été actualisé et 3 dépendances ont une version plus récente, incompatible avec les contraintes déclarées. |
+| Flutter analyse | `flutter analyze --no-pub` | Réussi : aucune remarque ni erreur après correction des remarques Dart et des usages asynchrones de `BuildContext`. |
+| Flutter tests | `flutter test --no-pub` | Réussi : 2 tests de calcul de total, code retour 0. |
+| Backend | `pytest -q -p no:cacheprovider` dans `gluck_one_backend` | Réussi : 56 tests, un avertissement de dépréciation Starlette. Les tests incluent maintenant la mise à jour de formule, activation avec audit et lecture de l’historique de paiements admin. |
+| Admin web | `pnpm run build` | Réussi : TypeScript sans erreur; Vite a compilé 71 modules et généré `gluck_one_admin/dist`. |
+| Paquet source | ZIP contrôlé par lecture de son index | Voir l’archive complète du 1 novembre dans `outputs/`; plateformes Android/Windows, bundle Admin, sources backend/tests, scripts/migrations, guides et sauvegardes inclus; caches exclus. |
+
+### Compilations natives
+
+- Android : `flutter build apk --release --no-pub` réussi (55,2 Mo); `apksigner verify --verbose --print-certs` réussit, signature v2 valide par certificat Android Debug. `flutter build appbundle --release --no-pub` réussi (54,5 Mo); `jarsigner -verify -verbose` réussit, 403 entrées, BundleConfig et Dex présents. SHA-256 : APK `B4BD318681F974C0B5FA86734AF5109E5152854405E444987DD39037B2043A66`; AAB `7D7D5A9630ACA78A4490305B7B4CDC4FE6E07E402A38D747D7AF1AD3748CF1AD`.
+- Android SDK : NDK 28.2.13676358 (r28c), plateformes 35/36, Build Tools 36.0.0 et CMake 3.22.1 présents; licences acceptées. Les premières tentatives Gradle ont échoué sur DNS de `storage.googleapis.com`; la dernière a réussi après récupération réseau.
+- Android exécution : AVD API 37 démarré; installation ADB réussie; activité `com.gluckone.gluck_one_app/.MainActivity` au premier plan, processus observé, aucun `FATAL EXCEPTION`/`E/flutter` dans le contrôle logcat. Mode démo faute de configuration Supabase.
+- Windows : `flutter build windows --release --no-pub` réussi (100,3 s). Dossier portable copié dans `outputs/windows/GLUCK_ONE-Windows-Release` : 16 fichiers, 31 024 888 octets; l’EXE a démarré et répondu lors d’un contrôle de 6 s. Aucun installateur n’est produit.
+
+### Limites de validation
+
+- Les comptes Supabase, secrets YengaPay, URL de service et appareils physiques ne sont pas fournis. L’authentification contre le vrai projet, la base distante et les paiements réels ne sont donc pas validés.
+- Le bundle web a été construit sans `.env` réel. Il affiche la configuration requise jusqu’à saisie des variables d’environnement; aucune clé privée n’est incluse.
+- L’APK/AAB sont des builds release signés par la clé de débogage Android générée; ne pas publier ainsi. Une clé de publication privée et une configuration de signature sont requises.
+- Le client Flutter demeure partiel : ventes mono-produit, pas de paiements ultérieurs de crédit, achats/fournisseurs complets, rapports exportables ni synchronisation descendante. Voir `TESTS_ET_LIMITES.md`.
+
+### Consolidation du 1 novembre 2026
+
+- Correction ciblée du webhook YengaPay : lecture de la ligne `SubscriptionPayment` avec `SELECT ... FOR UPDATE` (`with_for_update`) avant traitement, afin de sérialiser les callbacks répétés sur PostgreSQL. Copie antérieure : `backups/payment_routes.before-webhook-row-lock.py`.
+- Vérification après cette modification : `pytest -q -p no:cacheprovider` — **56 passés, 0 échec**, un avertissement Starlette/AnyIO. Le test webhook couvre le doublon séquentiel; aucun serveur PostgreSQL n'étant configuré, le comportement réellement concurrent n'a pas été exercé.
+- `pnpm audit --prod` — aucune vulnérabilité connue signalée dans les dépendances Admin de production.
+- Gitleaks 8.30.1, scan ciblé des sources/configurations/tests/backups/documentation — 0 détection. Les artefacts binaires et caches générés ont été exclus.
+- `pip-audit` n'a pas pu être installé/exécuté localement malgré deux tentatives; Bandit/Semgrep/Trivy et OWASP ZAP n'ont pas été exécutés. Le workflow CI ajouté prévoit Bandit, pip-audit et Gitleaks; il n'a pas été lancé sur GitHub.
+- À cette date, les builds natifs n'avaient pas été relancés, car aucun code d'interface n'avait changé. Ils ont depuis été reconstruits le 2 novembre à la suite de l'intégration des icônes officielles; voir ci-dessous.
+- Scripts d'inspection : analyse syntaxique PowerShell sans erreur; démarrage réel de l'Admin sur `127.0.0.1:5173` et réponse HTTP 200; un seul processus Admin a été enregistré puis arrêté par le script de stop. Le backend a été ignoré car aucun environnement virtuel/dépendances Python n'est installé dans cette copie. Le port 5173 n'était plus en écoute après l'arrêt.
+- Workflow GitHub Actions : `actionlint 1.7.12` valide `.github/workflows/ci.yml` sans diagnostic. Les jobs CI n'ont pas été exécutés sur GitHub puisque le dépôt local/authentification GitHub manque.
+
+### Identité visuelle et nouveaux builds — 2 novembre 2026
+
+- Référence : le logo intégré `gluck_one_app/assets/logo.png` est identique pixel à pixel à `word/media/image1.png` du document de présentation V2 (SHA-256 `9ea97fe7f67c1625cbb1671da41e6b0538e6685a6efc79e0f61d6d4b50699dc2`). Le symbole carré source est `GLUCK_ONE_symbole_fond_blanc.png`. Son fond blanc a été supprimé pour l’emblème d’icône; la forme, les couleurs et le symbole n’ont pas été redessinés.
+- `flutter analyze --no-pub` : réussi, « No issues found ». `flutter test --no-pub` : 2 tests passés, code retour 0.
+- `flutter build apk --release --no-pub` : réussi, 55,5 Mo. `flutter build appbundle --release --no-pub` : réussi, 54,8 Mo. `flutter build windows --release --no-pub` : réussi. Les trois compilations ont été exécutées après le changement des ressources de plateforme.
+- APK : `aapt dump badging` rapporte `com.gluckone.gluck_one_app`, version `0.1.0`, libellé « GLUCK ONE », SDK cible 36. `apksigner verify --verbose` réussit avec une signature v2 et un signataire (clé debug). `adb install -r` renvoie `Success` sur AVD `Medium_Phone_API_37.0`; l’application s’ouvre en mode démo. Dans la fiche Android App info, une capture montre l’emblème officiel et le nom « GLUCK ONE ».
+- Limite du contrôle visuel Android : au retour vers le lanceur, l’AVD a présenté « Pixel Launcher isn’t responding ». La fiche App info confirme icône et libellé installés, mais le tiroir d’applications n’est pas déclaré validé. À refaire sur un AVD stable ou un appareil physique.
+- Android : manifeste avec icône normale/ronde et adaptive icon foreground/background/monochrome; écran natif de démarrage référence `launch_logo.png`. Windows : `.ico` multi-résolution référencé par le runner et inclus dans l’EXE reconstruit. iOS/macOS : assets catalog remplis et métadonnées d’affichage renseignées, mais pas de Xcode sur cet hôte Windows, donc aucun build ni contrôle sur appareil Apple.
+- Artefacts copiés dans `outputs/android/` et `outputs/windows/`; le ZIP portable Windows a été renouvelé. L’archive complète `GLUCK_ONE_full_delivery_2026-11-01.zip` demeure inchangée et protégée; la reprise est livrée dans une archive distincte.
+- SHA-256 : APK `ACB66A3E5C54FCA6000AC09D0DA5C1A69A24272F7DDE11B4C8394B97EF42B8FF`; AAB `3E265F1D00252055CD542957A0C156E02928032319083C1A2DA8DACFE5DA5C72`; ZIP Windows `7F230F65DE97D02C7528AA1372E3FEE43501703CBE295111406319689F7F99D6`. Les sommes des livrables consolidés figurent aussi dans `outputs/MANIFEST_SHA256.txt`.
+- Backend/Admin : lors de la reprise, le service backend préexistant répond à `/health` avec `{"status":"ok"}` et le serveur Admin répond HTTP 200. `START_GLUCk_ONE_INSPECTION.ps1` a refusé à juste titre de lancer un backend doublon car son état enregistre un backend actif (PID 15656); aucun service existant n'a été arrêté. Aucun nouveau build Admin n'était nécessaire.
+- Outils téléchargés temporairement depuis les distributions officielles : Gitleaks 8.30.1 et actionlint 1.7.12; leurs sommes ont été vérifiées avant usage. Les versions et sorties sont consignées dans ce rapport et `RAPPORT_SECURITE.md`; les exécutables et installateurs temporaires ont ensuite été retirés, les petits rapports Gitleaks et fichiers de checksums étant conservés localement hors livraison.
+
+### Audit indépendant et corrections backend — 2 novembre 2026
+
+- Sauvegarde avant modification : `backups/final_audit_20261102/`. Le manifeste contient les SHA-256 des fichiers sauvegardés; les originaux ont été comparés aux sauvegardes avant édition. Aucun archive de livraison préexistante n’a été écrasée.
+- `gluck_one_backend`: `pytest -q` — **73 tests réussis, 0 échec, 1 avertissement de dépréciation Starlette/AnyIO, 3,11 s**. Le lancement initial en environnement restreint n’a pas terminé parce que les tests ouvrent un serveur HTTP loopback; le même passage a terminé lorsque l’accès local requis a été autorisé. Tests uniquement locaux/SQLite, aucun service marchand ou Supabase réel.
+- Nouveaux cas couverts : quotas de crédits ouverts; accès de confirmation de l’assistant soumis à la formule; association d’un paiement manuel avec l’abonnement, le plan et le nombre de mois; rejet d’un montant YengaPay fractionnaire/invalide; état de paiement conservé en attente lorsque le résultat réseau du fournisseur est inconnu; refus d’une configuration de production qui garderait SQLite et les URL Supabase modèles.
+- Flutter : aucune source Flutter n’a changé durant cette phase backend. Analyse, 2 tests Flutter, APK/AAB Android et build Windows release restent ceux exécutés le 2 novembre et détaillés ci-dessus; ils n’ont pas été relancés inutilement.
+- Administration web : source frontale inchangée pendant cette phase; build TypeScript/Vite antérieur et réponse HTTP locale 200 consignés ci-dessus. Pas de nouveau service démarré.
+- Recontrôle des services à la fin de l’audit : les ports locaux 8000 (`/health`) et 5173 (Admin) ne répondaient plus. Aucun service n’a été démarré; les anciennes réponses HTTP 200 sont des observations du contrôle antérieur, pas l’état courant.
+- Comparaison de contenu : voir `COMPARAISON_PRESENTATION_V2_ET_ETAT_REEL.md`. Le DOCX n’a pas été rendu visuellement, faute de LibreOffice/`soffice`; son contenu OOXML et l’image du logo ont été examinés.
+- Limites : aucun accès PostgreSQL/Supabase de test, comptes marchands YengaPay sandbox, test réel de restauration, test d’intrusion ou essai de paiement externe. Aucun paiement n’a été exécuté.
+
+
+### Premier jalon de synchronisation et achats — 3 novembre 2026 (état avant pagination)
+
+- FastAPI /api/v1/sync/pull renvoie maintenant les champs produits complets, l’état archivé, les données d’en-tête et les lignes des ventes et achats, ainsi que catégorie/note pour les dépenses. Les requêtes restent strictement filtrées sur le profil authentifié. Un chevauchement d’une seconde évite de rater une mise à jour produit à précision SQLite; les consommateurs doivent appliquer les résultats par ID pour rendre les répétitions idempotentes.
+- Flutter appelle maintenant push jusqu’à vider les lots de 100 opérations, puis pull; le curseur est stocké dans la SQLite propre à chaque compte. Produits, ventes/lignes, achats/lignes, dépenses et conflits sont appliqués dans une transaction et par upsert. Les opérations ayant le même horodatage sont poussées dans leur ordre d’insertion.
+- Migration SQLite v1 vers v2 additive : champs SKU/catégorie/archivage, tables d’achats, lignes d’achat, état de synchronisation et conflits. Aucun fichier de base existant n’a été effacé. Un test crée une base v1 et vérifie que le produit et son stock sont conservés après ouverture v2.
+- Nouveau parcours Flutter d’achat mono-produit : fournisseur facultatif, quantité fractionnée, coût unitaire, paiement initial, réception de stock, moyenne pondérée du coût, historique local et événement outbox. Les paiements invalides annulent la transaction locale. L’achat est envoyé via le type purchase.create déjà accepté par l’API.
+- Backend : pytest complet — **96 réussis, 0 échec, 1 avertissement de dépréciation Starlette/AnyIO, 2,32 s**. Les tests ciblés du pull couvrent les champs complets, l’idempotence des achats, l’égalité de curseur et la séparation entre deux profils.
+- Flutter : flutter analyze --no-pub — **No issues found**; flutter test --no-pub — **7 tests réussis**.
+- Android : flutter build apk --debug --no-pub — **réussi**, APK 164 922 682 octets, environ 278,9 s.
+- Windows : flutter build windows --debug --no-pub — **réussi**, EXE Debug produit, 15,0 s lors du dernier build final.
+- Limites non levées : le pull est limité à 500 lignes par type sans pagination/troncature déclarée; pas de tombstones ni d’interface de conflits; pas de séquence serveur pour opérations créées hors ligne puis reçues tardivement; aucun test PostgreSQL/Supabase ni RLS inter-entreprises; le parcours d’achat reste mono-produit et sans paiement ultérieur fournisseur. Aucun déploiement/migration distante, paiement réel, push Git ou test sur appareil physique n’a été fait pendant cette phase.
+
+### Pagination descendante et opérations hors ligne tardives — 3 novembre 2026
+
+- Backend FastAPI : `pytest -q` — **98 tests passés, 0 échec, 1 avertissement Starlette/AnyIO**. Le test de pull vérifie la pagination sur une deuxième page sous le même instantané; un autre confirme la réception d’une vente dont la date métier précède le curseur mais dont l’horodatage serveur est récent.
+- Flutter : `flutter test --no-pub` — **8 tests passés**; `flutter analyze --no-pub` — **No issues found**. Le test de transport simule deux pages et vérifie que Flutter conserve le même instantané et ne valide le curseur qu’après la dernière page.
+- Migrations : ajout local d’une migration Alembic et d’une migration Supabase pour `created_at` serveur sur ventes, achats et dépenses, ainsi que les index de pagination. Aucune migration n’a été appliquée.
+- Contrôle Alembic `upgrade head --sql` en dialecte PostgreSQL : **réussi**, SQL généré (11 769 octets) avec URL factice et sans ouvrir de connexion. La migration initiale appelle maintenant `op.execute`, ce qui permet aussi le mode offline. Aucune migration n’a été appliquée; la connexion et l’application sur PostgreSQL réel restent non vérifiées.
+- Android : `flutter build apk --debug --no-pub` — réussi en **36,4 s**, APK **164 922 682 octets**. Windows : `flutter build windows --debug --no-pub` — réussi en **19,9 s**, EXE **1 306 624 octets**. Ces builds ne constituent pas une validation de distribution signée ni un test sur appareil.
+- Aucun accès Supabase distant, migration distante, paiement ou test multi-appareils n’a été réalisé. Le commit code `4b92f7c` et le commit documentation `fdf9d8a` ont été publiés; la relecture `git ls-remote` a confirmé que `origin/main` était égal au HEAD local. GitHub CLI est absent, aucun résultat CI de ces commits n’est donc vérifié.
+
+### Catalogue dynamique et tarifs d’abonnement — 3 novembre 2026
+
+- Backend FastAPI : `pytest -q` — **101 passés, 0 échec**, un avertissement de dépréciation Starlette/AnyIO. Les nouveaux tests couvrent création d’offre personnalisée, visibilité publique, archivage conservant les droits actifs, devis gelé malgré une hausse ultérieure du prix, formule annuelle, promotion, quotas illimités et refus des routes de création/modification par un utilisateur ordinaire.
+- Flutter : `flutter analyze` — **No issues found**; `flutter test` — **12 passés**, comprenant les tests de calcul existants, 4 cas tarifaires et les tests de synchronisation/achats.
+- Admin : `pnpm build` — **réussi**, TypeScript sans erreur et Vite 71 modules.
+- Android : `flutter build apk --debug --no-pub` — **réussi**, APK de validation créé sous `gluck_one_app/build/app/outputs/flutter-apk/app-debug.apk` (164 922 682 octets).
+- Windows : `flutter build windows --debug --no-pub` — **réussi**, `gluck_one_app/build/windows/x64/runner/Debug/gluck_one_app.exe` (1 306 624 octets). Ces builds sont Debug; ils ne sont ni signés pour distribution ni testés sur appareil physique.
+- Alembic : une tête de migration; `upgrade head --sql` a généré le SQL de 13 572 octets sur dialecte PostgreSQL avec URL factice en mode offline. Le premier essai utilisant le dialecte SQLite configuré a échoué sur `NotImplementedError` des contraintes CHECK; aucun schéma ni fichier de base n’a été modifié. L’essai PostgreSQL de génération statique a réussi sans connexion.
+- Migration Supabase locale : `20261103092901_dynamic_subscription_catalog.sql`; elle reste non appliquée. Aucun serveur PostgreSQL/Supabase n’a été contacté.
+- Intégrité : aucune donnée de production, configuration secrète ou ressource distante n’a été modifiée; aucun paiement, push Git ou déploiement n’a été effectué durant ce lot.
+
+### Validation approfondie du lot d’abonnements — 3 novembre 2026
+
+- Backend : `python -m pytest -q` — **107 passés, 0 échec**, un avertissement existant de dépréciation Starlette/AnyIO (8,97 s). Les tests ciblés abonnements/admin/YengaPay/assistant/API — **89 passés, 0 échec**.
+- Traçabilité des échecs pendant cette validation : le premier rejeu Alembic sur PGlite a révélé successivement un littéral JSON mal compilé puis un identifiant de révision trop long; ces deux défauts ont été corrigés et le rejeu complet final a réussi. Le premier lancement du nouveau test d'archivage échouait parce que son scénario ne créait pas de ligne persistée pour le plan par défaut; le scénario a été corrigé et la suite ciblée a ensuite passé 89/89. Aucun échec n'a été supprimé ou masqué.
+- Ajouts de couverture : contrat actif conservant ses droits après édition et archivage; devis en attente conservant son ancien montant/droit; quota 0 illimité et quota fini bloquant après la limite; début de promotion inclus et fin exclue; état archivé incohérent refusé; payload client falsifiant un droit sans effet; blocage du changement de formule active via YengaPay sans appel au fournisseur.
+- Défauts corrigés pendant la validation : échappement des booléens JSON dans la migration Alembic initiale (le `:` était lu comme marqueur de paramètre SQL); ID de migration dynamique ramené sous la limite de 32 caractères; refus des offres incohérentes archivées/actives; verrouillage des profils/formules/devis et refus du contournement d'achat YengaPay pendant un abonnement actif.
+- Alembic : génération `upgrade head --sql` en dialecte PostgreSQL puis rejeu intégral sur PGlite 0.5.14, PostgreSQL 18.6 WASM en mémoire; head `20261103_sub_catalog`, insertion de données fictives, vérification des defaults rétrocompatibles et rejet des contraintes de période annuelle/prix promotionnel. Pas de vraie instance PostgreSQL 17, serveur multi-connexion ou exécution online.
+- Supabase : rejeu des migrations locales sur la même base WASM isolée, avec lignes fictives; anciennes valeurs rétrocompatibles et CHECK invalides vérifiés. Aucune base distante n'a été contactée.
+- Flutter : `flutter test` — **12 réussis**; test tarifaire ciblé — **4 réussis**; analyse Dart ciblée — aucun problème. `flutter analyze` global a dépassé l'attente et a été interrompu sans résultat exploitable; aucune réussite globale n'est revendiquée.
+- Admin : `pnpm build` — réussi (`tsc --noEmit` et Vite, 71 modules).
+- Concurrence : le code applique des verrous PostgreSQL `FOR UPDATE` avec ordre cohérent Profil → Formule → devis. SQLite ne les exerce pas comme PostgreSQL et PGlite n'offre qu'une connexion; le test multi-connexion simultané reste à faire sur PostgreSQL de préproduction.
+- Aucun paiement réel/sandbox, accès distant, migration distante, push, commit ou publication n'a été réalisé.
+
+### Contrôles préproduction complémentaires — 3 novembre 2026
+
+- GitHub Actions : dernière exécution consignée dans le rapport antérieur `41598989079` (`df0d3ba`), échec au pas `pip-audit`. Le journal du job `125792974004` n'a pas été lisible (HTTP 403). Le 403 concernait l'accès au log; il ne permet pas d'inférer la cause de l'échec audit. Pas de nouvelle lecture des Actions possible dans cette session (`gh` absent, GCM sans identifiant utilisable, aucun outil Actions du connecteur accessible). Aucune version de dépendance n'a été modifiée à l'aveugle.
+- Permissions CI relues dans `.github/workflows/ci.yml` : permission globale `contents: read`, pas de secret déclaré; actions référencées par tags majeurs. Le scan Gitleaks antérieur n'a pas été relancé.
+- RLS multi-entreprises : harness jetable sous `C:\Users\emman\Documents\Codex\tmp\gluck_one_rls_validation\rls-isolation.mjs`; PGlite 0.5.14/PostgreSQL 18.6 WASM, rejeu des 5 migrations et **8 assertions réussies**. Couvre absence de grants anon/authenticated, isolation de deux workspaces personnels, membre viewer autorisé en lecture d'un workspace partagé, refus d'écriture et d'insertion inter-workspace, et permission limitée cashier. Shim `auth.uid()` local; ce résultat n'est pas un test du service Supabase hébergé/PostgreSQL 17.
+- YengaPay : après ajout des formats conformes à la documentation webhook, `pytest tests/test_yengapay.py -q -p no:cacheprovider` — **23 réussis, 0 échec**, 1 avertissement Starlette/AnyIO. Les nouveaux cas vérifient HMAC basé sur `JSON.stringify` avec body whitespace, `paymentStatus=DONE`, `paymentIntentId`, montant net distinct du brut, répétition idempotente, brut incorrect, mauvaise référence, mauvais intent et mauvaise devise. Tous les appels sont synthétiques; aucun réseau fournisseur/paiement n'a été utilisé.
+- ADB : commande absente de cette session et chemins usuels absents; aucun test Android interactif nouveau. Les tests/builds Android antérieurs ne sont pas répétés.
+- Sauvegarde avant correction YengaPay (hors dépôt) : `C:\Users\emman\Documents\Codex\tmp\gluck_one_yengapay_preprod_backup_20261103\manifest.json`, avec SHA-256 des trois fichiers source sauvegardés.
+
+### Multi-entreprises, permissions et préproduction locale — 3 novembre 2026
+
+- Backend ciblé — `pytest -q tests/test_workspaces.py tests/test_api.py tests/test_sync.py tests/test_assistant.py tests/test_admin.py tests/test_subscriptions.py` : **89 passés, 0 échec, 1 avertissement Starlette/AnyIO**. Vérifications nouvelles : création/énumération workspace, données partagées par adhérent actif, refus non-membre/suspendu/retiré, séparation entre deux workspaces du même propriétaire, accès vendeur aux ventes, pull sans prix de revient, catégories de pull limitées par rôle, sync workspace, demande/approbation manuelle d’abonnement rattachée au workspace, refus de modification par viewer. Les fichiers YengaPay et ses 23 tests n’ont pas été repris.
+- Flutter — `flutter analyze --no-pub` : **No issues found** après les changements d’écran; `flutter test --no-pub test/sync_store_test.dart` : **6 passés**. Un premier analyseur a signalé une erreur de parenthèse puis un callback manquant; les deux ont été corrigés avant le résultat final.
+- Alembic — `alembic upgrade head --sql` avec URL factice PostgreSQL : **génération offline réussie jusqu’à `20261103_workspaces`**, aucune connexion ni modification de base. L’essai précédent avec URL SQLite a échoué sur les contraintes CHECK ALTER d’une révision existante; il n’est pas compté comme validation PostgreSQL.
+- Alembic/PGlite — rejeu en mémoire isolée jusqu’à la nouvelle révision, insertion fictive d’un profil et produit avant celle-ci, puis vérification du workspace personnel, de l’adhésion owner `admin`, des paramètres XOF et de la tête `20261103_workspaces` : **réussi** (PGlite/PostgreSQL 18.6 WASM, pas PostgreSQL 17 hébergé).
+- Migration Supabase idempotence — essai PGlite delta isolé : cinq index dont l’unicité personnelle; doublon d’opération dans le même workspace refusé, UUID identique permis dans un workspace distinct : **réussi**.
+- Rôles spécialisés — essai PGlite delta : anciens rôles préservés, `seller`/`stock_manager` autorisés et permissions minimales insérées : **réussi**. Pas de vérification RLS hébergée.
+- GitHub : aucun nouveau run CI; la cause historique `pip-audit` reste inconnue, les logs distants ayant renvoyé HTTP 403. `gh` n’est pas présent. Essai temporaire avec `pip-audit` 2.10.1 hors dépôt : la commande normale sur `requirements.txt` à plages de versions n’a pas rendu de résultat après attente prolongée et a été interrompue; le mode `--disable-pip --no-deps` refuse ces exigences non épinglées (ce n’est pas la commande CI). Aucun scan complet n’est revendiqué, aucun avis de vulnérabilité n’a été confirmé, aucune dépendance n’a été changée. Les répertoires temporaires créés ont été supprimés. Le workflow conserve `contents: read`; aucun secret ni nouveau droit n’a été ajouté.
+- Supabase : aucune migration, permission, variable ou donnée distante modifiée. Le projet de préproduction, les vérifications de sauvegarde/restauration et le test multi-connexion PostgreSQL 17 restent à réaliser.
+- Sauvegarde ciblée avant retouche des fichiers backend et Flutter : `C:\Users\emman\Documents\Codex\GLUCK_ONE_pre_workspace_20261103\` (copies et manifeste SHA-256). Aucun commit/push n’a été effectué.
+
+### Validation finale des invitations, sièges et builds — 3 novembre 2026
+
+Ces résultats remplacent les totaux antérieurs lorsqu’ils sont différents.
+
+- Backend complet : `.venv\Scripts\python.exe -m compileall -q app alembic\versions tests` — **réussi**; `.venv\Scripts\python.exe -m pytest -q` — **129 passed, 0 failed**, 1 avertissement de dépréciation Starlette/AnyIO.
+- Flutter : `flutter analyze --no-pub` — **No issues found**; `flutter test --no-pub` — **12 tests passed**, couvrant calcul financier, prix d’abonnement et synchronisation locale.
+- Flutter analyse : l’essai initial a révélé un contrôle nullable incorrect dans la confirmation « quitter l’entreprise » ainsi que des remarques de style; correction effectuée dans `gluck_one_app/lib/main.dart`, puis l’analyse complète est passée sans issue.
+- Android : `flutter build apk --debug --no-pub` — **réussi**. APK `gluck_one_app/build/app/outputs/flutter-apk/app-debug.apk`, **185 592 368 octets** (environ 177 MiB), SHA-256 `F90FAD4A5B24E857636C2961B0573D2C97AAFBACD4C23D5CA34C8859E6A18FEC`.
+- Windows : `flutter build windows --debug --no-pub` — **réussi**. `gluck_one_app/build/windows/x64/runner/Debug/gluck_one_app.exe`, **1 306 624 octets** (environ 1,25 MiB), SHA-256 `70DC7EA50033FA7921261B18416C78246CBD9B673814D0A86C1851EA64F8A0F3`.
+- Administration : `pnpm run build` — **réussi** (`tsc --noEmit`, Vite 71 modules; JavaScript bundle 476,27 kB / gzip 136,81 kB). `pnpm audit --prod` antérieur : aucun avis connu signalé.
+- Invitations et quotas : tests backend dans `tests/test_workspaces.py` sont inclus dans les 129 succès. Couverture de création/code, règles de rôle, acceptation/refus et quotas configurés/non configurés; quota absent bloque en sécurité. Le propriétaire n’a fixé ni le nombre de sièges par formule ni l’inclusion du propriétaire, donc aucun quota métier n’est activable.
+- Concurrence : endpoints sérialisent les mutations via verrou workspace `SELECT ... FOR UPDATE` et l’index unique empêche les invitations en attente en double. Les tests SQLite ne démontrent pas de course concurrente PostgreSQL; test à deux sessions sur PostgreSQL 17 staging reste obligatoire.
+- Migrations : génération offline Alembic PostgreSQL réussie et les migrations locales ont été rejouées sur PGlite/PostgreSQL 18.6 WASM en mémoire avec données fictives. La migration SQL d’invitations/quota a passé ses assertions de colonnes, backfill `target_key`, statut et unicité des invitations en attente. **Aucun PostgreSQL 17/Supabase staging réel, aucune connexion multi-client, sauvegarde/restauration ni migration distante n’a été testé.**
+- GitHub : pas d’exécution CI sur le code actuel. `git ls-remote` échoue à démarrer Git Credential Manager dans cet environnement (erreur d’accès au shell `NtCreateDirectoryObject`); l’ancien log pip-audit reste inaccessible (HTTP 403), sa cause n’est pas confirmée. Aucun commit ni push réalisé.
+- Limites de livraison : builds Debug uniquement, non signés pour distribution. Pas de test interactif sur téléphone Android réel. Le code d’invitation est un message contenant un code copiable; aucun SMS/e-mail ou lien profond n’est créé.
+- Limite UI Admin : le tableau web supervise les workspaces/sièges, mais les opérations d’invitation, de modification/révocation des membres sont disponibles seulement dans Flutter/API.
+- Taille Debug : APK 185 592 368 octets (~177 MiB), trop volumineux pour distribution; EXE 1 306 624 octets. Une mesure Release avec AOT, split par ABI, options de réduction et inventaire des assets est requise après les validations de staging; aucune option n’a été appliquée dans cette mission.
+- Arbre Git : branche `main`, `origin/main` était alignée au début de cette mission; plusieurs fichiers préexistants sont toujours modifiés/non suivis. `git diff --check` n’a relevé aucune erreur de whitespace. Aucun commit/push de ces changements.
+
+## Résultats complémentaires — assistance, quotas et paiements — 3 novembre 2026
+
+- Backend, suite complète via `gluck_one_backend/.venv`: **133 passed, 0 failed**, 1 avertissement existant Starlette/AnyIO (22,71 s). Comprend les tests assistance, rôle Super Admin, audit des quotas, plafonds 2/5/10 et blocage d’invitation après baisse de quota.
+- Administration React/Vite : `pnpm build` — **succès**, TypeScript (`tsc --noEmit`) sans erreur; bundle dans `gluck_one_admin/dist`.
+- Flutter : `flutter test --no-pub` — **15 tests passés** (arithmétique financière, tarification, message WhatsApp, synchronisation/SQLite). Le premier essai n’a pas pu utiliser le dossier temporaire Windows sandbox; le second a utilisé `gluck_one_app/codex_test_tmp` et a réussi. Aucun paramètre global Flutter n’a été modifié.
+- Flutter analyze : la commande a retourné un statut non nul avec des informations de style dans `lib/main.dart` et un import relatif de test; l’import a ensuite été corrigé vers `package:`. Les informations restantes observées concernent des `if` sans accolades dans le gros fichier principal; elles n’ont pas été réécrites en masse. Une nouvelle analyse après ce correctif n’a pas rendu de résultat dans le temps disponible et a été interrompue; l’analyse finale n’est donc pas validée.
+- Supabase migrations : **9 migrations** rejouées sur PGlite PostgreSQL 18.6 WASM; assertions RLS antérieures **8/8 PASS**. Rejeu complémentaire : Basic=2, Standard=5, Complet=10, propriétaire inclus, et `platform_settings` inaccessible à `anon`/`authenticated` mais lisible par `service_role` — **PASS**. Ce n’est pas un projet Supabase hébergé ni PostgreSQL 17.
+- Alembic : génération PostgreSQL offline a d’abord révélé un rendu JSON statique impossible dans la migration quotas. Migration corrigée en SQL constant typé `::json`; `DATABASE_URL=postgresql+psycopg://offline:offline@localhost/gluck_one_staging python -m alembic upgrade head --sql` a généré le SQL complet jusqu’à `20261105_platform_support`. Mode `--sql` uniquement, sans connexion.
+- Passerelles : audit code et recherche officielle consignés dans `documentation/ANALYSE_PASSERELLES_PAIEMENT_GLUCK_ONE_2026-11-03.md`. Aucun appel API fournisseur, test sandbox, paiement, remboursement ou webhook externe.
+- Windows : build Debug de cette version avec assistance — **réussi**. EXE `gluck_one_app/build/windows/x64/runner/Debug/gluck_one_app.exe`, 1 306 624 octets, SHA-256 `70DC7EA50033FA7921261B18416C78246CBD9B673814D0A86C1851EA64F8A0F3`.
+- Android : **non validé pour le code courant**. Java Android Studio a été utilisé après l’absence de `JAVA_HOME`; Gradle a échoué dans l’exécution sandboxée à résoudre `dev.flutter.flutter-plugin-loader` car le chemin SDK Flutter déclaré a été considéré non accessible en écriture. Une tentative avec accès élevé n’a pas produit de résultat avant interruption. L’APK actuellement présent n’est pas attribuable à ce build.
+- Aucun push, workflow GitHub, migration Supabase distante ou changement de production n’a été effectué.
+- L’accès Git au worktree a échoué au contrôle final (`git ...` a répondu « not a work tree »/refus d’accès); `git ls-remote --heads origin` échoue au lancement de Git Credential Manager (`NtCreateDirectoryObject`, code Windows `0xC0000022`). `gh` et Supabase CLI sont absents. Les états distants GitHub/Supabase restent non vérifiés.
+
+## Stabilisation locale et publication contrôlée — 3 novembre 2026
+
+### État Git vérifié
+
+- Branche locale : `stabilisation/preproduction` (créée pour isoler le lot).
+- HEAD : `e114ee8cf241ab4c16c44ee3d8d20c6528055e74`; aucun commit n'a été créé.
+- Remote configuré : `origin` vers le dépôt privé `Gluck-side/GLUCK-ONE`. `git ls-remote --heads origin refs/heads/main` a confirmé le hash distant `e114ee8cf241ab4c16c44ee3d8d20c6528055e74`, identique au HEAD local.
+- Les modifications existantes restent non commitées. Aucun fichier n'a été supprimé; `gluck_one_app/codex_test_tmp` reste présent et exclu de toute publication proposée.
+
+### Résultats de validation de cette reprise
+
+- Backend : `python -m compileall` puis `pytest -q` — **133 réussis, 0 échec**, 1 avertissement Starlette/AnyIO.
+- Flutter : `flutter test --no-pub` — **15 réussis, 0 échec**.
+- Flutter analyse complète : terminée en 88,4 s mais avec code de sortie 1 et **33 diagnostics de niveau info**, tous `curly_braces_in_flow_control_structures` dans `lib/main.dart`; aucun diagnostic error/warning affiché. Donc l'analyse n'est pas propre et n'est pas déclarée validée.
+- Android : `flutter build apk --debug` — **réussi** après 263,6 s. APK : `gluck_one_app/build/app/outputs/flutter-apk/app-debug.apk`, 185 539 621 octets, horodatage UTC 2026-11-03 14:59:45, SHA-256 `7330C7231D8A3C5678349FB73EF51FB1F3DDFEC8832E16F77EA7380BD9F29A3A`. `aapt dump badging` confirme `com.gluckone.gluck_one_app`, version `0.1.0`, libellé `GLUCK ONE`, target SDK 36. C'est un build Debug, pas une preuve de publication/signature Release.
+- Appareil Android : `adb devices -l` ne détecte aucun appareil ni émulateur; installation et parcours sur appareil non exécutés.
+- Admin web : `pnpm build` — compilation TypeScript et build Vite réussis, 71 modules.
+- Windows Debug : l'exécutable généré lors de la validation précédente reste identifié par SHA-256 `70DC7EA50033FA7921261B18416C78246CBD9B673814D0A86C1851EA64F8A0F3`; aucun nouveau build Windows n'a été nécessaire dans cette reprise.
+- Migrations : seuls les rejeux locaux isolés déjà documentés (PGlite/WASM et génération Alembic PostgreSQL offline) sont attestés. Aucune migration distante ni test réel PostgreSQL 17/RLS n'a été effectué.
+- Sécurité : le scan local conservateur des fichiers modifiés/nouveaux n'a pas trouvé de motif de secret; Gitleaks est absent et ce scan n'est pas un remplacement d'un scan d'historique. Le fichier `.env` est ignoré par Git et n'a pas été lu ni imprimé.
+- Paiements : aucun paiement réel ou Sandbox n'a été effectué. Les risques déjà documentés restent ouverts : l'intention YengaPay actuelle n'est pas rattachée au workspace et le webhook n'effectue pas de rapprochement serveur indépendant auprès du fournisseur avant activation.
+
+### Utilité de `codex_test_tmp`
+
+Ce répertoire contient principalement un cache/distribution Gradle 9.3.1 et des artefacts temporaires d'essais Alembic (environ 2,21 Gio, près de 18 889 fichiers au dernier inventaire). Il n'est pas nécessaire au code source ni à l'APK livré et ne doit pas être publié. Il est conservé : aucune suppression n'a été faite ni autorisée dans cette mission.
+
+### Décision de préproduction
+
+**NON PRÊT.** Le build Android Debug et les tests locaux réussissent, mais l'analyse Flutter rend 33 informations et sort avec le code 1; aucun appareil, staging Supabase/PostgreSQL 17, contrôle réel RLS, test GitHub Actions sur le commit final ni parcours E2E de paiement ne sont disponibles. Les parcours d'authentification réelle, multi-appareils/synchronisation et WhatsApp nécessitent encore une validation d'intégration.
+
+## Résultats de la reprise PayDunya — 3 novembre 2026
+
+- Backend sur les versions après correction des dépendances : `python -m pytest -q -p no:cacheprovider` — **145 réussis, 0 échec**. Aucun avertissement de compatibilité TestClient après installation de `httpx2`.
+- Dépendances : `pip check` — **aucune dépendance cassée**. `pip-audit --local --progress-spinner off` — **aucune vulnérabilité connue** après passage à Starlette 1.10.0 et pytest 9.2.0. Avertissement non bloquant : le cache global pip-audit de Windows est inaccessible, le scan s'est achevé. La commande exacte CI `pip-audit -r ../requirements.txt` est restée sans résultat pendant plus d'une minute et a été interrompue; le manifeste n'est donc pas déclaré validé par ce contrôle local.
+- Bandit : `bandit -q -ll -r app` exécuté; aucun finding affiché (l'état de sortie doit être confirmé dans le compte rendu final après collecte de la commande).
+- Flutter : `flutter analyze --no-pub` — **aucun problème détecté**; `flutter test --no-pub` — **15 réussis**.
+- Android : build Debug local réussi; APK fraîchement généré, taille 185 545 220 octets, SHA-256 `D897DB51E2C6BEB31CAB62820BDE44EF9B6CD7A6E1822EE95092B4B0A8E0E056`. Package `com.gluckone.gluck_one_app`, version `0.1.0`, target SDK 36. Aucun appareil/émulateur connecté; installation manuelle non vérifiée.
+- Windows : build Debug local réussi; SHA-256 de l'exécutable `70DC7EA50033FA7921261B18416C78246CBD9B673814D0A86C1851EA64F8A0F3`. Le binaire est un build de validation, pas un installateur signé.
+- Administration : `pnpm run build` réussi (TypeScript/Vite, 71 modules); `pnpm audit --prod` ne signale aucune vulnérabilité connue.
+- PayDunya : tests HTTP et webhook sont synthétiques. Aucun appel externe au Sandbox ni paiement Sandbox n'a été fait, les credentials serveur ne sont pas configurés ici. Aucun paiement réel.
+- Supabase : tests de migrations locales antérieurement documentés; aucune migration sur un projet distant. PostgreSQL 17, Auth, RLS, concurrence et restauration sur staging restent non testés.
+- GitHub Actions : workflow modifié pour inclure `stabilisation/**`; aucun run réel sur le commit final n'est attesté avant publication.
+
+### Triage du contrôle Gitleaks distant — 3 novembre 2026
+
+- Le run Actions sur `d0074b2` a échoué sur le job Gitleaks; les jobs Python, Flutter et Admin ont réussi. Le journal a signalé un finding mais ne donnait pas son chemin.
+- Reproduction avec le binaire officiel Gitleaks 8.30.1 dont le SHA-256 correspond au digest de l'asset GitHub : l'archive source propre a relevé deux faux positifs sur les noms de variables vides des fichiers `.env.example` et un token de fixture dans `test_paydunya.py`. Les valeurs n'ont pas été affichées. Les exemples utilisent maintenant des placeholders `replace_with_...` et la fixture utilise un sentinelle court.
+- Après ces changements, même scanner sur la même archive source : **aucune fuite détectée**, code de sortie 0. Le workflow CI a été amélioré pour n'afficher que chemin, ligne, règle et commit; `--redact=100` garde les valeurs masquées. Les nouvelles corrections attendent une exécution GitHub Actions sur leur commit.
+
+## Mise à jour des preuves CI — 3 novembre 2026
+
+Sur le commit distant `6ab7fd27e0af233ce27039f46c3f1bdeee0d94f4`, les runs GitHub Actions [#8](https://github.com/Gluck-side/GLUCK-ONE/actions/runs/41690402085) et [#9](https://github.com/Gluck-side/GLUCK-ONE/actions/runs/41690410678) sont terminés avec succès. Jobs confirmés : tests/audit Python, analyse et tests Flutter, scan Gitleaks, build et audit des dépendances Admin. Les passages antérieurs indiquant que ces contrôles distants étaient en attente sont remplacés par cette preuve pour ce commit.
+
+Aucun test Supabase staging, aucun paiement PayDunya Sandbox et aucun test E2E sur appareil ne sont inclus dans ces runs. Ces validations restent ouvertes.

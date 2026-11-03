@@ -6,7 +6,7 @@ Projet : `C:\Gluck_One\GLUCK_ONE`
 ## Résumé exécutif
 
 - Le dépôt Git local est initialisé sur `main`. Le commit local initial est `a0b7aa56e649a572e678208ef8bc6dbd9a2f6473` (`chore: initialize GLUCK ONE repository`), avec 213 fichiers versionnés.
-- Un premier push a été tenté après vérification de l’accès, mais le contrôle d’approbation automatique l’a refusé. Aucun push n’a abouti et le dépôt GitHub demeure inchangé par cette mission. Une confirmation utilisateur explicite de publication est nécessaire pour reprendre.
+- Le push normal a été effectué le 2026-11-03 après autorisation explicite. Les commits `a0b7aa56e649a572e678208ef8bc6dbd9a2f6473` et `2a563583ff6f36d2b8b18ab586a3fcc1754254a0` sont publiés sur `origin/main`; le SHA distant correspond au HEAD local au contrôle.
 - L’audit distant Supabase a confirmé un projet actif en PostgreSQL 17.11, mais aucune migration métier n’a été appliquée. Les migrations locales ne sont pas encore validées dans un environnement PostgreSQL isolé; le déploiement reste suspendu.
 - Les tests backend, l’analyse et les tests Flutter ainsi que le build de l’administration web ont réussi selon les comptes rendus d’exécution de cette mission.
 - Aucun paiement réel YengaPay n’a été effectué. Aucun secret n’a été ajouté au dépôt.
@@ -19,15 +19,22 @@ Projet : `C:\Gluck_One\GLUCK_ONE`
 - Le dépôt local a été initialisé sur `main`; le remote `origin` pointe vers `https://github.com/Gluck-side/GLUCK-ONE.git`.
 - Avant l’initialisation, `git ls-remote` avait réussi sans retourner de référence, ce qui indiquait un dépôt distant vide à cet instant.
 - Git Credential Manager 2.9.1 reconnaissait un compte authentifié. Une requête GitHub API sécurisée a confirmé que le dépôt est privé, actif, que le compte possède les permissions `push` et `admin`, et que la branche par défaut est `main`. Aucun jeton ni identifiant privé n’a été inscrit dans ce rapport.
-- Le commit local `a0b7aa56e649a572e678208ef8bc6dbd9a2f6473` contient 213 fichiers. L’arbre de travail était propre après sa création.
+- Le commit initial `a0b7aa56e649a572e678208ef8bc6dbd9a2f6473` contient 213 fichiers; le commit documentaire `2a563583ff6f36d2b8b18ab586a3fcc1754254a0` ajoute le rapport. `origin/main` correspond au HEAD local et l’arbre de travail était propre après publication.
 - Les fichiers `.env` réels, dépendances, résultats de build, archives et dossiers de sauvegarde sont exclus par `.gitignore`. Le fichier local généré `supabase/.temp/` a également été exclu.
-- Le contrôle heuristique des motifs courants de secrets sur les fichiers destinés à Git et sur l’index n’a détecté aucun candidat. Ce contrôle n’équivaut pas à une analyse Gitleaks complète.
+- Le contrôle heuristique précédent n’avait détecté aucun candidat; un scan Gitleaks complet de l’historique est maintenant réalisé, voir la section « Scan de sécurité ».
 
-### Non terminé
+### Publication vérifiée
 
-Le push de `main` a été bloqué par la revue automatique, qui a estimé qu’aucune autorisation utilisateur explicite ultérieure ne couvrait assez clairement la publication de l’ensemble du dépôt sur la branche distante principale. Je n’ai pas contourné ce refus. Aucune référence distante n’a été créée ni modifiée par cette tentative.
+Le 2026-11-03, après autorisation explicite, un push normal sans force a publié les commits `a0b7aa56e649a572e678208ef8bc6dbd9a2f6473` (initial) et `2a563583ff6f36d2b8b18ab586a3fcc1754254a0` (rapport). Après le push, `git ls-remote origin refs/heads/main` a retourné `2a563583ff6f36d2b8b18ab586a3fcc1754254a0`, identique à `git rev-parse HEAD`; `a0b7aa56…` est son parent. La branche locale suit `origin/main`.
 
-**Intervention requise :** confirmer explicitement que le commit initial `a0b7aa56e649a572e678208ef8bc6dbd9a2f6473` peut être publié sur `Gluck-side/GLUCK-ONE` (branche `main`). Après confirmation, vérifier à nouveau l’état distant puis pousser sans force et comparer le SHA distant au commit local.
+
+
+## Scan de sécurité — historique Git
+
+- Outil : Gitleaks `v8.30.1`, téléchargé temporairement depuis la [release officielle](https://github.com/gitleaks/gitleaks/releases/tag/v8.30.1); archive Windows x64 vérifiée (8 438 883 octets, SHA-256 `d29144deff3a68aa93ced33dddf84b7fdc26070add4aa0f4513094c8332afc4e`).
+- Commande de portée : scan Git avec `--log-opts=--all`, couvrant toutes les références et l’historique accessible, avec redaction activée. Les valeurs de détection éventuelles n’ont pas été affichées.
+- Résultat au 2026-11-03 : 2 commits parcourus, 0 détection, aucun faux positif à classifier. Aucun secret confirmé; aucune révocation n’est indiquée par ce scan.
+- Limite : un résultat nul réduit le risque mais ne prouve pas l’absence absolue de secret inconnu de l’outil. Le contrôle porte sur les commits/références présents à l’exécution.
 
 ## Modifications locales effectuées
 
@@ -35,7 +42,7 @@ Le push de `main` a été bloqué par la revue automatique, qui a estimé qu’a
 2. Ajout de `/supabase/.temp/` à `.gitignore` pour exclure l’état local généré par la CLI.
 3. Correction dans `gluck_one_backend/app/admin.py` : une erreur de validation de configuration d’intégration est désormais renvoyée comme réponse HTTP 409 sûre avant toute tentative réseau; la validation stricte de l’URL reste active.
 4. Création du commit local initial indiqué plus haut.
-5. Création de ce rapport après le commit initial et enregistrement dans un second commit local; il reste à publier avec la branche après confirmation utilisateur.
+5. Création puis publication du rapport dans le commit documentaire `2a563583ff6f36d2b8b18ab586a3fcc1754254a0`.
 
 ## Vérifications et résultats
 
@@ -46,9 +53,9 @@ Le push de `main` a été bloqué par la revue automatique, qui a estimé qu’a
 | Flutter — tests | VALIDÉ | 2 tests de calcul financier réussis. |
 | Administration web | VALIDÉ | `tsc --noEmit && vite build` réussi avec Vite 7.3.7. |
 | Build natif Android/Windows | PARTIEL | Aucun nouveau build natif réalisé dans cette phase; les validations précédentes ne constituent pas une preuve de publication. |
-| Scan des secrets | PARTIEL | Motifs heuristiques ciblés : aucun candidat; Gitleaks non installé et non exécuté localement. Le workflow CI référence Gitleaks. |
-| Git local | VALIDÉ | Branche `main`, commit `a0b7aa56…`, 213 fichiers. |
-| Publication GitHub | NON VALIDÉ | Push bloqué par l’approbation automatique; aucune écriture distante effectuée. |
+| Scan des secrets | VALIDÉ | Gitleaks 8.30.1, scan `git --log-opts=--all`, 2 commits parcourus, 0 détection; aucun faux positif à classifier. Binaire officiel temporaire vérifié par SHA-256. |
+| Git local | VALIDÉ | Branche `main`, HEAD `2a563583…`, commit initial `a0b7aa56…`, arbre propre après publication. |
+| Publication GitHub | VALIDÉ | Push normal; SHA `origin/main` égal au HEAD local `2a563583ff6f36d2b8b18ab586a3fcc1754254a0`. |
 | Paiements YengaPay | NON EXÉCUTÉ | Aucun compte marchand ni accès Sandbox établi; tests simulés/mocks uniquement, aucun paiement réel. |
 
 Les compilations/tests identiques non nécessaires n’ont pas été relancés pour produire ce rapport.
@@ -91,7 +98,7 @@ Les outils Supabase distants ne sont pas disponibles pour de nouvelles opératio
 6. Connecter le backend au PostgreSQL distant avec des identifiants serveur stockés dans le gestionnaire de secrets; vérifier JWT, rôles, isolation et journalisation.
 7. Tester l’isolation entre comptes et entreprises, les sync push/pull, idempotence, conflits, suppressions et reprises après coupure réseau.
 8. Connecter Flutter à l’API et Supabase Auth avec uniquement les valeurs publiques nécessaires; tester plusieurs appareils.
-9. Configurer ensuite GitHub Actions et les environnements de déploiement. Publier le commit initial seulement après confirmation de publication demandée par la revue automatique.
+9. Configurer et surveiller les environnements GitHub Actions et de déploiement; l’existence du workflow ne prouve pas que tous les déploiements sont configurés.
 
 ## YengaPay
 
@@ -107,13 +114,12 @@ Le manifeste se trouve dans le même dossier sous `RESTORE_MANIFEST.json`. Les 1
 
 ## Interventions humaines restantes
 
-1. **GitHub — publication initiale :** confirmer dans Codex que le commit `a0b7aa56e649a572e678208ef8bc6dbd9a2f6473` peut être publié sur la branche `main` de `Gluck-side/GLUCK-ONE`. Ne transmettre aucun secret dans le chat.
-2. **Supabase — configuration Auth :** le propriétaire habilité doit valider les URL du site, redirections et fournisseurs d’authentification dans le Dashboard avant essais de comptes réels.
-3. **Supabase — validation/déploiement :** fournir ou autoriser un environnement isolé PostgreSQL 17 pour valider les migrations et le durcissement RLS. L’application distante doit faire l’objet d’une autorisation distincte après les tests.
-4. **Hébergement backend :** choisir l’hébergeur et créer ses secrets serveur via son interface sécurisée; ne pas déposer de clés dans le dépôt.
-5. **YengaPay :** ouvrir le compte marchand GLUCK SIDE et terminer le KYC; obtenir ensuite les accès Sandbox officiels. Les essais de production nécessiteront une autorisation séparée, et aucun paiement réel ne sera initié automatiquement.
+1. **Supabase — configuration Auth :** le propriétaire habilité doit valider les URL du site, redirections et fournisseurs d’authentification dans le Dashboard avant essais de comptes réels.
+2. **Supabase — validation/déploiement :** fournir ou autoriser un environnement isolé PostgreSQL 17 pour valider les migrations et le durcissement RLS. L’application distante doit faire l’objet d’une autorisation distincte après les tests.
+3. **Hébergement backend :** choisir l’hébergeur et créer ses secrets serveur via son interface sécurisée; ne pas déposer de clés dans le dépôt.
+4. **YengaPay :** ouvrir le compte marchand GLUCK SIDE et terminer le KYC; obtenir ensuite les accès Sandbox officiels. Les essais de production nécessiteront une autorisation séparée, et aucun paiement réel ne sera initié automatiquement.
 
 ## Verdict
 
-**PARTIELLEMENT PRÊT.** Le code et les validations locales documentées sont préparés et le commit initial existe localement. Le dépôt n’est pas publié, les migrations n’ont pas été exécutées, l’isolation multi-entreprises et la synchronisation descendante ne sont pas validées, et YengaPay n’est pas relié à un compte marchand. Aucune déclaration de préparation à la production n’est justifiée.
+**PARTIELLEMENT PRÊT.** Les deux commits sont publiés sur `main` et Gitleaks n’a signalé aucun secret dans l’historique analysé. Les migrations n’ont pas été exécutées, l’isolation multi-entreprises et la synchronisation descendante ne sont pas validées, et YengaPay n’est pas relié à un compte marchand. Aucune déclaration de préparation à la production n’est justifiée.
 

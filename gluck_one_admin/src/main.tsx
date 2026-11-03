@@ -8,17 +8,19 @@ const apiBase = (env.VITE_API_BASE_URL || '').replace(/\/$/, '');
 const configured = Boolean(env.VITE_SUPABASE_URL && env.VITE_SUPABASE_ANON_KEY && apiBase);
 const supabase = configured ? createClient(env.VITE_SUPABASE_URL, env.VITE_SUPABASE_ANON_KEY) : null;
 
-type Plan = {code:string;label:string;monthly_price:number;max_products:number;max_operations_month:number;max_open_credits:number;history_days:number;voice_minutes:number;features:Record<string,boolean>;active:boolean};
+type Plan = {code:string;label:string;description:string;monthly_price:number;billing_period:'monthly'|'annual';period_months:number;sort_order:number;promo_price:number|null;promo_starts_at:string|null;promo_ends_at:string|null;archived:boolean;max_products:number;max_operations_month:number;max_open_credits:number;history_days:number;voice_minutes:number;max_members:number|null;owner_counts_toward_member_limit:boolean|null;features:Record<string,boolean>;active:boolean};
 type Overview = {users_total:number;subscriptions_active:number;verified_payments_fcfa:number};
 type User = {id:string;phone_number:string;full_name:string|null;role:string;created_at:string};
+type AdminProfile = {id:string;name:string;role:string;must_change_pin:boolean};
+type Workspace = {id:string;name:string;type:string;owner_user_id:string;owner_name:string|null;owner_phone:string|null;active_members:number;pending_invitations:number;plan_code:string;subscription_status:string;max_members:number|null;owner_counts_toward_member_limit:boolean|null};
 type Payment = {id:string;user_id:string;full_name:string|null;phone_number:string|null;amount:number;payment_method:string;reference:string;plan_code:string|null;months:number;status:string;created_at:string};
 type Feature = {id:string;description:string;technical_status:string;status_message:string;plan_access:Record<string,boolean>};
-type Subscription = {id:string;user_id:string;full_name:string|null;phone_number:string|null;plan_code:string;status:string;started_at:string;expires_at:string;grace_days:number;created_at:string};
-type AuditEntry = {id:string;actor_id:string|null;actor_name:string|null;action:string;target_id:string;justification:string;created_at:string};
+type Subscription = {id:string;user_id:string;workspace_id:string|null;full_name:string|null;phone_number:string|null;plan_code:string;status:string;started_at:string;expires_at:string;grace_days:number;created_at:string};
+type AuditEntry = {id:string;actor_id:string|null;actor_name:string|null;action:string;target_id:string;justification:string;old_value:Record<string,unknown>|null;new_value:Record<string,unknown>|null;created_at:string};
 type Integration = {id:string;name:string;configured:boolean;status:string;configuration_source:string|null;test_available:boolean;details:string;environment?:string};
 type Health = {status:string;version:string;checked_at:string;services:{backend:{status:string;checked_at:string};database:{status:string;checked_at:string}}};
 type CheckResult = {service:string;status:string;checked_at:string;message:string};
-type Tab = 'overview'|'integrations'|'subscriptions'|'plans'|'users'|'payments'|'audit';
+type Tab = 'overview'|'integrations'|'subscriptions'|'plans'|'users'|'workspaces'|'payments'|'audit'|'platform';
 
 class ApiError extends Error {
   status: number;
@@ -32,9 +34,13 @@ function App() {
   const [overview, setOverview] = useState<Overview|null>(null);
   const [health, setHealth] = useState<Health|null>(null);
   const [plans, setPlans] = useState<Plan[]>([]);
+  const [draftPlan, setDraftPlan] = useState<Plan>(emptyPlan());
   const [features, setFeatures] = useState<Feature[]>([]);
   const [graceDays, setGraceDays] = useState<number|null>(null);
   const [users, setUsers] = useState<User[]>([]);
+  const [adminProfile, setAdminProfile] = useState<AdminProfile|null>(null);
+  const [supportNumber, setSupportNumber] = useState('');
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [payments, setPayments] = useState<Payment[]>([]);
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
   const [audit, setAudit] = useState<AuditEntry[]>([]);
@@ -46,6 +52,7 @@ function App() {
   const [checking, setChecking] = useState('');
   const [accessDenied, setAccessDenied] = useState(false);
   const [activationUser, setActivationUser] = useState<User|null>(null);
+  const [activationWorkspaceId, setActivationWorkspaceId] = useState('');
   const [planCode, setPlanCode] = useState('basic');
   const [months, setMonths] = useState(1);
   const [amount, setAmount] = useState(3000);
@@ -81,6 +88,8 @@ function App() {
       request<User[]>('/admin/users'), request<Payment[]>('/admin/payments'),
       request<Subscription[]>('/admin/subscriptions'), request<AuditEntry[]>('/admin/audit-log'),
       request<Feature[]>('/admin/feature-registry'), request<{grace_days:number}>('/admin/subscription-settings'),
+      request<Workspace[]>('/admin/workspaces'),
+      request<AdminProfile>('/me'), request<{configured:boolean;whatsapp_number:string|null}>('/admin/support/contact'),
     ]);
     const expired = results.some(result => result.status === 'rejected' && result.reason instanceof ApiError && result.reason.status === 401);
     if (expired) {
@@ -113,6 +122,9 @@ function App() {
     apply(7,setAudit,'Journal');
     apply(8,setFeatures,'Registre des fonctionnalités');
     apply(9,(value:{grace_days:number})=>setGraceDays(value.grace_days),'Période de grâce');
+    apply(10,setWorkspaces,'Espaces de travail');
+    apply(11,setAdminProfile,'Profil administrateur');
+    apply(12,(value:{configured:boolean;whatsapp_number:string|null})=>setSupportNumber(value.whatsapp_number||''),'Contact assistance');
     if (errors.length) setNotice(`Certaines données ne sont pas disponibles. ${errors.join(' · ')}`);
     setBusy(false);
   }
@@ -136,8 +148,35 @@ function App() {
   }
   async function savePlan(plan:Plan) {
     try {
-      await request(`/admin/plans/${plan.code}`,{method:'PUT',body:JSON.stringify(plan)});
+      const body={...plan};
+      if (adminProfile?.role!=='super_admin') {
+        delete (body as Partial<Plan>).max_members;
+        delete (body as Partial<Plan>).owner_counts_toward_member_limit;
+      }
+      await request(`/admin/plans/${plan.code}`,{method:'PUT',body:JSON.stringify(body)});
       setNotice(`Formule ${plan.label} enregistrée.`); await refresh();
+    } catch(error) { setNotice(String(error)); }
+  }
+  async function createPlan(plan:Plan) {
+    try {
+      const body={...plan};
+      if (adminProfile?.role!=='super_admin') {
+        delete (body as Partial<Plan>).max_members;
+        delete (body as Partial<Plan>).owner_counts_toward_member_limit;
+      }
+      await request('/admin/plans',{method:'POST',body:JSON.stringify(body)});
+      setNotice(`Formule ${plan.label} créée.`); setDraftPlan(emptyPlan()); await refresh();
+    } catch(error) { setNotice(String(error)); }
+  }
+  async function saveSupportContact(event:React.FormEvent) {
+    event.preventDefault();
+    try {
+      const result=await request<{configured:boolean;whatsapp_number:string|null}>('/admin/support/contact',{
+        method:'PUT',body:JSON.stringify({whatsapp_number:supportNumber.trim()||null}),
+      });
+      setSupportNumber(result.whatsapp_number||'');
+      setNotice(result.configured?'Contact WhatsApp enregistré et journalisé.':'Contact WhatsApp supprimé.');
+      await refresh();
     } catch(error) { setNotice(String(error)); }
   }
   async function checkService(service:string) {
@@ -154,11 +193,15 @@ function App() {
     event.preventDefault();
     if (!activationUser) return;
     const selectedPlan = plans.find(plan=>plan.code===planCode);
-    const minimum = (selectedPlan?.monthly_price || 0) * months;
+    const minimum = selectedPlan ? planAmount(selectedPlan,months) : 0;
+    if (!Number.isFinite(minimum) || amount < minimum) {
+      setNotice(`Le montant doit être au moins ${minimum.toLocaleString('fr-FR')} FCFA pour cette formule et cette durée.`);
+      return;
+    }
     if (!window.confirm(`Confirmer l’activation de ${selectedPlan?.label || planCode} pour ${months} mois au compte ${activationUser.full_name || activationUser.phone_number} ?`)) return;
     try {
       await request('/admin/subscriptions/activate',{method:'POST',body:JSON.stringify({
-        user_id:activationUser.id,plan_code:planCode,payment_amount:amount,months,
+        user_id:activationUser.id,workspace_id:activationWorkspaceId||null,plan_code:planCode,payment_amount:amount,months,
         payment_method:'manual',reference,justification,
       })});
       setNotice(`Abonnement enregistré. Vérifiez la référence de paiement ${reference}.`);
@@ -202,10 +245,10 @@ function App() {
   const tabs:{id:Tab;label:string;icon:string}[] = [
     {id:'overview',label:'Vue générale',icon:'⌂'}, {id:'integrations',label:'Intégrations',icon:'◎'},
     {id:'subscriptions',label:'Abonnements',icon:'◷'}, {id:'plans',label:'Formules',icon:'◇'},
-    {id:'users',label:'Utilisateurs',icon:'♙'}, {id:'payments',label:'Paiements',icon:'↔'},
-    {id:'audit',label:'Journal admin',icon:'≡'},
+    {id:'users',label:'Utilisateurs',icon:'♙'}, {id:'workspaces',label:'Entreprises',icon:'▦'}, {id:'payments',label:'Paiements',icon:'↔'},
+    {id:'audit',label:'Journal admin',icon:'≡'}, {id:'platform',label:'Paramètres plateforme',icon:'⚙'},
   ];
-  const titles:Record<Tab,string> = {overview:'Vue générale',integrations:'Intégrations et services',subscriptions:'Abonnements',plans:'Formules et tarifs',users:'Comptes utilisateurs',payments:'Historique des paiements',audit:'Journal des actions'};
+  const titles:Record<Tab,string> = {overview:'Vue générale',integrations:'Intégrations et services',subscriptions:'Abonnements',plans:'Formules et quotas',users:'Comptes utilisateurs',workspaces:'Entreprises et équipes',payments:'Historique des paiements',audit:'Journal des actions',platform:'Paramètres plateforme'};
   return <div className="layout">
     <aside><div className="brand"><img className="brand-mark" src="/brand_symbol.png" alt=""/><strong>GLUCK ONE<br/><small>CENTRE DE PILOTAGE</small></strong></div>
       <nav>{tabs.map(item=><button className={tab===item.id?'selected':''} onClick={()=>setTab(item.id)} key={item.id}><span className="nav-icon">{item.icon}</span>{item.label}</button>)}</nav>
@@ -235,36 +278,48 @@ function App() {
         <section className="panel"><h2>Authentification et rôles</h2><p>La connexion utilise Supabase Auth; chaque appel d’administration est autorisé à nouveau par le backend selon le rôle du profil en base. Le jeton est renouvelé par le client Supabase et expire à l’heure affichée dans la barre latérale.</p><p className="muted">Le code actuel ne définit pas de rôle propriétaire distinct : `admin` et `super_admin` ont les mêmes droits. La révocation globale des sessions et la politique MFA restent à gérer et vérifier dans le projet Supabase.</p></section>
         <section className="panel"><h2>Services non intégrés</h2><p>Notifications, demandes d’assistance, annonces et sauvegarde/restauration ne sont pas connectées à un fournisseur ou à un service backend. Aucun bouton de test ou d’action n’est proposé pour ces fonctions.</p></section>
       </>}
-      {tab==='subscriptions'&&<section className="panel table-wrap"><table><thead><tr><th>Compte</th><th>Formule</th><th>Statut</th><th>Début</th><th>Expiration</th><th>Grâce</th><th>Action</th></tr></thead><tbody>{subscriptions.map(item=><tr key={item.id}><td>{item.full_name||item.phone_number||item.user_id}</td><td>{item.plan_code}</td><td><StatusBadge value={item.status}/></td><td>{formatDate(item.started_at)}</td><td>{formatDate(item.expires_at)}</td><td>{item.grace_days} j</td><td><button className="small" onClick={()=>{const user=users.find(row=>row.id===item.user_id);if(user){setActivationUser(user);setPlanCode(item.plan_code);setMonths(1);setAmount(plans.find(plan=>plan.code===item.plan_code)?.monthly_price||0);}}}>Renouveler</button></td></tr>)}</tbody></table>{subscriptions.length===0&&<Empty>Pas d’abonnement enregistré.</Empty>}</section>}
-      {tab==='plans'&&<><div className="info-banner">Les tarifs de référence sont Découverte 0, Basique 3 000, Standard 7 500 et Complet 15 000 FCFA/mois. Vérifiez toute modification commerciale avant sauvegarde. Délai de grâce configuré côté serveur : <strong>{graceDays??'—'} jours</strong> (défaut 7).</div><section className="plan-grid">{plans.map(plan=><PlanEditor key={plan.code} plan={plan} features={features} onSave={savePlan}/>)}</section></>}
-      {tab==='users'&&<section className="panel table-wrap"><table><thead><tr><th>Nom</th><th>Téléphone</th><th>Rôle backend</th><th>Inscription</th><th>Action</th></tr></thead><tbody>{users.map(user=><tr key={user.id}><td>{user.full_name||'—'}</td><td>{user.phone_number||'—'}</td><td><StatusBadge value={user.role}/></td><td>{formatDate(user.created_at)}</td><td className="actions"><button className="small" onClick={()=>{setActivationUser(user);setPlanCode('basic');setMonths(1);setAmount(plans.find(plan=>plan.code==='basic')?.monthly_price||3000);}}>Abonner</button><button className="small secondary" onClick={()=>void resetPin(user)}>Réinitialiser PIN</button></td></tr>)}</tbody></table>{users.length===0&&<Empty>Aucun compte disponible.</Empty>}<p className="muted">Les rôles sont lus depuis les profils backend. Cette interface ne permet pas de s’attribuer ni d’attribuer un rôle.</p></section>}
-      {tab==='payments'&&<section className="panel table-wrap"><p className="muted">N’approuvez une demande manuelle qu’après rapprochement externe de la référence et du montant. Les paiements YengaPay suivent leur webhook.</p><table><thead><tr><th>Date</th><th>Client</th><th>Référence</th><th>Formule</th><th>Moyen</th><th>Montant</th><th>État</th><th>Action</th></tr></thead><tbody>{payments.map(payment=><tr key={payment.id}><td>{formatDate(payment.created_at)}</td><td>{payment.full_name||payment.phone_number||payment.user_id}</td><td>{payment.reference}</td><td>{payment.plan_code||'—'} · {payment.months} mois</td><td>{payment.payment_method}</td><td>{payment.amount.toLocaleString('fr-FR')} FCFA</td><td><StatusBadge value={payment.status}/></td><td>{payment.status==='pending'&&['orange_money','moov_money','telecel_money','wave'].includes(payment.payment_method)?<div className="actions"><button className="small" onClick={()=>{setReviewPayment(payment);setReviewDecision('approve');}}>Approuver</button><button className="small secondary" onClick={()=>{setReviewPayment(payment);setReviewDecision('reject');}}>Refuser</button></div>:'—'}</td></tr>)}</tbody></table>{payments.length===0&&<Empty>Aucun paiement enregistré.</Empty>}</section>}
-      {tab==='audit'&&<section className="panel table-wrap"><p className="muted">Journal backend des actions enregistrées. Affichage des 100 entrées les plus récentes.</p><table><thead><tr><th>Date</th><th>Administrateur</th><th>Action</th><th>Cible</th><th>Justification</th></tr></thead><tbody>{audit.map(entry=><tr key={entry.id}><td>{formatDate(entry.created_at)}</td><td>{entry.actor_name||entry.actor_id||'système'}</td><td><code>{entry.action}</code></td><td>{entry.target_id}</td><td className="justification">{entry.justification}</td></tr>)}</tbody></table>{audit.length===0&&<Empty>Aucune entrée de journal.</Empty>}</section>}
+      {tab==='subscriptions'&&<section className="panel table-wrap"><table><thead><tr><th>Compte / entreprise</th><th>Formule</th><th>Statut</th><th>Début</th><th>Expiration</th><th>Grâce</th><th>Action</th></tr></thead><tbody>{subscriptions.map(item=><tr key={item.id}><td>{item.full_name||item.phone_number||item.user_id}<small>{workspaces.find(space=>space.id===item.workspace_id)?.name||item.workspace_id||'Espace personnel historique'}</small></td><td>{item.plan_code}</td><td><StatusBadge value={item.status}/></td><td>{formatDate(item.started_at)}</td><td>{formatDate(item.expires_at)}</td><td>{item.grace_days} j</td><td><button className="small" onClick={()=>{const user=users.find(row=>row.id===item.user_id);if(user){setActivationUser(user);setActivationWorkspaceId(item.workspace_id||'');setPlanCode(item.plan_code);setMonths(1);setAmount(plans.find(plan=>plan.code===item.plan_code)?.monthly_price||0);}}}>Renouveler</button></td></tr>)}</tbody></table>{subscriptions.length===0&&<Empty>Pas d’abonnement enregistré.</Empty>}</section>}
+      {tab==='plans'&&<><div className="info-banner">Les quotas de membres sont globaux, stockés en base et modifiables uniquement par le Super Administrateur. Ils s’appliquent immédiatement aux nouvelles invitations; une baisse ne retire aucun membre existant. Les droits commerciaux souscrits restent figés. Délai de grâce : <strong>{graceDays??'—'} jours</strong>.</div><section className="plan-grid"><PlanEditor key="new-plan" plan={draftPlan} features={features} onSave={createPlan} canManageSeats={adminProfile?.role==='super_admin'} create/>{plans.map(plan=><PlanEditor key={plan.code} plan={plan} features={features} onSave={savePlan} canManageSeats={adminProfile?.role==='super_admin'}/>)}</section></>}
+      {tab==='users'&&<section className="panel table-wrap"><table><thead><tr><th>Nom</th><th>Téléphone</th><th>Rôle backend</th><th>Inscription</th><th>Action</th></tr></thead><tbody>{users.map(user=><tr key={user.id}><td>{user.full_name||'—'}</td><td>{user.phone_number||'—'}</td><td><StatusBadge value={user.role}/></td><td>{formatDate(user.created_at)}</td><td className="actions"><button className="small" onClick={()=>{setActivationUser(user);setActivationWorkspaceId(workspaces.find(space=>space.owner_user_id===user.id&&space.type==='personal')?.id||'');setPlanCode('basic');setMonths(1);setAmount(plans.find(plan=>plan.code==='basic')?.monthly_price||3000);}}>Abonner</button><button className="small secondary" onClick={()=>void resetPin(user)}>Réinitialiser PIN</button></td></tr>)}</tbody></table>{users.length===0&&<Empty>Aucun compte disponible.</Empty>}<p className="muted">Les rôles sont lus depuis les profils backend. Cette interface ne permet pas de s’attribuer ni d’attribuer un rôle.</p></section>}
+      {tab==='workspaces'&&<section className="panel table-wrap"><p className="muted">Vue de supervision. Les changements de membres restent sous le contrôle du propriétaire de chaque espace; les quotas non définis restent bloqués.</p><table><thead><tr><th>Entreprise</th><th>Propriétaire</th><th>Abonnement</th><th>Membres actifs</th><th>Invitations en attente</th><th>Limite configurée</th></tr></thead><tbody>{workspaces.map(item=><tr key={item.id}><td><strong>{item.name}</strong><small>{item.type} · {item.id}</small></td><td>{item.owner_name||'—'}<small>{item.owner_phone||item.owner_user_id}</small></td><td>{item.plan_code} · {item.subscription_status}</td><td>{item.active_members}</td><td>{item.pending_invitations}</td><td>{item.max_members===null?'Non configurée':`${item.max_members} · propriétaire ${item.owner_counts_toward_member_limit===true?'inclus':item.owner_counts_toward_member_limit===false?'exclu':'à définir'}`}</td></tr>)}</tbody></table>{workspaces.length===0&&<Empty>Aucun espace enregistré.</Empty>}</section>}
+      {tab==='payments'&&<section className="panel table-wrap"><p className="muted">PayDunya Sandbox est le parcours automatique des nouvelles souscriptions; le backend vérifie le statut auprès du fournisseur avant activation. Les anciens paiements YengaPay restent consultables. N’approuvez une demande manuelle qu’après rapprochement externe de la référence et du montant.</p><table><thead><tr><th>Date</th><th>Client</th><th>Référence</th><th>Formule</th><th>Moyen</th><th>Montant</th><th>État</th><th>Action</th></tr></thead><tbody>{payments.map(payment=><tr key={payment.id}><td>{formatDate(payment.created_at)}</td><td>{payment.full_name||payment.phone_number||payment.user_id}</td><td>{payment.reference}</td><td>{payment.plan_code||'—'} · {payment.months} mois</td><td>{payment.payment_method}</td><td>{payment.amount.toLocaleString('fr-FR')} FCFA</td><td><StatusBadge value={payment.status}/></td><td>{payment.status==='pending'&&['orange_money','moov_money','telecel_money','wave'].includes(payment.payment_method)?<div className="actions"><button className="small" onClick={()=>{setReviewPayment(payment);setReviewDecision('approve');}}>Approuver</button><button className="small secondary" onClick={()=>{setReviewPayment(payment);setReviewDecision('reject');}}>Refuser</button></div>:'—'}</td></tr>)}</tbody></table>{payments.length===0&&<Empty>Aucun paiement enregistré.</Empty>}</section>}
+      {tab==='audit'&&<section className="panel table-wrap"><p className="muted">Journal backend des actions enregistrées. Les changements de quotas montrent les valeurs avant/après, l’auteur, la date et la formule.</p><table><thead><tr><th>Date</th><th>Administrateur</th><th>Action</th><th>Cible / formule</th><th>Justification</th><th>Valeurs</th></tr></thead><tbody>{audit.map(entry=><tr key={entry.id}><td>{formatDate(entry.created_at)}</td><td>{entry.actor_name||entry.actor_id||'système'}</td><td><code>{entry.action}</code></td><td>{entry.target_id}</td><td className="justification">{entry.justification}</td><td><code>{JSON.stringify({avant:entry.old_value,apres:entry.new_value})}</code></td></tr>)}</tbody></table>{audit.length===0&&<Empty>Aucune entrée de journal.</Empty>}</section>}
+      {tab==='platform'&&<><section className="panel"><span className="eyebrow">ASSISTANCE</span><h2>Contact WhatsApp Business</h2><p>Ce numéro est public aux utilisateurs de GLUCK ONE. Aucun numéro par défaut n’est fourni. Utilisez le format international E.164.</p>{adminProfile?.role==='super_admin'?<form onSubmit={saveSupportContact}><label>Numéro WhatsApp<input type="tel" inputMode="tel" placeholder="+226XXXXXXXX" pattern="[+][1-9][0-9]{7,14}" value={supportNumber} onChange={event=>setSupportNumber(event.target.value)} aria-describedby="support-number-help"/></label><small id="support-number-help">+ puis le code pays et le numéro, sans espaces ni tirets. Laisser vide pour désactiver le contact.</small><button type="submit">Enregistrer le contact</button></form>:<p><strong>{supportNumber||'Aucun numéro configuré'}</strong><br/>Modification réservée au Super Administrateur.</p>}</section><section className="panel"><h2>Historique de configuration</h2><p>Les modifications sont journalisées avec le numéro précédent, le nouveau numéro, l’administrateur et la date.</p><button className="quiet" onClick={()=>setTab('audit')}>Consulter le journal</button></section></>}
     </main>
     {reviewPayment&&reviewDecision&&<div className="modal-backdrop" role="presentation" onClick={event=>{if(event.target===event.currentTarget){setReviewPayment(null);setReviewDecision(null);}}}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="review-title"><button className="modal-close" aria-label="Fermer" onClick={()=>{setReviewPayment(null);setReviewDecision(null);}}>×</button><span className="eyebrow">REVUE DE PAIEMENT</span><h2 id="review-title">{reviewDecision==='approve'?'Approuver la demande':'Refuser la demande'}</h2><p>{reviewPayment.reference} · {reviewPayment.amount.toLocaleString('fr-FR')} FCFA · {reviewPayment.payment_method}</p><form onSubmit={decidePayment}><label>Justification à journaliser<textarea value={reviewJustification} onChange={event=>setReviewJustification(event.target.value)} maxLength={500} rows={3} required/></label><div className="modal-actions"><button type="button" className="quiet" onClick={()=>{setReviewPayment(null);setReviewDecision(null);}}>Annuler</button><button type="submit">{reviewDecision==='approve'?'Confirmer l’approbation':'Confirmer le refus'}</button></div></form></section></div>}
     {activationUser&&<div className="modal-backdrop" role="presentation" onClick={event=>{if(event.target===event.currentTarget)setActivationUser(null);}}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="activation-title"><button className="modal-close" aria-label="Fermer" onClick={()=>setActivationUser(null)}>×</button><span className="eyebrow">OPÉRATION SENSIBLE</span><h2 id="activation-title">Activer ou renouveler</h2><p>{activationUser.full_name||activationUser.phone_number}</p><form onSubmit={activateSubscription}>
-      <label>Formule<select value={planCode} onChange={event=>{setPlanCode(event.target.value);const price=plans.find(plan=>plan.code===event.target.value)?.monthly_price||0;setAmount(price*months);}}>{plans.filter(plan=>plan.active).map(plan=><option value={plan.code} key={plan.code}>{plan.label} — {plan.monthly_price.toLocaleString('fr-FR')} FCFA/mois</option>)}</select></label>
-      <label>Durée (mois)<input type="number" min="1" max="24" value={months} onChange={event=>{const count=Number(event.target.value);setMonths(count);setAmount((plans.find(plan=>plan.code===planCode)?.monthly_price||0)*count);}} required/></label>
+      <label>Espace bénéficiaire<select value={activationWorkspaceId} onChange={event=>setActivationWorkspaceId(event.target.value)}><option value="">Espace personnel (créé si absent)</option>{workspaces.filter(space=>space.owner_user_id===activationUser.id).map(space=><option key={space.id} value={space.id}>{space.name} · {space.type}</option>)}</select></label>
+      <label>Formule<select value={planCode} onChange={event=>{const chosen=plans.find(plan=>plan.code===event.target.value);setPlanCode(event.target.value);const period=chosen?.period_months||1;const count=months%period===0?months:period;setMonths(count);setAmount(chosen?planAmount(chosen,count):0);}}>{plans.filter(plan=>plan.active&&!plan.archived).map(plan=><option value={plan.code} key={plan.code}>{plan.label} — {plan.monthly_price.toLocaleString('fr-FR')} FCFA/{plan.period_months===12?'12 mois':'mois'}</option>)}</select></label>
+      <label>Durée (mois)<input type="number" min={plans.find(plan=>plan.code===planCode)?.period_months||1} max="24" step={plans.find(plan=>plan.code===planCode)?.period_months||1} value={months} onChange={event=>{const count=Number(event.target.value);setMonths(count);const selected=plans.find(plan=>plan.code===planCode);setAmount(selected?planAmount(selected,count):0);}} required/></label>
       <label>Montant reçu (FCFA)<input type="number" min="0" step="1" value={amount} onChange={event=>setAmount(Number(event.target.value))} required/></label>
       <label>Référence vérifiée<input value={reference} onChange={event=>setReference(event.target.value)} maxLength={120} required/></label>
       <label>Justification<input value={justification} onChange={event=>setJustification(event.target.value)} maxLength={500} required/></label>
-      <p className="muted">Minimum attendu : {((plans.find(plan=>plan.code===planCode)?.monthly_price||0)*months).toLocaleString('fr-FR')} FCFA. Confirmez seulement après vérification du paiement.</p>
+      <p className="muted">Minimum attendu pour la période configurée : {(plans.find(plan=>plan.code===planCode)?planAmount(plans.find(plan=>plan.code===planCode)!,months):0).toLocaleString('fr-FR')} FCFA. Confirmez seulement après vérification du paiement.</p>
       <div className="modal-actions"><button type="button" className="quiet" onClick={()=>setActivationUser(null)}>Annuler</button><button type="submit">Confirmer l’opération</button></div>
     </form></section></div>}
   </div>;
 }
 
 function formatDate(value?:string) { return value ? new Date(value).toLocaleString('fr-FR') : '—'; }
+function planAmount(plan:Plan,months:number) {
+  if(plan.period_months<1||months<1||months%plan.period_months!==0)return Number.NaN;
+  const now=Date.now(), starts=plan.promo_starts_at?Date.parse(plan.promo_starts_at):Number.NEGATIVE_INFINITY;
+  const ends=plan.promo_ends_at?Date.parse(plan.promo_ends_at):Number.POSITIVE_INFINITY;
+  const price=plan.promo_price!==null&&now>=starts&&now<ends?plan.promo_price:plan.monthly_price;
+  return price*(months/plan.period_months);
+}
+function emptyPlan():Plan { return {code:'',label:'',description:'',monthly_price:0,billing_period:'monthly',period_months:1,sort_order:100,promo_price:null,promo_starts_at:null,promo_ends_at:null,archived:false,max_products:0,max_operations_month:0,max_open_credits:0,history_days:0,voice_minutes:0,max_members:null,owner_counts_toward_member_limit:null,features:{},active:true}; }
 function statusLabel(status:string,configured:boolean) { if(status==='reachable')return 'Connexion vérifiée';if(status==='configured_not_checked')return 'Configuré · à tester';if(status==='missing_configuration')return 'Configuration absente';if(status==='not_implemented')return 'Non intégré';if(status==='not_configured')return 'Non configuré';return configured?'Configuré':'Indisponible'; }
 function Metric({label,value,hint}:{label:string;value:string|number;hint:string}) { return <article className="metric"><span>{label}</span><strong>{value}</strong><small>{hint}</small></article>; }
 function HealthItem({name,status,detail}:{name:string;status?:string;detail:string}) { return <div className="health-item"><span className="service-dot" data-status={status==='healthy'?'healthy':'unavailable'}/><div><strong>{name}</strong><small>{detail}</small></div><StatusBadge value={status||'inconnu'}/></div>; }
 function IntegrationCard({item,result,checking,onCheck}:{item:Integration;result?:CheckResult;checking:boolean;onCheck:()=>void}) { return <article className="panel integration-card"><div className="section-heading"><div><span className="eyebrow">{item.id.toUpperCase()}</span><h2>{item.name}</h2></div><span className={`status ${result?.status==='reachable'?'good':item.configured?'warn':'bad'}`}>{statusLabel(result?.status||item.status,item.configured)}</span></div><p>{item.details}</p><dl><div><dt>Configuration</dt><dd>{item.configuration_source||'Aucun fournisseur configuré'}</dd></div>{item.environment&&<div><dt>Environnement</dt><dd>{item.environment}</dd></div>}<div><dt>Dernier test dans cette session</dt><dd>{result?formatDate(result.checked_at):'Aucun'}</dd></div></dl>{result&&<p className="check-message">{result.message}</p>}{item.test_available&&<button disabled={checking} onClick={onCheck}>{checking?'Vérification…':'Tester la connexion'}</button>}</article>; }
 function StatusBadge({value}:{value:string}) { const kind=['healthy','reachable','active','verified','super_admin','admin'].includes(value)?'good':['pending','configured_not_checked','expired','suspended'].includes(value)?'warn':'neutral';return <span className={`status ${kind}`}>{value}</span>; }
 function Empty({children}:{children:React.ReactNode}) { return <div className="empty">{children}</div>; }
-function PlanEditor({plan,features,onSave}:{plan:Plan;features:Feature[];onSave:(plan:Plan)=>void}) {
+function PlanEditor({plan,features,onSave,canManageSeats,create=false}:{plan:Plan;features:Feature[];onSave:(plan:Plan)=>void;canManageSeats:boolean;create?:boolean}) {
   const [value,setValue]=useState(plan); useEffect(()=>setValue(plan),[plan]);
-  const number=(key:keyof Plan,label:string)=><label>{label}<input type="number" min="0" value={value[key] as number} onChange={event=>setValue({...value,[key]:Number(event.target.value)})}/></label>;
-  return <article className="panel plan"><div><span className="eyebrow">{value.code.toUpperCase()}</span><h2>{value.label}</h2></div>{number('monthly_price','Prix mensuel (FCFA)')}{number('max_products','Produits maximum')}{number('max_operations_month','Opérations par mois')}{number('max_open_credits','Crédits ouverts')}{number('history_days','Historique (jours)')}{number('voice_minutes','Minutes vocales')}<label className="check"><input type="checkbox" checked={value.active} onChange={event=>setValue({...value,active:event.target.checked})}/>Formule active</label><details className="feature-editor"><summary>Droits et état technique ({features.length})</summary>{features.map(feature=><label className="feature-row" key={feature.id}><input type="checkbox" checked={Boolean(value.features[feature.id])} onChange={event=>setValue({...value,features:{...value.features,[feature.id]:event.target.checked}})}/><span><strong>{feature.description}</strong><small>{feature.id} · {feature.technical_status} · {feature.status_message}</small></span></label>)}</details><button onClick={()=>{if(window.confirm(`Enregistrer la formule ${value.label} ?`))onSave(value);}}>Enregistrer les changements</button></article>;
+  const number=(key:'monthly_price'|'promo_price'|'sort_order'|'max_products'|'max_operations_month'|'max_open_credits'|'history_days'|'voice_minutes'|'max_members',label:string)=><label>{label}<input type="number" min={key==='promo_price'||key==='max_members'?1:0} value={value[key]??''} onChange={event=>setValue({...value,[key]:(key==='promo_price'||key==='max_members')&&event.target.value===''?null:Number(event.target.value)})}/></label>;
+  const dateValue=(value:string|null)=>value?new Date(value).toISOString().slice(0,16):'';
+  return <article className="panel plan"><div><span className="eyebrow">{create?'NOUVELLE FORMULE':value.code.toUpperCase()}</span><h2>{create?'Créer une formule':value.label}</h2></div>{create&&<label>Code (lettres minuscules, chiffres, _ ou -)<input value={value.code} maxLength={24} pattern="[a-z0-9][a-z0-9_-]{1,23}" onChange={event=>setValue({...value,code:event.target.value})}/></label>}<label>Nom<input value={value.label} maxLength={60} onChange={event=>setValue({...value,label:event.target.value})}/></label><label>Description<textarea value={value.description} maxLength={500} onChange={event=>setValue({...value,description:event.target.value})}/></label><label>Période<select value={value.billing_period} onChange={event=>{const billing_period=event.target.value as Plan['billing_period'];setValue({...value,billing_period,period_months:billing_period==='annual'?12:1});}}><option value="monthly">Mensuelle</option><option value="annual">Annuelle</option></select></label>{number('monthly_price',`Prix par période (${value.period_months} mois, FCFA)`)}{number('promo_price','Prix promotionnel par période (FCFA)')}{number('sort_order','Ordre d’affichage')}{number('max_products','Produits maximum (0 = illimité)')}{number('max_operations_month','Opérations par mois (0 = illimité)')}{number('max_open_credits','Crédits ouverts (0 = illimité)')}{canManageSeats?<>{number('max_members','Membres maximum') }<label>Le propriétaire compte dans ce quota ?<select value={value.owner_counts_toward_member_limit===null?'':String(value.owner_counts_toward_member_limit)} onChange={event=>setValue({...value,owner_counts_toward_member_limit:event.target.value===''?null:event.target.value==='true'})}><option value="">À configurer</option><option value="true">Oui</option><option value="false">Non</option></select></label></>:<p className="muted">Quota membres : {value.max_members??'non configuré'} · propriétaire {value.owner_counts_toward_member_limit===true?'inclus':value.owner_counts_toward_member_limit===false?'exclu':'non configuré'} · modification Super Administrateur uniquement.</p>}{number('history_days','Historique (jours)')}{number('voice_minutes','Minutes vocales')}<label>Début promotion<input type="datetime-local" value={dateValue(value.promo_starts_at)} onChange={event=>setValue({...value,promo_starts_at:event.target.value?new Date(event.target.value).toISOString():null})}/></label><label>Fin promotion<input type="datetime-local" value={dateValue(value.promo_ends_at)} onChange={event=>setValue({...value,promo_ends_at:event.target.value?new Date(event.target.value).toISOString():null})}/></label><label className="check"><input type="checkbox" checked={value.active} disabled={value.archived} onChange={event=>setValue({...value,active:event.target.checked})}/>Formule active</label>{!create&&<label className="check"><input type="checkbox" checked={value.archived} onChange={event=>setValue({...value,archived:event.target.checked,active:event.target.checked?false:value.active})}/>Archiver (masquer les nouvelles souscriptions)</label>}<details className="feature-editor"><summary>Droits et état technique ({features.length})</summary>{features.map(feature=><label className="feature-row" key={feature.id}><input type="checkbox" checked={Boolean(value.features[feature.id])} onChange={event=>setValue({...value,features:{...value.features,[feature.id]:event.target.checked}})}/><span><strong>{feature.description}</strong><small>{feature.id} · {feature.technical_status} · {feature.status_message}</small></span></label>)}</details><button onClick={()=>{if(window.confirm(`${create?'Créer':'Enregistrer'} la formule ${value.label} ?`))onSave(value);}}>{create?'Créer la formule':'Enregistrer les changements'}</button></article>;
 }
 
 createRoot(document.getElementById('root')!).render(<React.StrictMode><App/></React.StrictMode>);

@@ -24,6 +24,20 @@ def _admin_and_customer(client, database):
     return admin, customer
 
 
+def test_admin_workspace_supervision_is_role_protected(client, database):
+    assert client.get("/api/v1/admin/workspaces").status_code == 403
+    _admin_and_customer(client, database)
+    created = client.post("/api/v1/workspaces", json={"name": "Espace supervisé"})
+    assert created.status_code == 201
+    response = client.get("/api/v1/admin/workspaces")
+    assert response.status_code == 200, response.text
+    row = next(item for item in response.json() if item["id"] == created.json()["id"])
+    assert row["active_members"] == 1
+    assert row["pending_invitations"] == 0
+    assert row["max_members"] is None
+    assert row["owner_counts_toward_member_limit"] is None
+
+
 def test_admin_can_update_plan_activate_customer_and_audit(client, database):
     admin, customer = _admin_and_customer(client, database)
     response = client.put("/api/v1/admin/plans/basic", json={
@@ -42,12 +56,15 @@ def test_admin_can_update_plan_activate_customer_and_audit(client, database):
     })
     assert activated.status_code == 200
     db = database()
-    subscription = db.scalar(select(Subscription).where(Subscription.user_id == customer.id))
+    subscription = db.scalar(select(Subscription).where(
+        Subscription.user_id == customer.id, Subscription.workspace_id.is_not(None)))
     assert subscription is not None and subscription.status is SubscriptionStatus.active
+    assert subscription.workspace_id is not None
     payment = db.scalar(select(SubscriptionPayment).where(
         SubscriptionPayment.reference == "TEST-REFERENCE-001"))
     assert payment is not None
     assert payment.subscription_id == subscription.id
+    assert payment.workspace_id == subscription.workspace_id
     assert payment.plan_code == "basic" and payment.months == 2
     actions = db.scalar(select(func.count()).select_from(AdminAuditLog).where(
         AdminAuditLog.actor_id == admin.id))
@@ -58,6 +75,43 @@ def test_admin_can_update_plan_activate_customer_and_audit(client, database):
     state = client.get("/api/v1/subscription/me")
     assert state.status_code == 200
     assert state.json()["plan"]["code"] == "basic"
+
+
+def test_global_member_quotas_have_approved_defaults_and_only_super_admin_can_change_them(client, database):
+    admin, _ = _admin_and_customer(client, database)
+    plans = {row["code"]: row for row in client.get("/api/v1/admin/plans").json()}
+    assert {code: plans[code]["max_members"] for code in ("basic", "standard", "complete")} == {
+        "basic": 2, "standard": 5, "complete": 10}
+    assert all(plans[code]["owner_counts_toward_member_limit"] is True
+               for code in ("basic", "standard", "complete"))
+
+    denied = client.put("/api/v1/admin/plans/basic", json={
+        "label": "Basique", "monthly_price": 3000, "max_products": 25,
+        "max_operations_month": 150, "max_open_credits": 15,
+        "history_days": 3650, "voice_minutes": 60,
+        "features": {"daily_summary": True}, "active": True,
+        "max_members": 1, "owner_counts_toward_member_limit": True,
+    })
+    assert denied.status_code == 403
+
+    admin.role = Role.super_admin
+    db = database(); db.get(Profile, admin.id).role = Role.super_admin; db.commit(); db.close()
+    saved = client.put("/api/v1/admin/plans/basic", json={
+        "label": "Basique", "monthly_price": 3000, "max_products": 25,
+        "max_operations_month": 150, "max_open_credits": 15,
+        "history_days": 3650, "voice_minutes": 60,
+        "features": {"daily_summary": True}, "active": True,
+        "max_members": 1, "owner_counts_toward_member_limit": True,
+    })
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["max_members"] == 1
+
+    entry = client.get("/api/v1/admin/audit-log").json()[0]
+    assert entry["actor_id"] == str(admin.id)
+    assert entry["action"] == "plan.member_quota.updated"
+    assert entry["target_id"] == "basic"
+    assert entry["old_value"]["max_members"] == 2
+    assert entry["new_value"]["max_members"] == 1
 
 
 def test_admin_can_read_payment_history_for_customer_only(client, database):
@@ -110,6 +164,16 @@ def test_ordinary_user_cannot_use_admin_supervision_routes(client):
     response = client.post("/api/v1/admin/integrations/supabase/check")
     assert response.status_code == 403
     assert client.get("/api/v1/admin/feature-registry").status_code == 403
+    plan_payload = {
+        "code": "ordinary_plan", "label": "Plan test", "monthly_price": 1000,
+        "max_products": 1, "max_operations_month": 1, "max_open_credits": 1,
+        "history_days": 1, "voice_minutes": 0, "features": {},
+    }
+    assert client.post("/api/v1/admin/plans", json=plan_payload).status_code == 403
+    assert client.put("/api/v1/admin/plans/basic", json={
+        **plan_payload, "label": "Basique", "billing_period": "monthly",
+        "period_months": 1,
+    }).status_code == 403
     payment_id = uuid.uuid4()
     body = {"justification": "test d’accès administrateur refusé"}
     assert client.post(f"/api/v1/admin/payments/{payment_id}/approve", json=body).status_code == 403

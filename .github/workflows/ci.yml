@@ -2,7 +2,7 @@ name: quality
 
 on:
   push:
-    branches: [main, develop, "feature/**", "fix/**"]
+    branches: [main, develop, "feature/**", "fix/**", "stabilisation/**"]
   pull_request:
     branches: [main, develop]
   workflow_dispatch:

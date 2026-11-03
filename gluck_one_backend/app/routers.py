@@ -14,6 +14,7 @@ from app.plans import assert_limit
 from app.schemas import (ExpenseCreate, ExpenseRead, ProductCreate, ProductRead,
                          ProductUpdate, PurchaseCreate, PurchaseRead, SaleCreate, SaleRead,
                          StockAdjustment, SummaryRead)
+from app.workspace_routes import ActiveWorkspace, require_workspace_permission
 
 router = APIRouter(prefix="/api/v1", tags=["activité"])
 
@@ -32,9 +33,11 @@ def read_me(profile: CurrentProfile) -> dict[str, str | bool]:
 
 
 @router.get("/products", response_model=list[ProductRead])
-def list_products(profile: CurrentProfile, db: Session = Depends(get_db),
-                  q: str | None = Query(default=None, max_length=100), include_archived: bool = False):
-    stmt = select(Product).where(Product.user_id == profile.id)
+def list_products(profile: CurrentProfile, workspace: ActiveWorkspace,
+                  db: Session = Depends(get_db), q: str | None = Query(default=None, max_length=100),
+                  include_archived: bool = False):
+    require_workspace_permission(workspace, "products.read")
+    stmt = select(Product).where(Product.workspace_id == workspace.id)
     if not include_archived:
         stmt = stmt.where(Product.archived.is_(False))
     if q:
@@ -43,18 +46,22 @@ def list_products(profile: CurrentProfile, db: Session = Depends(get_db),
 
 
 @router.post("/products", response_model=ProductRead, status_code=201)
-def create_product(payload: ProductCreate, profile: CurrentProfile, db: Session = Depends(get_db)):
-    assert_limit(profile, db, "products")
+def create_product(payload: ProductCreate, profile: CurrentProfile, workspace: ActiveWorkspace,
+                   db: Session = Depends(get_db)):
+    require_workspace_permission(workspace, "products.write")
+    assert_limit(profile, db, "products", workspace.id)
     if payload.id:
-        existing = db.scalar(select(Product).where(Product.id == payload.id, Product.user_id == profile.id))
+        existing = db.scalar(select(Product).where(Product.id == payload.id, Product.workspace_id == workspace.id))
         if existing:
             return existing
     product = Product(id=payload.id or uuid.uuid4(), user_id=profile.id,
+        workspace_id=workspace.id, created_by=profile.id,
         **payload.model_dump(exclude={"id"}), average_cost=payload.purchase_price)
     db.add(product)
     db.flush()
     if product.stock_quantity > 0:
-        db.add(StockMovement(user_id=profile.id, product_id=product.id, operation_id=uuid.uuid4(),
+        db.add(StockMovement(user_id=profile.id, workspace_id=workspace.id, created_by=profile.id,
+            product_id=product.id, operation_id=uuid.uuid4(),
             kind="opening", quantity_delta=product.stock_quantity, unit_cost=product.average_cost,
             note="Stock initial"))
     db.commit()
@@ -64,8 +71,10 @@ def create_product(payload: ProductCreate, profile: CurrentProfile, db: Session 
 
 @router.patch("/products/{product_id}", response_model=ProductRead)
 def update_product(product_id: uuid.UUID, payload: ProductUpdate, profile: CurrentProfile,
+                   workspace: ActiveWorkspace,
                    db: Session = Depends(get_db)):
-    product = db.scalar(select(Product).where(Product.id == product_id, Product.user_id == profile.id))
+    require_workspace_permission(workspace, "products.write")
+    product = db.scalar(select(Product).where(Product.id == product_id, Product.workspace_id == workspace.id))
     if product is None:
         raise HTTPException(404, "Produit introuvable.")
     for key, value in payload.model_dump(exclude_unset=True).items():
@@ -77,20 +86,23 @@ def update_product(product_id: uuid.UUID, payload: ProductUpdate, profile: Curre
 
 @router.post("/products/{product_id}/stock-adjustments", status_code=201)
 def adjust_stock(product_id: uuid.UUID, payload: StockAdjustment, profile: CurrentProfile,
+                 workspace: ActiveWorkspace,
                  db: Session = Depends(get_db)):
-    prior = db.scalar(select(StockMovement).where(StockMovement.user_id == profile.id,
+    require_workspace_permission(workspace, "stock.write")
+    prior = db.scalar(select(StockMovement).where(StockMovement.workspace_id == workspace.id,
         StockMovement.operation_id == payload.operation_id))
     if prior:
         return {"id": str(prior.id), "duplicate": True}
     product = db.scalar(select(Product).where(Product.id == product_id,
-        Product.user_id == profile.id).with_for_update())
+        Product.workspace_id == workspace.id).with_for_update())
     if product is None:
         raise HTTPException(404, "Produit introuvable.")
     updated = Decimal(product.stock_quantity) + payload.quantity_delta
     if updated < 0:
         raise HTTPException(409, "Le stock ne peut pas devenir négatif.")
     product.stock_quantity = updated
-    movement = StockMovement(user_id=profile.id, product_id=product.id,
+    movement = StockMovement(user_id=profile.id, workspace_id=workspace.id, created_by=profile.id,
+        product_id=product.id,
         operation_id=payload.operation_id, kind="adjustment", quantity_delta=payload.quantity_delta,
         unit_cost=product.average_cost, note=payload.note.strip())
     db.add(movement)
@@ -99,19 +111,21 @@ def adjust_stock(product_id: uuid.UUID, payload: StockAdjustment, profile: Curre
 
 
 @router.post("/sales", response_model=SaleRead, status_code=201)
-def create_sale(payload: SaleCreate, profile: CurrentProfile, db: Session = Depends(get_db)):
-    existing = db.scalar(select(Sale).where(Sale.user_id == profile.id,
+def create_sale(payload: SaleCreate, profile: CurrentProfile, workspace: ActiveWorkspace,
+                db: Session = Depends(get_db)):
+    require_workspace_permission(workspace, "sales.write")
+    existing = db.scalar(select(Sale).where(Sale.workspace_id == workspace.id,
         Sale.operation_id == payload.operation_id))
     if existing:
         return _sale_read(existing)
-    assert_limit(profile, db, "operations")
+    assert_limit(profile, db, "operations", workspace.id)
 
     prepared = []
     stock_needed: dict[uuid.UUID, Decimal] = {}
     total = 0
     for line in payload.items:
         product = db.scalar(select(Product).where(Product.id == line.product_id,
-            Product.user_id == profile.id, Product.archived.is_(False)).with_for_update())
+            Product.workspace_id == workspace.id, Product.archived.is_(False)).with_for_update())
         if product is None:
             raise HTTPException(404, "Un produit est introuvable.")
         unit_price = line.unit_price if line.unit_price is not None else product.retail_price
@@ -130,9 +144,10 @@ def create_sale(payload: SaleCreate, profile: CurrentProfile, db: Session = Depe
     if balance and payload.due_date is None:
         raise HTTPException(422, "Indiquez l’échéance du paiement différé.")
     if balance:
-        assert_limit(profile, db, "credits")
+        assert_limit(profile, db, "credits", workspace.id)
 
-    sale = Sale(user_id=profile.id, operation_id=payload.operation_id, total_amount=total,
+    sale = Sale(user_id=profile.id, workspace_id=workspace.id, created_by=profile.id,
+        operation_id=payload.operation_id, total_amount=total,
         amount_paid=payload.amount_paid, payment_method=payload.payment_method,
         customer_name=payload.customer_name, due_date=payload.due_date,
         occurred_at=payload.occurred_at or datetime.now(timezone.utc))
@@ -140,9 +155,11 @@ def create_sale(payload: SaleCreate, profile: CurrentProfile, db: Session = Depe
     db.flush()
     for product, line, unit_price in prepared:
         product.stock_quantity = Decimal(product.stock_quantity) - line.quantity
-        db.add(SaleItem(sale_id=sale.id, product_id=product.id, product_name=product.name,
+        db.add(SaleItem(workspace_id=workspace.id, created_by=profile.id, sale_id=sale.id,
+            product_id=product.id, product_name=product.name,
             quantity=line.quantity, unit_price=unit_price, unit_cost=product.average_cost))
-        db.add(StockMovement(user_id=profile.id, product_id=product.id, operation_id=uuid.uuid4(),
+        db.add(StockMovement(user_id=profile.id, workspace_id=workspace.id, created_by=profile.id,
+            product_id=product.id, operation_id=uuid.uuid4(),
             kind="sale", quantity_delta=-line.quantity, unit_cost=product.average_cost))
     db.commit()
     db.refresh(sale)
@@ -150,28 +167,31 @@ def create_sale(payload: SaleCreate, profile: CurrentProfile, db: Session = Depe
 
 
 @router.get("/sales", response_model=list[SaleRead])
-def list_sales(profile: CurrentProfile, db: Session = Depends(get_db),
+def list_sales(profile: CurrentProfile, workspace: ActiveWorkspace, db: Session = Depends(get_db),
                limit: int = Query(default=100, ge=1, le=500)):
-    rows = db.scalars(select(Sale).where(Sale.user_id == profile.id)
+    require_workspace_permission(workspace, "sales.read")
+    rows = db.scalars(select(Sale).where(Sale.workspace_id == workspace.id)
         .order_by(Sale.occurred_at.desc()).limit(limit)).all()
     return [_sale_read(row) for row in rows]
 
 
 @router.post("/purchases", response_model=PurchaseRead, status_code=201)
-def create_purchase(payload: PurchaseCreate, profile: CurrentProfile, db: Session = Depends(get_db)):
-    existing = db.scalar(select(Purchase).where(Purchase.user_id == profile.id,
+def create_purchase(payload: PurchaseCreate, profile: CurrentProfile, workspace: ActiveWorkspace,
+                    db: Session = Depends(get_db)):
+    require_workspace_permission(workspace, "purchases.write")
+    existing = db.scalar(select(Purchase).where(Purchase.workspace_id == workspace.id,
         Purchase.operation_id == payload.operation_id))
     if existing:
         return PurchaseRead(id=existing.id, operation_id=existing.operation_id,
             occurred_at=existing.occurred_at, supplier_name=existing.supplier_name,
             total_amount=existing.total_amount, amount_paid=existing.amount_paid,
             balance_due=existing.total_amount-existing.amount_paid)
-    assert_limit(profile, db, "operations")
+    assert_limit(profile, db, "operations", workspace.id)
     prepared = []
     total = 0
     for line in payload.items:
         product = db.scalar(select(Product).where(Product.id == line.product_id,
-            Product.user_id == profile.id, Product.archived.is_(False)).with_for_update())
+            Product.workspace_id == workspace.id, Product.archived.is_(False)).with_for_update())
         if product is None:
             raise HTTPException(404, "Un produit est introuvable.")
         line_total = int(line.quantity * line.unit_cost)
@@ -179,7 +199,8 @@ def create_purchase(payload: PurchaseCreate, profile: CurrentProfile, db: Sessio
         prepared.append((product, line, line_total))
     if payload.amount_paid > total:
         raise HTTPException(422, "Le montant payé dépasse le montant de l’achat.")
-    purchase = Purchase(user_id=profile.id, operation_id=payload.operation_id,
+    purchase = Purchase(user_id=profile.id, workspace_id=workspace.id, created_by=profile.id,
+        operation_id=payload.operation_id,
         supplier_name=payload.supplier_name, total_amount=total, amount_paid=payload.amount_paid,
         occurred_at=payload.occurred_at or datetime.now(timezone.utc))
     db.add(purchase)
@@ -191,9 +212,11 @@ def create_purchase(payload: PurchaseCreate, profile: CurrentProfile, db: Sessio
             product.average_cost = int((old_qty * product.average_cost + line.quantity * line.unit_cost) / new_qty)
         product.purchase_price = line.unit_cost
         product.stock_quantity = new_qty
-        db.add(PurchaseItem(purchase_id=purchase.id, product_id=product.id,
+        db.add(PurchaseItem(workspace_id=workspace.id, created_by=profile.id,
+            purchase_id=purchase.id, product_id=product.id,
             product_name=product.name, quantity=line.quantity, unit_cost=line.unit_cost))
-        db.add(StockMovement(user_id=profile.id, product_id=product.id, operation_id=uuid.uuid4(),
+        db.add(StockMovement(user_id=profile.id, workspace_id=workspace.id, created_by=profile.id,
+            product_id=product.id, operation_id=uuid.uuid4(),
             kind="purchase", quantity_delta=line.quantity, unit_cost=line.unit_cost,
             note=f"Achat {purchase.id}"))
     db.commit()
@@ -205,15 +228,17 @@ def create_purchase(payload: PurchaseCreate, profile: CurrentProfile, db: Sessio
 
 
 @router.post("/expenses", response_model=ExpenseRead, status_code=201)
-def create_expense(payload: ExpenseCreate, profile: CurrentProfile, db: Session = Depends(get_db)):
-    existing = db.scalar(select(Expense).where(Expense.user_id == profile.id,
+def create_expense(payload: ExpenseCreate, profile: CurrentProfile, workspace: ActiveWorkspace,
+                   db: Session = Depends(get_db)):
+    require_workspace_permission(workspace, "expenses.write")
+    existing = db.scalar(select(Expense).where(Expense.workspace_id == workspace.id,
         Expense.operation_id == payload.operation_id))
     if existing:
         return existing
-    assert_limit(profile, db, "operations")
+    assert_limit(profile, db, "operations", workspace.id)
     values = payload.model_dump()
     values["occurred_at"] = values["occurred_at"] or datetime.now(timezone.utc)
-    expense = Expense(user_id=profile.id, **values)
+    expense = Expense(user_id=profile.id, workspace_id=workspace.id, created_by=profile.id, **values)
     db.add(expense)
     db.commit()
     db.refresh(expense)
@@ -221,18 +246,21 @@ def create_expense(payload: ExpenseCreate, profile: CurrentProfile, db: Session 
 
 
 @router.get("/summary/daily", response_model=SummaryRead)
-def daily_summary(profile: CurrentProfile, db: Session = Depends(get_db), day: date | None = None):
+def daily_summary(profile: CurrentProfile, workspace: ActiveWorkspace, db: Session = Depends(get_db),
+                  day: date | None = None):
+    for permission in ("sales.read", "purchases.read", "expenses.read"):
+        require_workspace_permission(workspace, permission)
     zone = ZoneInfo("Africa/Ouagadougou")
     local_day = day or datetime.now(zone).date()
     start = datetime.combine(local_day, time.min, zone).astimezone(timezone.utc)
     end = start + timedelta(days=1)
-    sales = db.scalars(select(Sale).where(Sale.user_id == profile.id,
+    sales = db.scalars(select(Sale).where(Sale.workspace_id == workspace.id,
         Sale.occurred_at >= start, Sale.occurred_at < end)).all()
     sale_ids = [sale.id for sale in sales]
     items = db.scalars(select(SaleItem).where(SaleItem.sale_id.in_(sale_ids))).all() if sale_ids else []
-    expenses = db.scalars(select(Expense).where(Expense.user_id == profile.id,
+    expenses = db.scalars(select(Expense).where(Expense.workspace_id == workspace.id,
         Expense.occurred_at >= start, Expense.occurred_at < end)).all()
-    purchases = db.scalars(select(Purchase).where(Purchase.user_id == profile.id,
+    purchases = db.scalars(select(Purchase).where(Purchase.workspace_id == workspace.id,
         Purchase.occurred_at >= start, Purchase.occurred_at < end)).all()
     revenue = sum(s.total_amount for s in sales)
     received = sum(s.amount_paid for s in sales)

@@ -6,6 +6,7 @@ from sqlalchemy import select
 from app.auth import current_profile
 from app.models import (AdminAuditLog, PaymentStatus, Profile, Role, Subscription,
                         SubscriptionPayment, SubscriptionStatus)
+from app.plans import Plan, effective_price
 
 
 def _customer(client, database):
@@ -156,3 +157,275 @@ def test_admin_approval_rechecks_amount_and_current_plan_availability(client, da
         "justification": "Le montant stocké doit correspondre au tarif de la formule"})
     assert response.status_code == 409
     assert response.json()["detail"]["code"] == "payment_amount_mismatch"
+
+
+def test_custom_plan_is_public_and_archival_preserves_active_entitlements(client, database):
+    admin, customer = _customer(client, database)
+    client.app.dependency_overrides[current_profile] = lambda: admin
+    payload = {
+        "code": "starter_plus", "label": "Starter Plus", "description": "Offre personnalisée",
+        "monthly_price": 1800, "billing_period": "monthly", "period_months": 1,
+        "sort_order": 20, "promo_price": 1500,
+        "max_products": 0, "max_operations_month": 0, "max_open_credits": 0,
+        "history_days": 90, "voice_minutes": 0,
+        "features": {"daily_summary": True}, "active": True, "archived": False,
+    }
+    created = client.post("/api/v1/admin/plans", json=payload)
+    assert created.status_code == 201, created.text
+    assert created.json()["code"] == "starter_plus"
+    client.app.dependency_overrides[current_profile] = lambda: customer
+    catalog = client.get("/api/v1/subscription/plans")
+    assert any(plan["code"] == "starter_plus" for plan in catalog.json()["plans"])
+
+    client.app.dependency_overrides[current_profile] = lambda: admin
+    activated = client.post("/api/v1/admin/subscriptions/activate", json={
+        "user_id": str(customer.id), "plan_code": "starter_plus", "months": 1,
+        "payment_amount": 1500, "payment_method": "manual",
+        "reference": "CUSTOM-PLAN-ACTIVATION", "justification": "Montant vérifié",
+    })
+    assert activated.status_code == 200, activated.text
+    archived = client.put("/api/v1/admin/plans/starter_plus", json={
+        **payload, "archived": True,
+    })
+    assert archived.status_code == 200, archived.text
+    client.app.dependency_overrides[current_profile] = lambda: customer
+    catalog = client.get("/api/v1/subscription/plans")
+    assert all(plan["code"] != "starter_plus" for plan in catalog.json()["plans"])
+    state = client.get("/api/v1/subscription/me")
+    assert state.status_code == 200
+    assert state.json()["plan"]["code"] == "starter_plus"
+    assert state.json()["plan"]["max_products"] == 0
+    assert state.json()["quota_usage"]["products"]["status"] == "unlimited"
+    db = database()
+    audit = db.scalar(select(AdminAuditLog).where(AdminAuditLog.action == "plan.updated"))
+    assert audit is not None and audit.old_value and audit.new_value
+    assert audit.old_value["active"] is True and audit.new_value["archived"] is True
+    db.close()
+
+
+def test_pending_payment_keeps_quoted_price_and_rights_after_plan_change(client, database):
+    admin, customer = _customer(client, database)
+    request = client.post("/api/v1/subscription/payment-requests", json={
+        "plan_code": "basic", "months": 1, "amount": 3000,
+        "payment_method": "orange_money", "reference": "PRICE-SNAPSHOT-001",
+    })
+    assert request.status_code == 201
+    client.app.dependency_overrides[current_profile] = lambda: admin
+    updated = client.put("/api/v1/admin/plans/basic", json={
+        "label": "Basique", "description": "Tarif mis à jour", "monthly_price": 4200,
+        "billing_period": "monthly", "period_months": 1, "sort_order": 10,
+        "promo_price": None, "promo_starts_at": None, "promo_ends_at": None,
+        "max_products": 3, "max_operations_month": 10, "max_open_credits": 2,
+        "history_days": 3650, "voice_minutes": 60,
+        "features": {"daily_summary": False}, "active": True, "archived": False,
+    })
+    assert updated.status_code == 200, updated.text
+    approved = client.post(f"/api/v1/admin/payments/{request.json()['id']}/approve", json={
+        "justification": "Rapprochement effectué avec le tarif à la date de demande",
+    })
+    assert approved.status_code == 200, approved.text
+    db = database()
+    subscription = db.scalar(select(Subscription).where(Subscription.user_id == customer.id))
+    assert subscription is not None
+    assert subscription.plan_snapshot["monthly_price"] == 3000
+    assert subscription.plan_snapshot["max_products"] == 25
+    assert subscription.plan_snapshot["features"]["daily_summary"] is True
+    db.close()
+
+
+def test_annual_custom_plan_uses_period_price_and_promotion_quote(client, database):
+    admin, customer = _customer(client, database)
+    client.app.dependency_overrides[current_profile] = lambda: admin
+    created = client.post("/api/v1/admin/plans", json={
+        "code": "annual_shop", "label": "Annuel", "description": "Paiement annuel",
+        "monthly_price": 24000, "billing_period": "annual", "period_months": 12,
+        "sort_order": 5, "promo_price": 20000,
+        "max_products": 0, "max_operations_month": 0, "max_open_credits": 0,
+        "history_days": 3650, "voice_minutes": 0, "features": {"daily_summary": True},
+        "active": True,
+    })
+    assert created.status_code == 201, created.text
+    client.app.dependency_overrides[current_profile] = lambda: customer
+    partial = client.post("/api/v1/subscription/payment-requests", json={
+        "plan_code": "annual_shop", "months": 6, "amount": 10000,
+        "payment_method": "wave", "reference": "ANNUAL-PARTIAL",
+    })
+    assert partial.status_code == 422
+    request = client.post("/api/v1/subscription/payment-requests", json={
+        "plan_code": "annual_shop", "months": 12, "amount": 20000,
+        "payment_method": "wave", "reference": "ANNUAL-PROMO-001",
+    })
+    assert request.status_code == 201, request.text
+    db = database()
+    payment = db.scalar(select(SubscriptionPayment).where(
+        SubscriptionPayment.reference == "ANNUAL-PROMO-001"))
+    assert payment is not None
+    assert payment.unit_price == 20000 and payment.plan_snapshot["period_months"] == 12
+    db.close()
+
+
+def test_existing_subscription_keeps_entitlements_after_plan_edit_and_archive(client, database):
+    admin, customer = _customer(client, database)
+    client.app.dependency_overrides[current_profile] = lambda: admin
+    payload = {
+        "code": "stable_terms", "label": "Droits stables", "monthly_price": 1000,
+        "max_products": 8, "max_operations_month": 20, "max_open_credits": 4,
+        "history_days": 90, "voice_minutes": 0, "features": {"daily_summary": True},
+        "active": True,
+    }
+    assert client.post("/api/v1/admin/plans", json=payload).status_code == 201
+    assert client.post("/api/v1/admin/subscriptions/activate", json={
+        "user_id": str(customer.id), "plan_code": "stable_terms", "months": 1,
+        "payment_amount": 1000, "payment_method": "manual",
+        "reference": "STABLE-TERMS-001", "justification": "Test de conservation des droits",
+    }).status_code == 200
+    edited = client.put("/api/v1/admin/plans/stable_terms", json={
+        **payload, "label": "Droits réduits", "monthly_price": 2000,
+        "max_products": 1, "features": {"daily_summary": False},
+    })
+    assert edited.status_code == 200
+    client.app.dependency_overrides[current_profile] = lambda: customer
+    state = client.get("/api/v1/subscription/me").json()
+    assert state["plan"]["monthly_price"] == 1000
+    assert state["plan"]["max_products"] == 8
+    assert next(feature for feature in state["feature_access"]
+        if feature["id"] == "daily_summary")["plan_entitled"] is True
+    for index in range(8):
+        response = client.post("/api/v1/products", json={
+            "name": f"Ancien droit {index}", "unit": "unité", "purchase_price": 0,
+            "retail_price": 1, "stock_quantity": 0,
+        })
+        assert response.status_code == 201
+    denied = client.post("/api/v1/products", json={
+        "name": "Neuvième", "unit": "unité", "purchase_price": 0,
+        "retail_price": 1, "stock_quantity": 0,
+    })
+    assert denied.status_code == 403
+    assert denied.json()["detail"]["code"] == "plan_limit_reached"
+    db = database()
+    subscription = db.scalar(select(Subscription).where(Subscription.user_id == customer.id))
+    assert subscription is not None and subscription.plan_snapshot["max_products"] == 8
+    db.close()
+
+
+def test_zero_quotas_are_unlimited_but_finite_operation_quota_is_enforced(client, database):
+    admin, customer = _customer(client, database)
+    client.app.dependency_overrides[current_profile] = lambda: admin
+    payload = {
+        "code": "quota_zero", "label": "Quota vérifié", "monthly_price": 500,
+        "max_products": 0, "max_operations_month": 1, "max_open_credits": 0,
+        "history_days": 30, "voice_minutes": 0, "features": {"daily_summary": True},
+        "active": True,
+    }
+    assert client.post("/api/v1/admin/plans", json=payload).status_code == 201
+    assert client.post("/api/v1/admin/subscriptions/activate", json={
+        "user_id": str(customer.id), "plan_code": "quota_zero", "months": 1,
+        "payment_amount": 500, "payment_method": "manual",
+        "reference": "ZERO-QUOTA-001", "justification": "Test de quotas serveur",
+    }).status_code == 200
+    client.app.dependency_overrides[current_profile] = lambda: customer
+    for index in range(7):
+        assert client.post("/api/v1/products", json={
+            "name": f"Sans limite {index}", "unit": "unité", "purchase_price": 0,
+            "retail_price": 1, "stock_quantity": 0,
+        }).status_code == 201
+    assert client.post("/api/v1/expenses", json={
+        "operation_id": str(uuid.uuid4()), "label": "Première dépense", "amount": 1,
+    }).status_code == 201
+    denied = client.post("/api/v1/expenses", json={
+        "operation_id": str(uuid.uuid4()), "label": "Deuxième dépense", "amount": 1,
+    })
+    assert denied.status_code == 403
+    assert denied.json()["detail"]["code"] == "plan_limit_reached"
+
+
+def test_promotion_start_is_inclusive_and_end_is_exclusive():
+    start = datetime(2026, 11, 3, 10, tzinfo=timezone.utc)
+    end = datetime(2026, 11, 4, 10, tzinfo=timezone.utc)
+    plan = Plan("promo", "Promotion", 3000, 1, 1, 1, 1, 0, {},
+        promo_price=2000, promo_starts_at=start, promo_ends_at=end)
+    assert effective_price(plan, start - timedelta(microseconds=1)) == 3000
+    assert effective_price(plan, start) == 2000
+    assert effective_price(plan, end - timedelta(microseconds=1)) == 2000
+    assert effective_price(plan, end) == 3000
+
+
+def test_archived_but_active_database_row_cannot_be_offered_or_purchased(client, database):
+    admin, _ = _customer(client, database)
+    db = database()
+    from app.models import SubscriptionPlan
+    db.add(SubscriptionPlan(code="inconsistent_archive", label="Archivé", monthly_price=1000,
+        max_products=1, max_operations_month=1, max_open_credits=1, history_days=1,
+        voice_minutes=0, features={}, active=True,
+        archived_at=datetime.now(timezone.utc)))
+    db.commit()
+    db.close()
+    client.app.dependency_overrides[current_profile] = lambda: admin
+    catalog = client.get("/api/v1/subscription/plans").json()["plans"]
+    assert all(plan["code"] != "inconsistent_archive" for plan in catalog)
+    response = client.post("/api/v1/subscription/payment-requests", json={
+        "plan_code": "inconsistent_archive", "months": 1, "amount": 1000,
+        "payment_method": "wave", "reference": "ARCHIVED-PLAN-001",
+    })
+    assert response.status_code == 404
+
+
+def test_admin_cannot_approve_unsnapshotted_quote_for_inconsistent_archived_plan(client, database):
+    admin, customer = _customer(client, database)
+    request = client.post("/api/v1/subscription/payment-requests", json={
+        "plan_code": "basic", "months": 1, "amount": 3000,
+        "payment_method": "wave", "reference": "ARCHIVED-QUOTE-002",
+    })
+    assert request.status_code == 201
+    db = database()
+    from app.models import SubscriptionPlan
+    payment = db.scalar(select(SubscriptionPayment).where(
+        SubscriptionPayment.reference == "ARCHIVED-QUOTE-002"))
+    assert payment is not None
+    payment.plan_snapshot = None  # Legacy quote from before purchase snapshots existed.
+    plan = SubscriptionPlan(code="basic", label="Basique", monthly_price=3000,
+        max_products=25, max_operations_month=150, max_open_credits=15,
+        history_days=3650, voice_minutes=60, features={}, active=True)
+    plan.archived_at = datetime.now(timezone.utc)
+    plan.active = True  # Inconsistent persisted state must fail closed.
+    db.add(plan)
+    db.commit()
+    db.close()
+
+    client.app.dependency_overrides[current_profile] = lambda: admin
+    approved = client.post(f"/api/v1/admin/payments/{request.json()['id']}/approve", json={
+        "justification": "Un snapshot absent ne doit pas autoriser l’ancienne formule",
+    })
+    assert approved.status_code == 409
+    db = database()
+    payment = db.scalar(select(SubscriptionPayment).where(
+        SubscriptionPayment.reference == "ARCHIVED-QUOTE-002"))
+    assert payment is not None and payment.status is PaymentStatus.pending
+    assert db.scalar(select(Subscription).where(Subscription.user_id == customer.id)) is None
+    db.close()
+
+
+def test_yengapay_checkout_cannot_bypass_active_plan_change_policy(client, database, monkeypatch):
+    _, customer = _customer(client, database)
+    db = database()
+    now = datetime.now(timezone.utc)
+    db.add(Subscription(user_id=customer.id, plan_code="basic",
+        status=SubscriptionStatus.active, started_at=now,
+        expires_at=now + timedelta(days=30), grace_days=7))
+    db.commit()
+    db.close()
+    called = False
+
+    async def fake_checkout(*_args):
+        nonlocal called
+        called = True
+        raise AssertionError("Le fournisseur ne doit pas être appelé")
+
+    import app.payment_routes as payment_routes
+    monkeypatch.setattr(payment_routes, "create_payment_intent", fake_checkout)
+    response = client.post("/api/v1/subscription/payment-intents", json={
+        "plan_code": "standard", "months": 1,
+    })
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "plan_change_policy_unconfigured"
+    assert called is False

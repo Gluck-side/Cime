@@ -1,12 +1,18 @@
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.db import get_db
 from app.routers import router
 from app.admin import router as admin_router
 from app.assistant_routes import router as assistant_router
 from app.sync_routes import router as sync_router
 from app.payment_routes import router as payment_router
+from app.workspace_routes import router as workspace_router
+from app.support_routes import router as support_router
 
 app = FastAPI(title="GLUCK ONE API", version="0.1.0")
 app.add_middleware(CORSMiddleware, allow_origins=settings().cors_origins,
@@ -17,8 +23,21 @@ app.include_router(admin_router)
 app.include_router(assistant_router)
 app.include_router(sync_router)
 app.include_router(payment_router)
+app.include_router(workspace_router)
+app.include_router(support_router)
 
 
 @app.get("/health", tags=["santé"])
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.get("/ready", tags=["santé"])
+def readiness(db: Session = Depends(get_db)) -> dict[str, str]:
+    """Deployment readiness probe; deliberately reveals no connection details."""
+    try:
+        db.execute(text("SELECT 1"))
+    except SQLAlchemyError as exc:
+        raise HTTPException(status_code=503,
+            detail={"status": "not_ready", "database": "unavailable"}) from exc
+    return {"status": "ready", "database": "reachable"}

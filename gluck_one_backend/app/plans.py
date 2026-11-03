@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from contextvars import ContextVar
 from contextlib import contextmanager
@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models import (Expense, Product, Profile, Purchase, Sale, Subscription,
-                        SubscriptionPlan, SubscriptionStatus)
+                        SubscriptionPlan, SubscriptionStatus, Workspace)
 
 _quota_bypass = ContextVar("quota_bypass", default=False)
 
@@ -33,17 +33,30 @@ class Plan:
     history_days: int
     voice_minutes: int
     features: dict[str, bool]
+    max_members: int | None = None
+    owner_counts_toward_member_limit: bool | None = None
+    description: str = ""
+    billing_period: str = "monthly"
+    period_months: int = 1
+    sort_order: int = 100
+    promo_price: int | None = None
+    promo_starts_at: datetime | None = None
+    promo_ends_at: datetime | None = None
+    archived: bool = False
 
 
 DEFAULT_PLANS = {
     "discovery": Plan("discovery", "Découverte", 0, 5, 15, 5, 3, 10,
         {"offline": True, "daily_summary": True, "weekly_chart": True, "voice_input": True}),
     "basic": Plan("basic", "Basique", 3000, 25, 150, 15, 3650, 60,
-        {"offline": True, "daily_summary": True, "weekly_chart": True, "voice_input": True, "rankings": True, "basic_pdf": True, "image_export": True}),
+        {"offline": True, "daily_summary": True, "weekly_chart": True, "voice_input": True, "rankings": True, "basic_pdf": True, "image_export": True},
+        max_members=2, owner_counts_toward_member_limit=True),
     "standard": Plan("standard", "Standard", 7500, 60, 500, 25, 3650, 160,
-        {"offline": True, "daily_summary": True, "weekly_chart": True, "voice_input": True, "rankings": True, "basic_pdf": True, "image_export": True, "alerts": True, "full_debts": True, "detailed_pdf": True, "csv_export": True, "analytics": True}),
+        {"offline": True, "daily_summary": True, "weekly_chart": True, "voice_input": True, "rankings": True, "basic_pdf": True, "image_export": True, "alerts": True, "full_debts": True, "detailed_pdf": True, "csv_export": True, "analytics": True},
+        max_members=5, owner_counts_toward_member_limit=True),
     "complete": Plan("complete", "Complet", 15000, 150, 1500, 50, 3650, 300,
-        {"offline": True, "daily_summary": True, "weekly_chart": True, "voice_input": True, "rankings": True, "basic_pdf": True, "image_export": True, "alerts": True, "full_debts": True, "detailed_pdf": True, "csv_export": True, "analytics": True, "assistant_advanced": True, "forecasts": True, "anomalies": True}),
+        {"offline": True, "daily_summary": True, "weekly_chart": True, "voice_input": True, "rankings": True, "basic_pdf": True, "image_export": True, "alerts": True, "full_debts": True, "detailed_pdf": True, "csv_export": True, "analytics": True, "assistant_advanced": True, "forecasts": True, "anomalies": True},
+        max_members=10, owner_counts_toward_member_limit=True),
 }
 
 FEATURE_REGISTRY = {
@@ -107,7 +120,50 @@ def _as_plan(row: SubscriptionPlan) -> Plan:
         else dict(defaults.features) if defaults else {})
     return Plan(row.code, row.label, row.monthly_price, row.max_products,
         row.max_operations_month, row.max_open_credits, row.history_days,
-        row.voice_minutes, feature_rights)
+        row.voice_minutes, feature_rights, row.max_members,
+        row.owner_counts_toward_member_limit, row.description or "",
+        row.billing_period, row.period_months, row.sort_order, row.promo_price,
+        row.promo_starts_at, row.promo_ends_at, row.archived_at is not None)
+
+
+def plan_snapshot(plan: Plan) -> dict:
+    """Persist the commercial offer and entitlements granted at purchase time."""
+    result = {**plan.__dict__, "features": dict(plan.features)}
+    for key in ("promo_starts_at", "promo_ends_at"):
+        if result[key] is not None:
+            result[key] = result[key].isoformat()
+    return result
+
+
+def plan_from_snapshot(snapshot: dict) -> Plan:
+    """Restore a plan snapshot while tolerating snapshots created by older versions."""
+    fields = Plan.__dataclass_fields__
+    values = {key: value for key, value in snapshot.items() if key in fields}
+    for key in ("promo_starts_at", "promo_ends_at"):
+        if isinstance(values.get(key), str):
+            values[key] = datetime.fromisoformat(values[key])
+    values.setdefault("features", {})
+    return Plan(**values)
+
+
+def effective_price(plan: Plan, now: datetime | None = None) -> int:
+    now = now or datetime.now(timezone.utc)
+    starts = plan.promo_starts_at
+    ends = plan.promo_ends_at
+    if starts and starts.tzinfo is None:
+        starts = starts.replace(tzinfo=timezone.utc)
+    if ends and ends.tzinfo is None:
+        ends = ends.replace(tzinfo=timezone.utc)
+    if plan.promo_price is not None and (starts is None or starts <= now) \
+            and (ends is None or now < ends):
+        return plan.promo_price
+    return plan.monthly_price
+
+
+def price_for_duration(plan: Plan, months: int, now: datetime | None = None) -> int:
+    if months % plan.period_months:
+        raise ValueError("La durée doit être un multiple de la période de facturation.")
+    return effective_price(plan, now) * (months // plan.period_months)
 
 
 def effective_plan(code: str, db: Session) -> Plan | None:
@@ -117,18 +173,29 @@ def effective_plan(code: str, db: Session) -> Plan | None:
     return DEFAULT_PLANS.get(code)
 
 
-def plan_catalog(db: Session) -> list[dict]:
+def plan_is_purchasable(row: SubscriptionPlan | None) -> bool:
+    """Defaults exist without rows in local unit tests; persisted archives never sell."""
+    return row is None or (row.active and row.archived_at is None)
+
+
+def plan_catalog(db: Session, include_archived: bool = False) -> list[dict]:
     rows = {row.code: row for row in db.scalars(select(SubscriptionPlan)).all()}
     plans = []
-    for code, default in DEFAULT_PLANS.items():
+    codes = list(DEFAULT_PLANS)
+    codes.extend(code for code in rows if code not in DEFAULT_PLANS)
+    for code in codes:
+        default = DEFAULT_PLANS.get(code)
         row = rows.get(code)
         plan = _as_plan(row) if row else default
-        plans.append({**plan.__dict__, "active": row.active if row else True})
+        active = row.active if row else True
+        if not include_archived and (not active or plan.archived):
+            continue
+        plans.append({**plan.__dict__, "active": active})
     return plans
 
 
 def feature_catalog(db: Session) -> list[dict]:
-    plans = {item["code"]: item for item in plan_catalog(db)}
+    plans = {item["code"]: item for item in plan_catalog(db, include_archived=True)}
     return [{"id": feature_id, **definition,
         "plan_access": {code: bool(plan["features"].get(feature_id, False))
                         for code, plan in plans.items()}}
@@ -145,7 +212,15 @@ def state_for_user(user_id, db: Session) -> PlanState:
         available = [feature_id for feature_id in discovery.features
             if FEATURE_REGISTRY.get(feature_id, {}).get("technical_status") == "available"]
         return PlanState(discovery, "discovery", None, None, 0, available)
-    plan = effective_plan(sub.plan_code, db) or DEFAULT_PLANS["discovery"]
+    plan = (plan_from_snapshot(sub.plan_snapshot) if sub.plan_snapshot
+            else effective_plan(sub.plan_code, db)) or DEFAULT_PLANS["discovery"]
+    # Member limits are central platform policy, separate from the immutable
+    # commercial rights snapshot. A Super Administrator's change applies now;
+    # existing memberships remain untouched and only future invitations block.
+    member_policy = effective_plan(plan.code, db)
+    if member_policy is not None:
+        plan = replace(plan, max_members=member_policy.max_members,
+                       owner_counts_toward_member_limit=member_policy.owner_counts_toward_member_limit)
     expires = sub.expires_at
     if expires.tzinfo is None:
         expires = expires.replace(tzinfo=timezone.utc)
@@ -162,31 +237,80 @@ def state_for_user(user_id, db: Session) -> PlanState:
         sub.grace_days, entitled)
 
 
-def assert_limit(profile, db: Session, resource: str) -> PlanState:
+def state_for_workspace(workspace_id, db: Session) -> PlanState:
+    """Resolve entitlements for a workspace; preserve legacy personal subscriptions."""
+    now = datetime.now(timezone.utc)
+    workspace = db.get(Workspace, workspace_id)
+    if workspace is None:
+        raise HTTPException(404, "Espace introuvable.")
+    sub = db.scalar(select(Subscription).where(Subscription.workspace_id == workspace_id,
+        Subscription.started_at <= now)
+        .order_by(Subscription.started_at.desc(), Subscription.created_at.desc()).limit(1))
+    if sub is None and workspace.workspace_type == "personal":
+        sub = db.scalar(select(Subscription).where(Subscription.workspace_id.is_(None),
+            Subscription.user_id == workspace.owner_user_id, Subscription.started_at <= now)
+            .order_by(Subscription.started_at.desc(), Subscription.created_at.desc()).limit(1))
+    if sub is None:
+        discovery = DEFAULT_PLANS["discovery"]
+        available = [key for key in discovery.features
+            if FEATURE_REGISTRY.get(key, {}).get("technical_status") == "available"]
+        return PlanState(discovery, "discovery", None, None, 0, available)
+    plan = (plan_from_snapshot(sub.plan_snapshot) if sub.plan_snapshot
+            else effective_plan(sub.plan_code, db)) or DEFAULT_PLANS["discovery"]
+    # Member limits are global platform policy, separate from immutable
+    # purchase rights, and must take effect immediately for the workspace.
+    member_policy = effective_plan(plan.code, db)
+    if member_policy is not None:
+        plan = replace(plan, max_members=member_policy.max_members,
+                       owner_counts_toward_member_limit=member_policy.owner_counts_toward_member_limit)
+    expires = sub.expires_at
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=timezone.utc)
+    grace_ends = expires + timedelta(days=sub.grace_days)
+    if sub.status == SubscriptionStatus.active and now <= grace_ends:
+        current = plan
+        status = "active" if now <= expires else "grace_period"
+    else:
+        current = DEFAULT_PLANS["discovery"]
+        status = "discovery_after_expiry" if sub.status != SubscriptionStatus.suspended else "suspended"
+    available = [key for key in current.features
+        if FEATURE_REGISTRY.get(key, {}).get("technical_status") == "available"]
+    return PlanState(current, status, sub.started_at, sub.expires_at, sub.grace_days, available)
+
+
+def assert_limit(profile, db: Session, resource: str, workspace_id=None) -> PlanState:
     # PostgreSQL holds this row lock until the operation commits, serializing
     # quota checks for the same user across products, credits, and operations.
-    locked_user_id = db.scalar(select(Profile.id).where(Profile.id == profile.id).with_for_update())
-    if locked_user_id is None:
-        raise HTTPException(401, "Profil utilisateur indisponible.")
-    state = state_for_user(profile.id, db)
+    if workspace_id is None:
+        locked_id = db.scalar(select(Profile.id).where(Profile.id == profile.id).with_for_update())
+        if locked_id is None:
+            raise HTTPException(401, "Profil utilisateur indisponible.")
+        scope_column, scope_id = "user_id", profile.id
+        state = state_for_user(profile.id, db)
+    else:
+        locked_id = db.scalar(select(Workspace.id).where(Workspace.id == workspace_id).with_for_update())
+        if locked_id is None:
+            raise HTTPException(404, "Espace introuvable.")
+        scope_column, scope_id = "workspace_id", workspace_id
+        state = state_for_workspace(workspace_id, db)
     if _quota_bypass.get():
         return state
     if resource == "products":
         actual = db.scalar(select(func.count()).select_from(Product).where(
-            Product.user_id == profile.id, Product.archived.is_(False))) or 0
+            getattr(Product, scope_column) == scope_id, Product.archived.is_(False))) or 0
         limit = state.plan.max_products
     elif resource == "credits":
         actual = db.scalar(select(func.count()).select_from(Sale).where(
-            Sale.user_id == profile.id, Sale.amount_paid < Sale.total_amount)) or 0
+            getattr(Sale, scope_column) == scope_id, Sale.amount_paid < Sale.total_amount)) or 0
         limit = state.plan.max_open_credits
     else:
         now = datetime.now(timezone.utc)
         month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
         actual = sum(db.scalar(select(func.count()).select_from(model).where(
-            model.user_id == profile.id, model.occurred_at >= month_start)) or 0
+            getattr(model, scope_column) == scope_id, model.occurred_at >= month_start)) or 0
             for model in (Sale, Purchase, Expense))
         limit = state.plan.max_operations_month
-    if actual >= limit:
+    if limit > 0 and actual >= limit:
         noun = ("produits" if resource == "products" else
                 "crédits clients ouverts" if resource == "credits" else
                 "opérations ce mois-ci")
@@ -194,18 +318,21 @@ def assert_limit(profile, db: Session, resource: str) -> PlanState:
     return state
 
 
-def quota_usage(profile, db: Session, state: PlanState) -> dict[str, dict]:
+def quota_usage(profile, db: Session, state: PlanState, workspace_id=None) -> dict[str, dict]:
     now = datetime.now(timezone.utc)
     month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    scope = lambda model: getattr(model, "workspace_id") == workspace_id if workspace_id else getattr(model, "user_id") == profile.id
     products_used = db.scalar(select(func.count()).select_from(Product).where(
-        Product.user_id == profile.id, Product.archived.is_(False))) or 0
+        scope(Product), Product.archived.is_(False))) or 0
     operations_used = sum(db.scalar(select(func.count()).select_from(model).where(
-        model.user_id == profile.id, model.occurred_at >= month_start)) or 0
+        scope(model), model.occurred_at >= month_start)) or 0
         for model in (Sale, Purchase, Expense))
     credits_used = db.scalar(select(func.count()).select_from(Sale).where(
-        Sale.user_id == profile.id, Sale.amount_paid < Sale.total_amount)) or 0
+        scope(Sale), Sale.amount_paid < Sale.total_amount)) or 0
 
     def measured(limit: int, used: int) -> dict:
+        if limit == 0:
+            return {"limit": 0, "used": used, "remaining": None, "status": "unlimited"}
         return {"limit": limit, "used": used, "remaining": max(0, limit - used),
                 "status": "limit_reached" if used >= limit else "available"}
 
@@ -220,8 +347,8 @@ def quota_usage(profile, db: Session, state: PlanState) -> dict[str, dict]:
     }
 
 
-def require_feature(profile, db: Session, feature: str) -> PlanState:
-    state = state_for_user(profile.id, db)
+def require_feature(profile, db: Session, feature: str, workspace_id=None) -> PlanState:
+    state = state_for_workspace(workspace_id, db) if workspace_id else state_for_user(profile.id, db)
     if not state.plan.features.get(feature, False):
         required = next((plan.label for plan in DEFAULT_PLANS.values() if plan.features.get(feature)), "formule supérieure")
         raise HTTPException(403, {"code": "plan_required", "message": f"Cette fonction nécessite la formule {required}.", "feature": feature})

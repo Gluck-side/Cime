@@ -105,6 +105,8 @@ def test_api_confirmation_enforces_assistant_plan_feature(client, database):
 
     response = client.post("/api/v1/assistant/confirm", json={
         "operation_type": "expense",
+        # A client cannot grant itself a feature by sending forged entitlement data.
+        "features": {"voice_input": True},
         "expense": {"operation_id": str(uuid.uuid4()), "label": "Transport", "amount": 500},
     })
     assert response.status_code == 403

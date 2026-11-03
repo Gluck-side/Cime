@@ -1,48 +1,107 @@
-# État d’avancement — GLUCK ONE
+# État d’avancement — mission multi-entreprises, Supabase et GitHub
 
-**Mise à jour : 2 novembre 2026.** Continuation sur le dépôt existant `C:\Gluck_One\GLUCK_ONE`; aucun redémarrage de projet.
+**Mise à jour : 3 novembre 2026**
+**Projet :** `C:\Gluck_One\GLUCK_ONE`
+**YengaPay :** volontairement reporté en attente des démarches du propriétaire.
 
-## État confirmé
+## Résumé
 
-- L’archive de livraison initiale `outputs/GLUCK_ONE_full_delivery_2026-11-01.zip` et la sauvegarde `C:\Gluck_One\BACKUP_AVANT_FINALISATION\GLUCK_ONE` ont été préservées. SHA-256 de l’archive initiale, identique avant/après : `187A9D531986115D636B23E7917030A469427B67171B20231A2DABB157B68A79`. Une nouvelle archive distincte `outputs/GLUCK_ONE_full_delivery_2026-11-02.zip` a été générée et vérifiée.
-- Le logo et le symbole extraits de la présentation officielle sont identiques aux ressources officielles du projet (logo principal SHA-256 `9ea97fe7f67c1625cbb1671da41e6b0538e6685a6efc79e0f61d6d4b50699dc2`). L’icône Android, le splash, l’icône Windows et les catalogues iOS/macOS dérivent de ce symbole sans substitution de marque.
-- Android : analyse Flutter réussie, 2 tests réussis, APK 55,5 Mo et AAB 54,8 Mo compilés; signature APK v2 vérifiée. Installation ADB réussie sur AVD API 37. L’écran App info affiche « GLUCK ONE » et l’emblème officiel. Le Pixel Launcher de l’AVD a affiché une alerte « ne répond pas »; aucune validation de l’état sain du tiroir n’est revendiquée. L’application elle-même a démarré en mode démo local.
-- Windows : build Release compilé, le nouvel EXE portable a démarré et était toujours actif au contrôle après 3 secondes. Les ressources ont été copiées dans le dossier portable et le ZIP Windows régénéré.
-- iOS/macOS : projets de plateforme et catalogues d’icônes créés, métadonnées « GLUCK ONE » contrôlées en source. Compilation et installation non vérifiables sur ce poste Windows (Xcode/macOS indisponible).
-- Backend et Admin locaux déjà en écoute : `GET /health` renvoie `{"status":"ok"}` et l’Admin renvoie HTTP 200. Le script de démarrage a refusé de créer un doublon car l’état d’inspection signale un backend déjà actif (PID 15656). Aucun processus existant n’a été arrêté.
-- Le verrou `SELECT ... FOR UPDATE` du webhook YengaPay a déjà passé les 56 tests backend dans la consolidation précédente. Cette correction n’est pas modifiée ici. Le test Postgres concurrent reste à faire.
+Le dépôt existant a été poursuivi sans réinitialisation. Les abonnements dynamiques, changements locaux déjà présents et fichiers du projet ont été conservés. Un contexte multi-entreprises a été ajouté au backend et à Flutter; les validations exécutées sont locales et n’impliquent aucune base distante.
 
-## Modifications de cette reprise
+## État par exigence
 
-- Ressources d’icônes/splash Android et Windows remplacées avec le symbole officiel; ajout des catalogues d’icônes iOS/macOS et déclaration des noms de produit.
-- Nouveau compte rendu d’audit final indépendant et ce checkpoint.
-- Liste unifiée des interventions humaines, regroupée par hébergement, paiement, plateforme de publication, conformité et exploitation.
-- APK/AAB et package Windows locaux actualisés. L’archive initiale complète n’a pas été écrasée.
+| Domaine | Statut | Preuve / limite |
+|---|---|---|
+| Espace personnel et changement d’espace | **PARTIEL** | Backend `GET/POST /api/v1/workspaces`; Flutter liste, crée et sélectionne; SQLite cloisonnée par compte/espace. Pas de validation Android/appareil réel. |
+| Vérification d’appartenance | **VALIDÉ localement** | Backend vérifie owner ou adhésion `active`; membership suspendue/retirée et non-membre refusés par tests. ID d’espace fourni par le client ne constitue pas un droit. |
+| Permissions métier côté serveur | **VALIDÉ localement, matrice partielle** | Produits, ventes, achats, stock, dépenses, rapports, abonnements et sync filtrés par permissions. Tests refusent l’écriture viewer et limitent pull seller/cashier. Les rôles legacy sont conservés. |
+| Seller / cashier | **PARTIEL** | Catalogue de vente synchronisé sans coût; vendeur peut créer/consulter des ventes. Le formulaire de vente hors ligne n’a pas été testé sur Android réel. |
+| Gestionnaire de stock | **PARTIEL** | Matrice et rôle créés (produits, achats, stock); app applique ces permissions. Aucune invitation/affectation de rôle depuis l’interface. |
+| Invitations / acceptation / retrait | **PARTIEL, fail-closed** | Cycle API et UI Flutter ajoutés : création, code manuel à usage unique, acceptation/refus, expiration, renouvellement, révocation, rôles et départ. L’écran web admin ne gère pas encore les membres/invitations (supervision seulement). Le canal Flutter est un message/code copiable, pas un lien profond ni un envoi. Quota et inclusion du propriétaire non décidés : invitation/acceptation refusées jusqu’à configuration. |
+| Abonnements par workspace | **PARTIEL** | Quotas et consultation d’abonnement par workspace; demande manuelle/approbation crée une souscription sur l’espace, testée en SQLite. YengaPay reste hors scope, owner transfer et changements de formule ouverts. |
+| Idempotence entre membres | **VALIDÉ sur PGlite delta** | Index workspace+operation ajoutés. Doublon même espace refusé; même UUID dans deux espaces permis. Pas de test multi-connexion PostgreSQL 17. |
+| Migration Alembic workspace | **VALIDÉ localement avec réserve** | `alembic upgrade head --sql` PostgreSQL offline réussi; rejeu PGlite en mémoire avec profil/produit fictifs vérifie backfill, adhésion owner, paramètres XOF et head `20261103_workspaces`. PGlite utilise PostgreSQL 18.6 WASM, pas Supabase/PostgreSQL 17 hébergé. |
+| Migrations Supabase | **PARTIEL** | Deux nouvelles migrations locales, tests delta PGlite; aucune migration appliquée ou vérifiée sur le projet distant. |
+| RLS hébergée / Auth / secrets | **NON VALIDÉ dans cette reprise** | Aucun accès staging réel ni modification du projet actif; les tests locaux ne prouvent pas l’auth Supabase ni le comportement RLS de production. |
+| Git local | **VALIDÉ** | Branche `main`; HEAD de départ `e114ee8cf241ab4c16c44ee3d8d20c6528055e74`, référence locale `origin/main` alignée au début. Aucun commit ou push durant ce lot. Modifications antérieures laissées intactes. |
+| GitHub Actions | **NON VALIDÉ** | Aucun run sur le nouveau code. L’ancien échec `pip-audit` est connu mais sa cause exacte ne l’est pas : le log distant a retourné HTTP 403. `gh` absent. Un essai temporaire avec `pip-audit` 2.10.1 n’a pas terminé; aucun scan complet n’est revendiqué. |
+| Permissions CI | **VALIDÉ par inspection locale** | `.github/workflows/ci.yml` annonce seulement `contents: read`; aucune nouvelle permission ni secret ajouté. Aucune exécution CI récente vérifiable. |
+| YengaPay | **REPORTÉ** | Aucun travail ni paiement effectué dans cette mission; reprise après transmission des éléments marchands autorisés. |
 
-## Résultats des vérifications et limites
+## Tests exécutés
 
-- Voir `RAPPORT_TESTS.md` pour les commandes et preuves complètes des tests backend/Admin précédents et des validations Flutter/natives de cette reprise.
-- Livrables : `outputs/GLUCK_ONE_source_2026-11-02_CONSOLIDE.zip` et `outputs/GLUCK_ONE_full_delivery_2026-11-02.zip`. Les empreintes des paquets Android et Windows sont dans `outputs/MANIFEST_SHA256.txt`.
-- Le certificat Android est une clé debug; publication impossible avec ces binaires. Windows est portable, sans installateur ni signature éditeur. Aucun compte de publication ou service distant n’a été activé.
-- L’AVD a installé l’application et prouvé la présence visuelle de l’icône dans App info; le contrôle du tiroir a été perturbé par l’ANR du lanceur système de l’AVD.
-- Aucune connexion réelle Supabase/PostgreSQL, paiement réel, restauration indépendante, scan `pip-audit`, audit d’intrusion, charge, appareil physique ou test Apple n’est revendiqué.
-- Le produit demeure un MVP de gestion. Les remboursements/annulations complètes, paiements ultérieurs de créances, notifications, exports complets, synchronisation descendante, support/monitoring opérationnel et multi-devise ne sont pas livrés.
+**Résultats finaux du 3 novembre 2026 (font foi sur les comptes plus anciens ci-dessous) :**
 
-## Prochaine séquence concrète
+- Backend complet : `gluck_one_backend\.venv\Scripts\python.exe -m compileall -q app alembic\versions tests` — réussi; `-m pytest -q` — **129 passés, 0 échec**, 1 avertissement Starlette/AnyIO.
+- Flutter : `flutter analyze --no-pub` — **No issues found**; `flutter test --no-pub` — **12 passés**.
+- Admin : `pnpm run build` — réussi (`tsc --noEmit`; Vite 71 modules).
+- Android Debug : `flutter build apk --debug --no-pub` — réussi; APK **185 592 368 octets**. Windows Debug : `flutter build windows --debug --no-pub` — réussi; EXE **1 306 624 octets**. Builds actualisés après les changements; aucun test physique ni signature de distribution.
+- L’APK Debug pèse environ **177 MiB**, il n’est pas distribuable. Réduction à évaluer sur Release seulement après préproduction : AOT, split-per-ABI, shrink/obfuscation contrôlés, inspection des assets/dépendances et comparaison fonctionnelle; aucune fonctionnalité n’a été retirée.
+- SQL : génération Alembic offline PostgreSQL et rejeu local des migrations avec PGlite/WASM déjà exécutés et réussis dans la validation précédente; migration sièges/invitations testée sur PGlite. Ce n’est pas PostgreSQL 17/Supabase hébergé.
+- `git diff --check` — réussi (avertissements Git de conversion LF/CRLF seulement).
+- `pnpm audit --prod` — aucun avis connu trouvé lors du contrôle précédent. Aucune CI GitHub réelle, aucune migration Supabase distante, aucun test multi-connexion PostgreSQL, aucun paiement ni publication.
 
-1. Générer une nouvelle clé d’upload hors du dépôt, configurer les secrets de publication et tester un AAB fermé Google Play.
-2. Créer un projet PostgreSQL/Supabase isolé; valider migrations, RLS inter-comptes, sauvegarde/restauration et concurrence webhook Postgres.
-3. Configurer YengaPay sandbox et tester le cycle complet de PaymentIntent/webhook signé.
-4. Obtenir revue comptable et juridique locale; compléter politique de confidentialité/conditions et formalités nécessaires.
-5. Authentifier le dépôt GitHub, lancer le CI, corriger les audits manquants et demander revue humaine.
-6. Exécuter les tests d’installation sur un téléphone Android, un poste Windows cible, et une machine macOS avec appareils Apple avant une décision de pilote.
+Les comptes historiques ci-dessous décrivent les phases précédentes; les résultats finaux ci-dessus les remplacent lorsqu’ils diffèrent.
 
-**Décision actuelle :** inspection humaine et pilote technique limité possibles avec réserves; pas d’autorisation de lancement commercial ou de publication publique.
-# Mise à jour d’audit indépendant — 2 novembre 2026
+- Backend ciblé : **89 réussis, 0 échec**, 1 avertissement de dépréciation Starlette/AnyIO. Couverture workspace, routes métier, sync, assistant, admin et abonnements; tests YengaPay non relancés.
+- Flutter : `flutter analyze --no-pub` — **No issues found**; `flutter test --no-pub test/sync_store_test.dart` — **6 réussis**.
+- Alembic : génération SQL PostgreSQL offline — **réussie**, sans connexion.
+- Alembic/PGlite : backfill fictif vers `20261103_workspaces` — **réussi**.
+- Supabase migrations delta/PGlite : index d’idempotence et nouveaux rôles — **réussis**.
+- Builds Android et Windows Debug après intégration du changement d’espace : APK généré (185 572 995 octets, SHA-256 `23A79E826A777738F134E9055AF9E6C1BF8B0A1D9B0DDCE48DAA845BA7C0D116`) et EXE généré (1 306 624 octets, SHA-256 `70DC7EA50033FA7921261B18416C78246CBD9B673814D0A86C1851EA64F8A0F3`). Ils ne valident ni la signature de distribution ni l’installation sur appareil réel.
+- Aucun run Actions GitHub, accès distant Supabase, paiement, migration distante ou modification de données utilisateur n’a été effectué dans cette reprise.
 
-- Backend après corrections ciblées : **73 tests réussis**, un avertissement de dépréciation; aucune preuve nouvelle d’intégration Supabase/PostgreSQL ou de YengaPay sandbox.
-- Corrections vérifiées : limite de crédits ouverts, contrôle de formule assistant au moment de confirmer, lien du paiement manuel à l’abonnement, montant YengaPay strict sans troncature et conservation d’état « en attente » si transport réseau indéterminé, garde minimale de configuration de production.
-- Référence de comparaison de présentation : `COMPARAISON_PRESENTATION_V2_ET_ETAT_REEL.md`.
-- Conclusion inchangée : préproduction seulement; **NON VALIDÉ** pour lancement public. P0 ouverts : infrastructure et RLS réelles, signature des livrables, paiement sandbox, sécurité/récupération de compte, comptabilité, droit/confidentialité et restauration.
-- Sauvegardes avant modifications ciblées : `backups/final_audit_20261102/`; archives de livraison existantes préservées.
+## Fichiers de code et migration créés/modifiés
 
+- Backend : nouveau `gluck_one_backend/app/workspace_routes.py`, `gluck_one_backend/tests/test_workspaces.py`, et `gluck_one_backend/alembic/versions/20261103190000_multi_workspace.py`.
+- Backend modifié : `models.py`, `main.py`, `routers.py`, `sync_routes.py`, `assistant_routes.py`, `plans.py`, `admin.py`.
+- Supabase : nouvelles migrations `20261103190000_workspace_operation_idempotency.sql` et `20261103190100_workspace_specialized_roles.sql`.
+- Flutter : `gluck_one_app/lib/main.dart` et test ciblé `gluck_one_app/test/sync_store_test.dart`.
+- Documentation : rapports global, tests, comparaison V2, GitHub/Supabase, architecture, abonnements et ce fichier.
+- Point de restauration de fichiers ciblés (copies + manifeste SHA-256) : `C:\Users\emman\Documents\Codex\GLUCK_ONE_pre_workspace_20261103\`.
+
+## Interventions humaines nécessaires
+
+1. **Quotas de membres — décision reçue** : Basic 2, Standard 5, Complet 10, propriétaire inclus. Ces valeurs sont des défauts administrables par le Super Administrateur; elles sont persistées dans les migrations locales. L’API contrôle uniquement côté serveur et conserve les membres présents lors d’une baisse. La concurrence réelle PostgreSQL reste à valider sur staging.
+2. **Invitation manuelle** — canal retenu : partager manuellement le code/message à usage unique copié depuis Flutter. Il n’y a ni SMS/e-mail automatique ni lien profond; fournir un domaine public/deep-link vérifié seulement si un lien cliquable est requis. L’invité doit ouvrir l’app, s’authentifier avec le téléphone ciblé et saisir le code.
+3. **Supabase** — fournir un projet staging PostgreSQL 17 distinct et un accès de déploiement temporaire via un mécanisme sécurisé local/CLI, jamais dans le chat. Ensuite exécuter sauvegarde, migrations en staging, vérification RLS/JWT et isolation A/B; approbation distincte avant toute production.
+4. **GitHub** — rendre disponible l’accès connecté du dépôt dans Codex ou Git Credential Manager et les logs de la dernière action (`pip-audit`) via Actions. Après revue des défauts, autoriser explicitement le commit/push de ce lot; aucune publication n’a été faite.
+5. **YengaPay** — en attente du compte marchand/KYC et des identifiants Sandbox par le propriétaire; transmettre uniquement via gestionnaire de secrets serveur.
+
+## Défauts et risques ouverts
+
+- L’environnement Supabase actif n’a pas reçu les nouvelles migrations; connecter ce code sans migrations produirait des erreurs de schéma. Ne pas déployer avant un staging isolé.
+- Les rôles/permissions sont testés en API SQLite, mais pas avec la vraie identité Supabase, RLS hébergée, plusieurs connexions PostgreSQL ou deux appareils intermittents.
+- Les invitations et opérations de membership existent localement; les plafonds par défaut sont désormais définis et réglables par Super Administrateur. L’envoi automatique et le deep link ne sont pas intégrés. Le transfert de propriété, restauration et résolution UI des conflits restent ouverts.
+- La supervision workspace de l’Admin web est en lecture seule pour les membres/invitations; opérations réelles de ces fonctions sont exposées dans Flutter/API uniquement. La matrice de permissions web complète reste à étendre/tester.
+- Les abonnements manuels sont liés au workspace; YengaPay est reporté et son code de paiement n’est pas aligné ici au workspace. Ne pas considérer les paiements automatiques comme prêts.
+- Le job `pip-audit` reste un risque CI moyen/élevé tant que son log exact n’est pas consultable; aucune cause ni vulnérabilité n’est inventée.
+
+## Verdict
+
+**PARTIEL — validation technique locale réussie, pas prêt pour préproduction.** La politique initiale de quotas est désormais décidée et codée; les migrations ne sont pas encore exécutées sur staging. Le run GitHub réel et le staging Supabase/PostgreSQL 17 restent indisponibles/non vérifiés. Aucun verdict de lancement commercial.
+
+## Mise à jour — assistance, quotas et paiements — 3 novembre 2026
+
+- **Assistance WhatsApp** : l’interface Flutter est accessible via le menu, le profil et l’icône d’aide. Elle construit un message éditable et ouvre Click-to-Chat uniquement après action explicite. Aucun numéro n’est codé en dur; le Super Administrateur doit le configurer dans GLUCK ONE ADMIN. Backend/tests couvrent format E.164, rôle Super Admin, audit et absence de numéro par défaut.
+- **Quotas globaux** : valeurs initiales Basic 2, Standard 5, Complet 10, propriétaire compris. Formules et événements de modification persistent côté base; Super Admin peut modifier et consulter le journal, les autres rôles sont refusés. Les invitations réservent un siège et une baisse ne retire pas les membres existants. Les tests locaux ne remplacent pas une validation concurrente sur PostgreSQL 17.
+- **Paiements** : audit et comparaison datés dans `documentation/ANALYSE_PASSERELLES_PAIEMENT_GLUCK_ONE_2026-11-03.md`. Verdict actuel : paiements manuels maintenus temporairement; aucun fournisseur alternatif choisi. L’intention YengaPay actuelle ne cible pas un workspace et le serveur ne relit pas l’état fournisseur avant activation : ces écarts doivent être corrigés avant préproduction.
+- **Tests de ce lot** : backend 133 réussis; Flutter 15 réussis; build Admin Vite réussi; migrations Supabase sur PGlite passent (9 migrations) avec vérification des valeurs quotas et grants `platform_settings`; Alembic PostgreSQL offline a réussi après correction du littéral JSON. Flutter analyze signale des informations de style préexistantes dans `main.dart` (pas d’erreur de type); voir `RAPPORT_TESTS.md`.
+- **État externe** : aucun push, workflow GitHub réel, accès staging Supabase/PostgreSQL 17, test marchand ou paiement réel n’est attesté par cette mise à jour.
+
+## Stabilisation locale — 3 novembre 2026
+
+Le lot a été compilé localement sur branche `stabilisation/preproduction` (branche locale uniquement, sans commit/push). Backend : 133 tests réussis; Flutter : 15 tests réussis; Admin : build réussi; Android : nouvel APK Debug produit et inspecté. L'analyse Flutter termine avec 33 diagnostics d'information de style dans `lib/main.dart` et code 1. Aucun appareil Android n'était connecté.
+
+Le projet n'est pas prêt pour la préproduction : projet Supabase staging et validation PostgreSQL/RLS réels absents, aucun workflow GitHub vérifié sur le commit final, parcours Android E2E non exécutés, et rapprochement serveur YengaPay/workspace encore incomplet. Le dossier temporaire `gluck_one_app/codex_test_tmp` (cache Gradle/artefacts de diagnostic, ~2,21 Gio) a été identifié puis conservé; il est à exclure du dépôt.
+
+## Reprise — PayDunya, stabilisation et préproduction — 3 novembre 2026
+
+- Les nouvelles demandes d'abonnement passent désormais par PayDunya **Sandbox uniquement**. Le backend conserve le webhook YengaPay uniquement pour l'historique existant; aucune nouvelle intention YengaPay n'est créée. L'activation dépend d'une confirmation serveur, de l'empreinte attendue, du montant, du token, du plan et du workspace. Le test marchand Sandbox n'a pas été exécuté : les variables PayDunya ne sont pas configurées dans l'environnement Codex.
+- Les dépendances Python ont été durcies après un scan local : suppression de la borne Starlette `<1` qui empêchait l'installation des versions corrigées et `pytest>=9.0.3,<10`. Versions effectivement vérifiées : FastAPI 0.162.0, Starlette 1.10.0, pytest 9.2.0. `pip-audit --local` : aucune vulnérabilité connue; le scan de manifeste `pip-audit -r` n'a pas abouti dans cet environnement, donc il reste à confirmer dans GitHub Actions.
+- Validation locale actuelle : backend 145 tests réussis, `pip check` propre, analyse Flutter sans diagnostic, tests Flutter 15 réussis, build Admin Vite réussi et audit production pnpm propre, Bandit sans findings (voir rapport de mission). APK Android Debug recompilé; build Windows Debug effectué. Aucun appareil Android n'est connecté.
+- CI : le workflow écoute maintenant `stabilisation/**`. Aucun log GitHub réel n'est disponible pour le commit courant tant que la branche n'a pas été publiée. L'ancien échec `pip-audit` ne peut pas être attribué avec certitude sans son log historique; le contrôle local a cependant identifié et corrigé les contraintes de versions responsables des avis actuels.
+- Supabase : migrations et procédure staging préparées localement. Aucun projet staging distinct, identifiant de projet, cible PostgreSQL 17, sauvegarde ou restauration n'est vérifié; aucune migration distante n'a été lancée.
+- Le répertoire `gluck_one_app/codex_test_tmp` demeure conservé, et une règle Git l'exclut désormais explicitement du dépôt.
+
+**Verdict actuel : NON PRÊT POUR PRÉPRODUCTION.** Les contrôles locaux sont nettement complétés; restent indispensables le push et les Actions réels, un projet Supabase staging isolé avec tests PostgreSQL/RLS/restauration, les credentials et le test marchand PayDunya Sandbox, ainsi que les essais sur appareil.

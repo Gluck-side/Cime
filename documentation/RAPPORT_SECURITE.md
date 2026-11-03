@@ -46,3 +46,20 @@ Consulter `AUDIT_SECURITE_APPROFONDI.md` pour les preuves, les niveaux et les co
 - Les sommes de source avant corrections sont conservées dans `backups/final_audit_20261102/MANIFEST_AVANT_CORRECTIONS.csv`.
 
 **Décision : NON VALIDÉ pour données réelles ou lancement public.** Les corrections de code ne remplacent pas la configuration et les vérifications d’infrastructure indiquées dans `INTERVENTIONS_HUMAINES.md`.
+
+## Reprise stabilisation — contrôle local du 3 novembre 2026
+
+- Aucun motif de secret n'a été trouvé dans le scan regex local des fichiers sources, configurations d'exemple, tests et documents modifiés/nouveaux (aucune valeur de secret n'est reproduite). `.env` est ignoré par Git et n'a pas été lu. Gitleaks n'est pas installé dans l'environnement courant; le résultat n'est donc pas un scan Gitleaks de l'historique complet.
+- Les tests backend locaux passent : 133/133. Cela ne valide pas l'isolation sur Supabase RLS/PostgreSQL hébergé.
+- Risque préproduction confirmé à traiter : le webhook YengaPay vérifie sa signature et sa référence, mais l'implémentation actuelle ne fait pas de vérification serveur de l'état final auprès du fournisseur et son intention reste liée au profil utilisateur plutôt qu'au workspace. Aucun paiement n'a été exécuté.
+- Android APK Debug compilé, mais non installé sur appareil; la signature Debug n'est pas une signature de distribution.
+- Aucun workflow GitHub n'a été exécuté pendant cette reprise. Aucun déploiement ni changement distant n'a eu lieu.
+
+## Mise à jour PayDunya et audit des dépendances — 3 novembre 2026
+
+- Les clés PayDunya sont déclarées `SecretStr` côté FastAPI, absentes des clients Flutter/React et non présentes dans l'environnement de travail contrôlé. `.env.example` ne contient que des valeurs vides. Aucun secret n'est reproduit dans ce rapport.
+- Le code d'intégration limite l'API et l'URL checkout à l'environnement Sandbox. La route de nouvelles intentions est bloquée si `APP_ENV=production`. La redirection cliente ne valide pas un abonnement; l'IPN est vérifié par SHA-512, puis le serveur demande confirmation à PayDunya et compare token, référence, workspace, plan, durée, devise déclarée et montant avant activation. Les répétitions sont verrouillées et idempotentes.
+- Le scan `pip-audit --local` de l'environnement après correction rapporte **aucune vulnérabilité connue**; l'environnement précédent exposait des avis concernant Starlette 0.52.1 et pytest 8.4.2. Le manifeste a supprimé la borne Starlette `<1` et élevé pytest au correctif minimal connu. L'audit pip du manifeste n'a pas pu être achevé localement; le run GitHub est requis pour validation indépendante.
+- Bandit (`-q -ll`) n'a émis aucun finding. Le scan source local ne remplace pas Gitleaks/historique; le workflow inclut Gitleaks mais aucun résultat GitHub réel n'est encore disponible.
+- Les tests synthétiques n'établissent pas la configuration du marchand, la signature IPN d'un événement réel, les opérateurs ou XOF effectifs, ni le comportement de l'infrastructure HTTPS. Aucun paiement Sandbox/réel n'a eu lieu.
+- Risques ouverts : staging PostgreSQL/Auth/RLS absent; révocation/sessions et isolation inter-workspace non éprouvées sur Supabase; secrets Sandbox à installer dans un coffre; endpoint IPN sans URL publique HTTPS; aucun run CI distant sur le commit final.

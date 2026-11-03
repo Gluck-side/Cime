@@ -128,3 +128,13 @@ Le manifeste se trouve dans le même dossier sous `RESTORE_MANIFEST.json`. Les 1
 
 **PARTIELLEMENT PRÊT.** Trois commits sont publiés sur `main` et Gitleaks n’a signalé aucune détection dans les trois commits analysés. Le dernier CI GitHub échoue pendant `pip-audit`; les logs détaillés ont renvoyé HTTP 403. Les migrations n’ont pas été exécutées, l’isolation multi-entreprises et la synchronisation descendante ne sont pas validées, et YengaPay n’est pas relié à un compte marchand. Pas de déclaration de préparation à la production.
 
+## Mise à jour locale — 3 novembre 2026
+
+- État de départ Git : `main` à `e114ee8cf241ab4c16c44ee3d8d20c6528055e74`, aligné sur la référence locale `origin/main`. Aucun nouveau commit/push dans cette reprise; le code et rapports de l’abonnement déjà présents dans l’arbre de travail ont été conservés.
+- Multi-workspace : FastAPI et Flutter comprennent maintenant le contexte d’espace et les tests ciblés multi-utilisateur. Les nouvelles migrations Alembic/Supabase et leurs tests isolés sont décrits dans `RAPPORT_TESTS.md`. Elles restent locales, non appliquées au Supabase actif.
+- État Supabase : **préparation locale seulement**. Aucun accès staging PostgreSQL 17, aucune migration distante, vérification de sauvegarde/restauration ou test du service Auth réel dans cette reprise.
+- État GitHub : **non clôturé**. Aucun run Actions sur le code courant. `gh` et `pip-audit` non disponibles localement; le log d’échec historique reste inaccessible (HTTP 403), donc la cause `pip-audit` n’est pas confirmée. Aucun correctif de dépendance/CI n’a été fait sans preuve.
+- Motif d’arrêt avant publication : aucune nouvelle autorisation de publier ces nouveaux changements n’a été donnée; la confirmation antérieure couvrait les commits alors présents, déjà publiés. Aucun force push ni changement distant n’a eu lieu.
+
+La version réellement déployable reste bloquée par staging Supabase, validation PostgreSQL 17/RLS, migration, restauration, CI GitHub accessible et vérification des politiques commerciales de membres. YengaPay est reporté à la demande du propriétaire.
+

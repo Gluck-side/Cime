@@ -3,7 +3,7 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint, Uuid, func, JSON
+from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint, Uuid, func, JSON
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -32,7 +32,8 @@ class Profile(Base):
 
 class Product(Base):
     __tablename__ = "products"
-    __table_args__ = (UniqueConstraint("user_id", "sku", name="uq_product_user_sku"),)
+    __table_args__ = (UniqueConstraint("user_id", "sku", name="uq_product_user_sku"),
+        Index("ix_products_user_updated_id", "user_id", "updated_at", "id"))
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=new_id)
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("profiles.id"), index=True)
     name: Mapped[str] = mapped_column(String(120), nullable=False)
@@ -60,11 +61,13 @@ class PaymentMethod(str, enum.Enum):
 
 class Sale(Base):
     __tablename__ = "sales"
-    __table_args__ = (UniqueConstraint("user_id", "operation_id", name="uq_sale_user_operation"),)
+    __table_args__ = (UniqueConstraint("user_id", "operation_id", name="uq_sale_user_operation"),
+        Index("ix_sales_user_created_id", "user_id", "created_at", "id"))
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=new_id)
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("profiles.id"), index=True)
     operation_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     customer_name: Mapped[str | None] = mapped_column(String(120))
     due_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     total_amount: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -86,12 +89,14 @@ class SaleItem(Base):
 
 class Purchase(Base):
     __tablename__ = "purchases"
-    __table_args__ = (UniqueConstraint("user_id", "operation_id", name="uq_purchase_user_operation"),)
+    __table_args__ = (UniqueConstraint("user_id", "operation_id", name="uq_purchase_user_operation"),
+        Index("ix_purchases_user_created_id", "user_id", "created_at", "id"))
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=new_id)
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("profiles.id"), index=True)
     operation_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     supplier_name: Mapped[str | None] = mapped_column(String(120))
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     total_amount: Mapped[int] = mapped_column(Integer, nullable=False)
     amount_paid: Mapped[int] = mapped_column(Integer, nullable=False)
     items: Mapped[list["PurchaseItem"]] = relationship(cascade="all, delete-orphan")
@@ -123,7 +128,8 @@ class StockMovement(Base):
 
 class Expense(Base):
     __tablename__ = "expenses"
-    __table_args__ = (UniqueConstraint("user_id", "operation_id", name="uq_expense_user_operation"),)
+    __table_args__ = (UniqueConstraint("user_id", "operation_id", name="uq_expense_user_operation"),
+        Index("ix_expenses_user_created_id", "user_id", "created_at", "id"))
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=new_id)
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("profiles.id"), index=True)
     operation_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
@@ -131,6 +137,7 @@ class Expense(Base):
     category: Mapped[str] = mapped_column(String(60), default="autre", nullable=False)
     amount: Mapped[int] = mapped_column(Integer, nullable=False)
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     note: Mapped[str | None] = mapped_column(Text)
 
 
@@ -202,6 +209,8 @@ class AdminAuditLog(Base):
 
 class SyncConflict(Base):
     __tablename__ = "sync_conflicts"
+    __table_args__ = (Index("ix_sync_conflicts_user_status_created_id",
+        "user_id", "status", "created_at", "id"),)
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=new_id)
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("profiles.id"), index=True)
     operation_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)

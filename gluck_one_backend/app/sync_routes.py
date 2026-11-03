@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.auth import CurrentProfile
@@ -123,38 +123,119 @@ def _apply(event_type: str, payload: dict[str, Any], profile, db: Session):
 
 @router.get("/pull")
 def pull_changes(profile: CurrentProfile, db: Session = Depends(get_db),
-                 since: datetime | None = None, limit: int = Query(default=300, ge=1, le=500)):
+                 since: datetime | None = None, snapshot: datetime | None = None,
+                 limit: int = Query(default=300, ge=1, le=500),
+                 products_after_updated_at: datetime | None = None,
+                 products_after_id: uuid.UUID | None = None,
+                 sales_after_created_at: datetime | None = None,
+                 sales_after_id: uuid.UUID | None = None,
+                 purchases_after_created_at: datetime | None = None,
+                 purchases_after_id: uuid.UUID | None = None,
+                 expenses_after_created_at: datetime | None = None,
+                 expenses_after_id: uuid.UUID | None = None,
+                 conflicts_after_created_at: datetime | None = None,
+                 conflicts_after_id: uuid.UUID | None = None):
     now = datetime.now(timezone.utc)
+    snapshot_time = snapshot or now
+    if snapshot_time.tzinfo is None:
+        snapshot_time = snapshot_time.replace(tzinfo=timezone.utc)
+    if snapshot_time > now + timedelta(minutes=5):
+        raise HTTPException(422, "L’instantané de synchronisation est invalide.")
     state = state_for_user(profile.id, db)
-    history_floor = now - timedelta(days=state.plan.history_days)
+    history_floor = snapshot_time - timedelta(days=state.plan.history_days)
     if since is not None and since.tzinfo is None:
         since = since.replace(tzinfo=timezone.utc)
-    effective_since = max(since, history_floor) if since is not None else history_floor
-    stmt_products = select(Product).where(Product.user_id == profile.id)
-    stmt_sales = select(Sale).where(Sale.user_id == profile.id)
-    stmt_purchases = select(Purchase).where(Purchase.user_id == profile.id)
-    stmt_expenses = select(Expense).where(Expense.user_id == profile.id)
+
+    # All rows are scoped to the authenticated profile and bounded by one snapshot.
+    stmt_products = select(Product).where(Product.user_id == profile.id,
+        Product.updated_at <= snapshot_time)
+    stmt_sales = select(Sale).where(Sale.user_id == profile.id,
+        Sale.occurred_at >= history_floor, Sale.created_at <= snapshot_time)
+    stmt_purchases = select(Purchase).where(Purchase.user_id == profile.id,
+        Purchase.occurred_at >= history_floor, Purchase.created_at <= snapshot_time)
+    stmt_expenses = select(Expense).where(Expense.user_id == profile.id,
+        Expense.occurred_at >= history_floor, Expense.created_at <= snapshot_time)
     stmt_conflicts = select(SyncConflict).where(SyncConflict.user_id == profile.id,
-        SyncConflict.status == "needs_review")
-    if since:
-        stmt_products = stmt_products.where(Product.updated_at > since)
-    stmt_sales = stmt_sales.where(Sale.occurred_at >= effective_since)
-    stmt_purchases = stmt_purchases.where(Purchase.occurred_at >= effective_since)
-    stmt_expenses = stmt_expenses.where(Expense.occurred_at >= effective_since)
-    products = db.scalars(stmt_products.order_by(Product.updated_at).limit(limit)).all()
-    sales = db.scalars(stmt_sales.order_by(Sale.occurred_at).limit(limit)).all()
-    purchases = db.scalars(stmt_purchases.order_by(Purchase.occurred_at).limit(limit)).all()
-    expenses = db.scalars(stmt_expenses.order_by(Expense.occurred_at).limit(limit)).all()
-    conflicts = db.scalars(stmt_conflicts.order_by(SyncConflict.created_at.desc()).limit(100)).all()
-    return {"server_time": now.isoformat(), "history_visible_since": history_floor.isoformat(),
-        "products": [{"id": str(p.id), "name": p.name, "unit": p.unit, "retail_price": p.retail_price,
-            "purchase_price": p.purchase_price, "stock_quantity": str(p.stock_quantity),
-            "updated_at": p.updated_at.isoformat()} for p in products],
-        "sales": [{"id": str(s.id), "operation_id": str(s.operation_id), "total_amount": s.total_amount,
-            "amount_paid": s.amount_paid, "occurred_at": s.occurred_at.isoformat()} for s in sales],
-        "purchases": [{"id": str(p.id), "operation_id": str(p.operation_id), "total_amount": p.total_amount,
-            "amount_paid": p.amount_paid, "occurred_at": p.occurred_at.isoformat()} for p in purchases],
+        SyncConflict.status == "needs_review", SyncConflict.created_at <= snapshot_time)
+    if since is not None:
+        # The one-second overlap handles SQLite precision and is safe with client upserts.
+        product_cursor = since - timedelta(seconds=1)
+        server_cursor = max(product_cursor, history_floor)
+        stmt_products = stmt_products.where(Product.updated_at >= product_cursor)
+        stmt_sales = stmt_sales.where(Sale.created_at >= server_cursor)
+        stmt_purchases = stmt_purchases.where(Purchase.created_at >= server_cursor)
+        stmt_expenses = stmt_expenses.where(Expense.created_at >= server_cursor)
+
+    def apply_keyset(statement, timestamp_column, id_column, timestamp, row_id):
+        if (timestamp is None) != (row_id is None):
+            raise HTTPException(422, "Le curseur de synchronisation est incomplet.")
+        if timestamp is None:
+            return statement
+        if timestamp.tzinfo is None:
+            timestamp = timestamp.replace(tzinfo=timezone.utc)
+        if db.get_bind().dialect.name == "sqlite":
+            # SQLite CURRENT_TIMESTAMP has second precision; normalize both sides so
+            # a cursor at the same instant is not compared to a padded .000000 value.
+            column = func.strftime("%Y-%m-%d %H:%M:%S", timestamp_column)
+            value = timestamp.strftime("%Y-%m-%d %H:%M:%S")
+            return statement.where(or_(column > value,
+                and_(column == value, id_column > row_id)))
+        return statement.where(or_(timestamp_column > timestamp,
+            and_(timestamp_column == timestamp, id_column > row_id)))
+
+    stmt_products = apply_keyset(stmt_products, Product.updated_at, Product.id,
+        products_after_updated_at, products_after_id)
+    stmt_sales = apply_keyset(stmt_sales, Sale.created_at, Sale.id,
+        sales_after_created_at, sales_after_id)
+    stmt_purchases = apply_keyset(stmt_purchases, Purchase.created_at, Purchase.id,
+        purchases_after_created_at, purchases_after_id)
+    stmt_expenses = apply_keyset(stmt_expenses, Expense.created_at, Expense.id,
+        expenses_after_created_at, expenses_after_id)
+    stmt_conflicts = apply_keyset(stmt_conflicts, SyncConflict.created_at, SyncConflict.id,
+        conflicts_after_created_at, conflicts_after_id)
+
+    def read_page(statement, timestamp_column, id_column, page_limit):
+        rows = db.scalars(statement.order_by(timestamp_column, id_column).limit(page_limit + 1)).all()
+        page = rows[:page_limit]
+        has_more = len(rows) > page_limit
+        cursor = {"timestamp": getattr(page[-1], timestamp_column.key).isoformat(),
+                  "id": str(getattr(page[-1], id_column.key))} if page else None
+        return page, has_more, cursor
+
+    products, more_products, next_products = read_page(stmt_products, Product.updated_at, Product.id, limit)
+    sales, more_sales, next_sales = read_page(stmt_sales, Sale.created_at, Sale.id, limit)
+    purchases, more_purchases, next_purchases = read_page(stmt_purchases, Purchase.created_at, Purchase.id, limit)
+    expenses, more_expenses, next_expenses = read_page(stmt_expenses, Expense.created_at, Expense.id, limit)
+    conflicts, more_conflicts, next_conflicts = read_page(stmt_conflicts, SyncConflict.created_at, SyncConflict.id, 100)
+    has_more = {"products": more_products, "sales": more_sales,
+        "purchases": more_purchases, "expenses": more_expenses, "conflicts": more_conflicts}
+    next_cursors = {"products": next_products, "sales": next_sales, "purchases": next_purchases,
+        "expenses": next_expenses, "conflicts": next_conflicts}
+
+    return {"server_time": snapshot_time.isoformat(), "history_visible_since": history_floor.isoformat(),
+        "has_more": has_more, "next_cursors": next_cursors,
+        "products": [{"id": str(p.id), "name": p.name, "sku": p.sku, "category": p.category,
+            "unit": p.unit, "retail_price": p.retail_price, "purchase_price": p.purchase_price,
+            "average_cost": p.average_cost, "wholesale_price": p.wholesale_price,
+            "stock_quantity": str(p.stock_quantity), "alert_threshold": str(p.alert_threshold),
+            "archived": p.archived, "updated_at": p.updated_at.isoformat()} for p in products],
+        "sales": [{"id": str(s.id), "operation_id": str(s.operation_id),
+            "customer_name": s.customer_name, "due_date": s.due_date.isoformat() if s.due_date else None,
+            "total_amount": s.total_amount, "amount_paid": s.amount_paid,
+            "balance_due": s.total_amount - s.amount_paid, "payment_method": s.payment_method.value,
+            "occurred_at": s.occurred_at.isoformat(), "created_at": s.created_at.isoformat(),
+            "items": [{"product_id": str(item.product_id), "product_name": item.product_name,
+                "quantity": str(item.quantity), "unit_price": item.unit_price, "unit_cost": item.unit_cost}
+                for item in s.items]} for s in sales],
+        "purchases": [{"id": str(p.id), "operation_id": str(p.operation_id),
+            "supplier_name": p.supplier_name, "total_amount": p.total_amount, "amount_paid": p.amount_paid,
+            "balance_due": p.total_amount - p.amount_paid, "occurred_at": p.occurred_at.isoformat(),
+            "created_at": p.created_at.isoformat(),
+            "items": [{"product_id": str(item.product_id), "product_name": item.product_name,
+                "quantity": str(item.quantity), "unit_cost": item.unit_cost} for item in p.items]}
+            for p in purchases],
         "expenses": [{"id": str(e.id), "operation_id": str(e.operation_id), "label": e.label,
-            "amount": e.amount, "occurred_at": e.occurred_at.isoformat()} for e in expenses],
+            "category": e.category, "amount": e.amount, "note": e.note,
+            "occurred_at": e.occurred_at.isoformat(), "created_at": e.created_at.isoformat()} for e in expenses],
         "conflicts": [{"operation_id": str(c.operation_id), "entity_type": c.entity_type,
             "reason": c.reason, "status": c.status} for c in conflicts]}

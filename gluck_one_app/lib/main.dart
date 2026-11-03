@@ -158,17 +158,46 @@ class LocalStore {
   String? _scope;
   Database get db => _db!;
 
-  Future<void> open({String scope = 'demo'}) async {
+  Future<void> open({String scope = 'demo', Directory? rootOverride}) async {
     if (_db != null && _scope == scope) return;
     await _db?.close();
-    final root = await getApplicationSupportDirectory();
+    final root = rootOverride ?? await getApplicationSupportDirectory();
     final safeScope = scope.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
-    _db = await openDatabase(p.join(root.path, 'gluck_one_$safeScope.sqlite'), version: 1, onCreate: (db, _) async {
-      await db.execute('''CREATE TABLE products(id TEXT PRIMARY KEY, name TEXT NOT NULL, unit TEXT NOT NULL, purchase_price INTEGER NOT NULL, average_cost INTEGER NOT NULL, retail_price INTEGER NOT NULL, wholesale_price INTEGER, stock_milli INTEGER NOT NULL, alert_milli INTEGER NOT NULL, updated_at TEXT NOT NULL)''');
-      await db.execute('''CREATE TABLE sales(id TEXT PRIMARY KEY, operation_id TEXT UNIQUE NOT NULL, occurred_at TEXT NOT NULL, total INTEGER NOT NULL, paid INTEGER NOT NULL, payment_method TEXT NOT NULL, customer TEXT, due_date TEXT)''');
-      await db.execute('''CREATE TABLE sale_items(id INTEGER PRIMARY KEY AUTOINCREMENT, sale_id TEXT NOT NULL, product_id TEXT NOT NULL, product_name TEXT NOT NULL, quantity_milli INTEGER NOT NULL, unit_price INTEGER NOT NULL, unit_cost INTEGER NOT NULL)''');
-      await db.execute('''CREATE TABLE expenses(id TEXT PRIMARY KEY, operation_id TEXT UNIQUE NOT NULL, label TEXT NOT NULL, category TEXT NOT NULL, amount INTEGER NOT NULL, occurred_at TEXT NOT NULL)''');
-      await db.execute('''CREATE TABLE outbox(operation_id TEXT PRIMARY KEY, type TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, synced INTEGER NOT NULL DEFAULT 0)''');
+    _db = await openDatabase(p.join(root.path, 'gluck_one_$safeScope.sqlite'),
+        version: 2, onCreate: (db, _) async {
+      await db.execute(
+          '''CREATE TABLE products(id TEXT PRIMARY KEY, name TEXT NOT NULL, sku TEXT, category TEXT, unit TEXT NOT NULL, purchase_price INTEGER NOT NULL, average_cost INTEGER NOT NULL, retail_price INTEGER NOT NULL, wholesale_price INTEGER, stock_milli INTEGER NOT NULL, alert_milli INTEGER NOT NULL, archived INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL)''');
+      await db.execute(
+          '''CREATE TABLE sales(id TEXT PRIMARY KEY, operation_id TEXT UNIQUE NOT NULL, occurred_at TEXT NOT NULL, total INTEGER NOT NULL, paid INTEGER NOT NULL, payment_method TEXT NOT NULL, customer TEXT, due_date TEXT)''');
+      await db.execute(
+          '''CREATE TABLE sale_items(id INTEGER PRIMARY KEY AUTOINCREMENT, sale_id TEXT NOT NULL, product_id TEXT NOT NULL, product_name TEXT NOT NULL, quantity_milli INTEGER NOT NULL, unit_price INTEGER NOT NULL, unit_cost INTEGER NOT NULL)''');
+      await db.execute(
+          '''CREATE TABLE expenses(id TEXT PRIMARY KEY, operation_id TEXT UNIQUE NOT NULL, label TEXT NOT NULL, category TEXT NOT NULL, amount INTEGER NOT NULL, occurred_at TEXT NOT NULL)''');
+      await db.execute(
+          '''CREATE TABLE purchases(id TEXT PRIMARY KEY, operation_id TEXT UNIQUE NOT NULL, occurred_at TEXT NOT NULL, total INTEGER NOT NULL, paid INTEGER NOT NULL, supplier TEXT)''');
+      await db.execute(
+          '''CREATE TABLE purchase_items(id INTEGER PRIMARY KEY AUTOINCREMENT, purchase_id TEXT NOT NULL, product_id TEXT NOT NULL, product_name TEXT NOT NULL, quantity_milli INTEGER NOT NULL, unit_cost INTEGER NOT NULL)''');
+      await db.execute(
+          '''CREATE TABLE outbox(operation_id TEXT PRIMARY KEY, type TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, synced INTEGER NOT NULL DEFAULT 0)''');
+      await db.execute(
+          '''CREATE TABLE sync_state(key TEXT PRIMARY KEY, value TEXT NOT NULL)''');
+      await db.execute(
+          '''CREATE TABLE sync_conflicts(operation_id TEXT PRIMARY KEY, entity_type TEXT NOT NULL, reason TEXT NOT NULL, status TEXT NOT NULL)''');
+    }, onUpgrade: (db, oldVersion, newVersion) async {
+      if (oldVersion < 2) {
+        await db.execute('ALTER TABLE products ADD COLUMN sku TEXT');
+        await db.execute('ALTER TABLE products ADD COLUMN category TEXT');
+        await db.execute(
+            'ALTER TABLE products ADD COLUMN archived INTEGER NOT NULL DEFAULT 0');
+        await db.execute(
+            '''CREATE TABLE purchases(id TEXT PRIMARY KEY, operation_id TEXT UNIQUE NOT NULL, occurred_at TEXT NOT NULL, total INTEGER NOT NULL, paid INTEGER NOT NULL, supplier TEXT)''');
+        await db.execute(
+            '''CREATE TABLE purchase_items(id INTEGER PRIMARY KEY AUTOINCREMENT, purchase_id TEXT NOT NULL, product_id TEXT NOT NULL, product_name TEXT NOT NULL, quantity_milli INTEGER NOT NULL, unit_cost INTEGER NOT NULL)''');
+        await db.execute(
+            '''CREATE TABLE sync_state(key TEXT PRIMARY KEY, value TEXT NOT NULL)''');
+        await db.execute(
+            '''CREATE TABLE sync_conflicts(operation_id TEXT PRIMARY KEY, entity_type TEXT NOT NULL, reason TEXT NOT NULL, status TEXT NOT NULL)''');
+      }
     });
     _scope = scope;
   }
@@ -187,8 +216,264 @@ class LocalStore {
     return fraction.isEmpty ? '$whole' : '$whole,$fraction';
   }
 
-  Future<List<Map<String, Object?>>> products() async => db.query('products', orderBy: 'name');
+  Future<List<Map<String, Object?>>> products() async => db.query('products', where: 'archived = 0', orderBy: 'name');
   Future<List<Map<String, Object?>>> sales() async => db.query('sales', orderBy: 'occurred_at DESC', limit: 50);
+
+  Future<List<Map<String, Object?>>> purchases() async =>
+      db.query('purchases', orderBy: 'occurred_at DESC', limit: 100);
+
+  Future<void> addPurchase({
+    required String productId,
+    required int quantity,
+    required int unitCost,
+    required int paid,
+    String? supplier,
+  }) async {
+    final id = _uuid.v4();
+    final now = DateTime.now().toUtc().toIso8601String();
+    await db.transaction((txn) async {
+      final rows = await txn.query(
+        'products',
+        where: 'id = ?',
+        whereArgs: [productId],
+        limit: 1,
+      );
+      if (rows.isEmpty) throw StateError('Produit introuvable.');
+      final product = rows.first;
+      if (product['archived'] == 1) {
+        throw StateError('Ce produit est archivé.');
+      }
+      if (quantity <= 0) throw StateError('La quantité doit être positive.');
+      if (unitCost < 0) {
+        throw StateError('Le coût unitaire ne peut pas être négatif.');
+      }
+      final total = calculateLineTotal(quantity, unitCost);
+      if (paid < 0 || paid > total) {
+        throw StateError('Le montant payé dépasse le montant de l’achat.');
+      }
+
+      final oldStock = product['stock_milli'] as int;
+      final newStock = oldStock + quantity;
+      final oldAverageCost = product['average_cost'] as int;
+      final newAverageCost = newStock == 0
+          ? unitCost
+          : (oldStock * oldAverageCost + quantity * unitCost) ~/ newStock;
+      final purchasePayload = {
+        'operation_id': id,
+        'occurred_at': now,
+        'items': [
+          {
+            'product_id': productId,
+            'quantity': fromMilli(quantity),
+            'unit_cost': unitCost,
+          }
+        ],
+        'amount_paid': paid,
+        'supplier_name':
+            supplier?.trim().isEmpty == true ? null : supplier?.trim(),
+      };
+
+      await txn.insert('purchases', {
+        'id': id,
+        'operation_id': id,
+        'occurred_at': now,
+        'total': total,
+        'paid': paid,
+        'supplier': purchasePayload['supplier_name'],
+      });
+      await txn.insert('purchase_items', {
+        'purchase_id': id,
+        'product_id': productId,
+        'product_name': product['name'],
+        'quantity_milli': quantity,
+        'unit_cost': unitCost,
+      });
+      await txn.update(
+        'products',
+        {
+          'stock_milli': newStock,
+          'average_cost': newAverageCost,
+          'purchase_price': unitCost,
+          'updated_at': now,
+        },
+        where: 'id = ?',
+        whereArgs: [productId],
+      );
+      await txn.insert('outbox', {
+        'operation_id': id,
+        'type': 'purchase.create',
+        'created_at': now,
+        'payload': jsonEncode(purchasePayload),
+      });
+    });
+  }
+
+  Future<String?> get lastPullAt async {
+    final rows = await db.query('sync_state',
+        columns: ['value'],
+        where: 'key = ?',
+        whereArgs: ['last_pull_at'],
+        limit: 1);
+    return rows.isEmpty ? null : rows.first['value'] as String;
+  }
+
+  static int _number(dynamic value) {
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    throw const FormatException('Nombre reçu du serveur invalide.');
+  }
+
+  Future<bool> applyRemoteChanges(Map<String, dynamic> changes) async {
+    final serverTime = changes['server_time'];
+    if (serverTime is! String) {
+      throw const FormatException('Horodatage serveur absent.');
+    }
+    DateTime.parse(serverTime);
+    List<Map<String, dynamic>> rows(String key) {
+      final value = changes[key];
+      if (value is! List) throw FormatException('Liste $key absente.');
+      return value.map((row) {
+        if (row is! Map) throw FormatException('Élément $key invalide.');
+        return Map<String, dynamic>.from(row);
+      }).toList();
+    }
+
+    final products = rows('products');
+    final sales = rows('sales');
+    final purchases = rows('purchases');
+    final expenses = rows('expenses');
+    final conflicts = rows('conflicts');
+    final rawHasMore = changes['has_more'];
+    if (rawHasMore is! Map<String, dynamic> ||
+        !['products', 'sales', 'purchases', 'expenses', 'conflicts']
+            .every((key) => rawHasMore[key] is bool)) {
+      throw const FormatException('Indicateurs de pagination serveur absents ou invalides.');
+    }
+    final hasMore = rawHasMore.values.any((value) => value == true);
+
+    await db.transaction((txn) async {
+      for (final product in products) {
+        await txn.insert(
+            'products',
+            {
+              'id': product['id'],
+              'name': product['name'],
+              'sku': product['sku'],
+              'category': product['category'],
+              'unit': product['unit'],
+              'purchase_price': _number(product['purchase_price']),
+              'average_cost':
+                  _number(product['average_cost'] ?? product['purchase_price']),
+              'retail_price': _number(product['retail_price']),
+              'wholesale_price': product['wholesale_price'] == null
+                  ? null
+                  : _number(product['wholesale_price']),
+              'stock_milli': toMilli(product['stock_quantity'].toString()),
+              'alert_milli':
+                  toMilli((product['alert_threshold'] ?? '0').toString()),
+              'archived': product['archived'] == true ? 1 : 0,
+              'updated_at': product['updated_at'],
+            },
+            conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+
+      for (final sale in sales) {
+        final operationId = sale['operation_id'] as String;
+        await txn.insert(
+            'sales',
+            {
+              'id': operationId,
+              'operation_id': operationId,
+              'occurred_at': sale['occurred_at'],
+              'total': _number(sale['total_amount']),
+              'paid': _number(sale['amount_paid']),
+              'payment_method': sale['payment_method'],
+              'customer': sale['customer_name'],
+              'due_date': sale['due_date'],
+            },
+            conflictAlgorithm: ConflictAlgorithm.replace);
+        await txn.delete('sale_items',
+            where: 'sale_id = ?', whereArgs: [operationId]);
+        for (final rawItem in sale['items'] as List) {
+          final item = Map<String, dynamic>.from(rawItem as Map);
+          await txn.insert('sale_items', {
+            'sale_id': operationId,
+            'product_id': item['product_id'],
+            'product_name': item['product_name'],
+            'quantity_milli': toMilli(item['quantity'].toString()),
+            'unit_price': _number(item['unit_price']),
+            'unit_cost': _number(item['unit_cost']),
+          });
+        }
+      }
+
+      for (final purchase in purchases) {
+        final operationId = purchase['operation_id'] as String;
+        await txn.insert(
+            'purchases',
+            {
+              'id': operationId,
+              'operation_id': operationId,
+              'occurred_at': purchase['occurred_at'],
+              'total': _number(purchase['total_amount']),
+              'paid': _number(purchase['amount_paid']),
+              'supplier': purchase['supplier_name'],
+            },
+            conflictAlgorithm: ConflictAlgorithm.replace);
+        await txn.delete('purchase_items',
+            where: 'purchase_id = ?', whereArgs: [operationId]);
+        for (final rawItem in purchase['items'] as List) {
+          final item = Map<String, dynamic>.from(rawItem as Map);
+          await txn.insert('purchase_items', {
+            'purchase_id': operationId,
+            'product_id': item['product_id'],
+            'product_name': item['product_name'],
+            'quantity_milli': toMilli(item['quantity'].toString()),
+            'unit_cost': _number(item['unit_cost']),
+          });
+        }
+      }
+
+      for (final expense in expenses) {
+        await txn.insert(
+            'expenses',
+            {
+              'id': expense['operation_id'],
+              'operation_id': expense['operation_id'],
+              'label': expense['label'],
+              'category': expense['category'],
+              'amount': _number(expense['amount']),
+              'occurred_at': expense['occurred_at'],
+            },
+            conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+
+      for (final conflict in conflicts) {
+        await txn.insert(
+            'sync_conflicts',
+            {
+              'operation_id': conflict['operation_id'],
+              'entity_type': conflict['entity_type'],
+              'reason': conflict['reason'],
+              'status': conflict['status'],
+            },
+            conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+      if (!hasMore) {
+        await txn.insert(
+            'sync_state', {'key': 'last_pull_at', 'value': serverTime},
+            conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+    });
+    return hasMore;
+  }
+
+  Future<void> close() async {
+    await _db?.close();
+    _db = null;
+    _scope = null;
+  }
+
 
   Future<void> addProduct({required String name, required String unit, required int cost,
     required int price, required int stock, required int alert}) async {
@@ -224,6 +509,7 @@ class LocalStore {
       if (rows.isEmpty) throw StateError('Produit introuvable.');
       final product = rows.first;
       final stock = product['stock_milli'] as int;
+      if (product['archived'] == 1) throw StateError('Ce produit est archivé.');
       if (quantity <= 0 || quantity > stock) throw StateError('Le stock disponible est insuffisant.');
       final total = quantity * unitPrice ~/ 1000;
       if (paid > total) throw StateError('Le montant reçu dépasse le total.');
@@ -268,24 +554,138 @@ class LocalStore {
   }
 
   Future<void> syncQueue() async {
-    if (_apiBase.isEmpty || _supabaseUrl.isEmpty || _supabaseKey.isEmpty) throw StateError('Configurez le backend et Supabase pour synchroniser.');
+    if (_apiBase.isEmpty || _supabaseUrl.isEmpty || _supabaseKey.isEmpty) {
+      throw StateError('Configurez le backend et Supabase pour synchroniser.');
+    }
     final token = Supabase.instance.client.auth.currentSession?.accessToken;
-    if (token == null) throw StateError('Connectez-vous avant de synchroniser.');
-    final queue = await db.query('outbox', where: 'synced = 0', orderBy: 'created_at', limit: 100);
-    if (queue.isEmpty) return;
-    final operations = queue.map((row) => {'operation_id': row['operation_id'], 'type': row['type'],
-      'created_at': row['created_at'], 'payload': jsonDecode(row['payload'] as String)}).toList();
-    final response = await http.post(Uri.parse('$_apiBase/api/v1/sync/push'),
-      headers: {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'},
-      body: jsonEncode({'operations': operations}));
-    if (response.statusCode != 200) throw StateError('Synchronisation refusée (${response.statusCode}).');
-    final data = jsonDecode(response.body) as Map<String, dynamic>;
-    final accepted = (data['results'] as List).where((r) => r['acknowledged'] == true).map((r) => r['operation_id'] as String).toSet();
-    await db.transaction((txn) async {
-      for (final id in accepted) { await txn.update('outbox', {'synced': 1}, where: 'operation_id = ?', whereArgs: [id]); }
-    });
-    final unacknowledged = data['unacknowledged'] as int? ?? 0;
-    if (unacknowledged > 0) throw StateError('$unacknowledged opération(s) restent en attente. ${data['subscription_status'] ?? ''}');
+    if (token == null) {
+      throw StateError('Connectez-vous avant de synchroniser.');
+    }
+    await syncWithTransport(apiBase: _apiBase, accessToken: token);
+  }
+
+  Future<void> syncWithTransport({
+    required String apiBase,
+    required String accessToken,
+    http.Client? transport,
+  }) async {
+    final client = transport ?? http.Client();
+    final base = apiBase.replaceFirst(RegExp(r'/+$'), '');
+    try {
+      while (true) {
+        final queue = await db.query(
+          'outbox',
+          where: 'synced = 0',
+          orderBy: 'created_at, rowid',
+          limit: 100,
+        );
+        if (queue.isEmpty) break;
+        final operations = queue
+            .map((row) => {
+                  'operation_id': row['operation_id'],
+                  'type': row['type'],
+                  'created_at': row['created_at'],
+                  'payload': jsonDecode(row['payload'] as String)
+                })
+            .toList();
+        final response = await client.post(
+          Uri.parse('$base/api/v1/sync/push'),
+          headers: {
+            'Authorization': 'Bearer $accessToken',
+            'Content-Type': 'application/json'
+          },
+          body: jsonEncode({'operations': operations}),
+        );
+        if (response.statusCode != 200) {
+          final statusCode = response.statusCode;
+          throw StateError('Synchronisation refusée ($statusCode).');
+        }
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final results = data['results'] as List;
+        final accepted = results
+            .where((result) => result['acknowledged'] == true)
+            .map((result) => result['operation_id'] as String)
+            .toSet();
+        await db.transaction((txn) async {
+          for (final id in accepted) {
+            await txn.update('outbox', {'synced': 1},
+                where: 'operation_id = ?', whereArgs: [id]);
+          }
+        });
+        final unacknowledged =
+            data['unacknowledged'] as int? ?? queue.length - accepted.length;
+        if (unacknowledged > 0 || accepted.length != queue.length) {
+          final status = data['subscription_status'] ?? '';
+          throw StateError(
+              '$unacknowledged opération(s) restent en attente. $status');
+        }
+      }
+
+      final since = await lastPullAt;
+      const cursorTimeKeys = <String, String>{
+        'products': 'products_after_updated_at',
+        'sales': 'sales_after_created_at',
+        'purchases': 'purchases_after_created_at',
+        'expenses': 'expenses_after_created_at',
+        'conflicts': 'conflicts_after_created_at',
+      };
+      final cursors = <String, Map<String, String?>>{
+        for (final key in cursorTimeKeys.keys) key: {'timestamp': null, 'id': null}
+      };
+      String? snapshot;
+      while (true) {
+        final query = <String, String>{
+          'limit': '500',
+          if (since != null) 'since': since,
+          if (snapshot != null) 'snapshot': snapshot,
+          for (final entry in cursorTimeKeys.entries)
+            if (cursors[entry.key]!['timestamp'] != null) ...{
+              entry.value: cursors[entry.key]!['timestamp']!,
+              '${entry.key}_after_id': cursors[entry.key]!['id']!,
+            },
+        };
+        final response = await client.get(
+          Uri.parse('$base/api/v1/sync/pull').replace(queryParameters: query),
+          headers: {'Authorization': 'Bearer $accessToken'},
+        );
+        if (response.statusCode != 200) {
+          final statusCode = response.statusCode;
+          throw StateError('Récupération serveur refusée ($statusCode).');
+        }
+        final body = jsonDecode(response.body);
+        if (body is! Map<String, dynamic>) {
+          throw const FormatException('Réponse de synchronisation invalide.');
+        }
+        snapshot ??= body['server_time'] as String?;
+        final hasMore = await applyRemoteChanges(body);
+        if (!hasMore) break;
+        final next = body['next_cursors'];
+        if (next is! Map<String, dynamic>) {
+          throw const FormatException('Curseurs de pagination serveur absents.');
+        }
+        for (final key in cursors.keys) {
+          final more = (body['has_more'] as Map<String, dynamic>)[key] == true;
+          final rawCursor = next[key];
+          if (rawCursor == null) {
+            if (more) throw FormatException('Curseur de pagination $key absent.');
+            continue;
+          }
+          if (rawCursor is! Map || rawCursor['timestamp'] is! String || rawCursor['id'] is! String) {
+            throw FormatException('Curseur de pagination $key invalide.');
+          }
+          final oldCursor = cursors[key]!;
+          if (oldCursor['timestamp'] == rawCursor['timestamp'] && oldCursor['id'] == rawCursor['id']) {
+            throw FormatException('La pagination $key ne progresse pas.');
+          }
+          cursors[key] = {
+            'timestamp': rawCursor['timestamp'] as String,
+            'id': rawCursor['id'] as String,
+          };
+        }
+      }
+    } finally {
+      if (transport == null) client.close();
+    }
   }
 }
 
@@ -319,7 +719,8 @@ class _HomePageState extends State<HomePage> {
 
   Widget _buildHome(BuildContext context) {
     final pages = [DashboardPage(notice: _notice), ProductsPage(onChanged: _refresh),
-      SalesPage(onChanged: _refresh), ExpensesPage(onChanged: _refresh), ReportsPage(),
+      SalesPage(onChanged: _refresh), const PurchasesPage(),
+      ExpensesPage(onChanged: _refresh), ReportsPage(),
       SubscriptionPage(demo: widget.demo)];
     return Scaffold(
       appBar: AppBar(title: Row(children: [Image.asset('assets/logo.png', width: 102, height: 46, fit: BoxFit.contain), const Spacer(), IconButton(tooltip: 'Synchroniser', onPressed: widget.demo ? null : () async {
@@ -333,10 +734,127 @@ class _HomePageState extends State<HomePage> {
         destinations: const [NavigationDestination(icon: Icon(Icons.dashboard_outlined), label: 'Accueil'),
           NavigationDestination(icon: Icon(Icons.inventory_2_outlined), label: 'Produits'),
           NavigationDestination(icon: Icon(Icons.point_of_sale_outlined), label: 'Ventes'),
+          NavigationDestination(icon: Icon(Icons.shopping_cart_outlined), label: 'Achats'),
           NavigationDestination(icon: Icon(Icons.receipt_long_outlined), label: 'Dépenses'),
           NavigationDestination(icon: Icon(Icons.bar_chart_outlined), label: 'Rapports'),
           NavigationDestination(icon: Icon(Icons.card_membership_outlined), label: 'Abonnement')]),
-      floatingActionButton: _tab == 2 ? FloatingActionButton.extended(onPressed: () => _saleDialog(context), icon: const Icon(Icons.add), label: const Text('Nouvelle vente')) : null,
+      floatingActionButton: _tab == 2
+          ? FloatingActionButton.extended(onPressed: () => _saleDialog(context), icon: const Icon(Icons.add), label: const Text('Nouvelle vente'))
+          : _tab == 3
+              ? FloatingActionButton.extended(onPressed: () => _purchaseDialog(context), icon: const Icon(Icons.add), label: const Text('Nouvel achat'))
+              : null,
+    );
+  }
+
+  Future<void> _purchaseDialog(BuildContext context) async {
+    final products = await LocalStore.instance.products();
+    if (!context.mounted) return;
+    if (products.isEmpty) {
+      setState(() => _notice = 'Ajoutez d’abord un produit.');
+      return;
+    }
+    String selected = products.first['id'] as String;
+    final quantity = TextEditingController(text: '1');
+    final unitCost = TextEditingController(
+        text: (products.first['purchase_price'] as int).toString());
+    final paid = TextEditingController();
+    final supplier = TextEditingController();
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, refresh) => AlertDialog(
+          title: const Text('Enregistrer un achat'),
+          content: SizedBox(
+            width: 420,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<String>(
+                  initialValue: selected,
+                  items: products
+                      .map((product) => DropdownMenuItem(
+                            value: product['id'] as String,
+                            child: Text(product['name'] as String),
+                          ))
+                      .toList(),
+                  onChanged: (value) {
+                    if (value != null) {
+                      refresh(() {
+                        selected = value;
+                        final product =
+                            products.firstWhere((row) => row['id'] == value);
+                        unitCost.text =
+                            (product['purchase_price'] as int).toString();
+                      });
+                    }
+                  },
+                  decoration: const InputDecoration(labelText: 'Produit'),
+                ),
+                TextField(
+                  controller: supplier,
+                  decoration: const InputDecoration(
+                      labelText: 'Fournisseur (facultatif)'),
+                ),
+                TextField(
+                  controller: quantity,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                      labelText: 'Quantité (maximum 3 décimales)'),
+                ),
+                TextField(
+                  controller: unitCost,
+                  keyboardType: TextInputType.number,
+                  decoration:
+                      const InputDecoration(labelText: 'Coût unitaire en FCFA'),
+                ),
+                TextField(
+                  controller: paid,
+                  keyboardType: TextInputType.number,
+                  decoration:
+                      const InputDecoration(labelText: 'Montant payé en FCFA'),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Annuler'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                try {
+                  final product = products.firstWhere(
+                    (row) => row['id'] == selected,
+                  );
+                  final qty = LocalStore.toMilli(quantity.text);
+                  final cost = int.parse(unitCost.text);
+                  final total = calculateLineTotal(qty, cost);
+                  await LocalStore.instance.addPurchase(
+                    productId: selected,
+                    quantity: qty,
+                    unitCost: cost,
+                    paid:
+                        paid.text.trim().isEmpty ? total : int.parse(paid.text),
+                    supplier: supplier.text,
+                  );
+                  if (!dialogContext.mounted) return;
+                  Navigator.pop(dialogContext);
+                  await _refresh();
+                  if (mounted) {
+                    final productName = product['name'] as String;
+                    setState(() => _notice =
+                        'Achat enregistré; stock mis à jour pour $productName.');
+                  }
+                } catch (error) {
+                  if (mounted) setState(() => _notice = error.toString());
+                }
+              },
+              child: const Text('Enregistrer l’achat'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -457,6 +975,57 @@ class SalesPage extends StatelessWidget {
     final rows = snapshot.data ?? [];
     return ListView(padding: const EdgeInsets.all(16), children: [Text('Ventes récentes', style: Theme.of(context).textTheme.headlineSmall), if (rows.isEmpty) const Padding(padding: EdgeInsets.all(20), child: Text('Aucune vente enregistrée.')), ...rows.map((sale) => Card(child: ListTile(leading: const Icon(Icons.point_of_sale, color: _growthGreen), title: Text(_money(sale['total'] as int)), subtitle: Text('${DateTime.parse(sale['occurred_at'] as String).toLocal()} • reçu ${_money(sale['paid'] as int)}'), trailing: Text((sale['total'] as int) == (sale['paid'] as int) ? 'Payée' : 'Crédit'))))]);
   });
+}
+
+class PurchasesPage extends StatelessWidget {
+  const PurchasesPage({super.key});
+
+  @override
+  Widget build(BuildContext context) =>
+      FutureBuilder<List<Map<String, Object?>>>(
+        future: LocalStore.instance.purchases(),
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError) {
+            final errorText = snapshot.error.toString();
+            return Center(child: Text('Achats indisponibles : $errorText'));
+          }
+          final rows = snapshot.data ?? [];
+          return ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              Text('Achats et approvisionnements',
+                  style: Theme.of(context).textTheme.headlineSmall),
+              if (rows.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(20),
+                  child: Text('Aucun achat enregistré.'),
+                ),
+              ...rows.map((purchase) {
+                final total = purchase['total'] as int;
+                final paid = purchase['paid'] as int;
+                final supplier = purchase['supplier'] as String?;
+                final supplierLabel = supplier?.isNotEmpty == true
+                    ? supplier!
+                    : 'Fournisseur non renseigné';
+                final paidText = _money(paid);
+                final debtText = _money(total - paid);
+                return Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.shopping_cart_outlined,
+                        color: _growthGreen),
+                    title: Text(_money(total)),
+                    subtitle: Text('$supplierLabel • reçu $paidText'),
+                    trailing: Text(total == paid ? 'Payé' : 'Dette $debtText'),
+                  ),
+                );
+              }),
+            ],
+          );
+        },
+      );
 }
 
 class ExpensesPage extends StatefulWidget {

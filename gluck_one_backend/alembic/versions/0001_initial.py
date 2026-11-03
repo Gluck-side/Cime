@@ -13,7 +13,7 @@ def upgrade():
     sql_path = project_root / "database" / "migrations" / "0001_initial.sql"
     for statement in sql_path.read_text(encoding="utf-8").split(";"):
         if statement.strip():
-            op.get_bind().exec_driver_sql(statement)
+            op.execute(statement)
 
 def downgrade():
     bind = op.get_bind()

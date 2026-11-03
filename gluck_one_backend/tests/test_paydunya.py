@@ -42,9 +42,9 @@ def _plan_row(code="basic"):
 
 
 def test_paydunya_only_accepts_sandbox_checkout_urls_and_exact_xof():
-    assert valid_checkout_url("https://app.paydunya.com/sandbox-checkout/invoice/test_1234")
-    assert not valid_checkout_url("https://attacker.example/sandbox-checkout/invoice/test_1234")
-    assert not valid_checkout_url("http://app.paydunya.com/sandbox-checkout/invoice/test_1234")
+    assert valid_checkout_url("https://app.paydunya.com/sandbox-checkout/invoice/test")
+    assert not valid_checkout_url("https://attacker.example/sandbox-checkout/invoice/test")
+    assert not valid_checkout_url("http://app.paydunya.com/sandbox-checkout/invoice/test")
     assert amount_matches("3000.00", 3000)
     assert not amount_matches(3000.5, 3000)
     assert not amount_matches(True, 1)
@@ -83,8 +83,8 @@ def test_create_invoice_uses_official_sandbox_request_and_workspace_metadata(mon
         async def post(self, url, headers, json):
             captured.update(url=url, headers=headers, body=json)
             return httpx.Response(200, json={"response_code": "00",
-                "response_text": "https://app.paydunya.com/sandbox-checkout/invoice/test_1234",
-                "token": "test_1234"})
+                "response_text": "https://app.paydunya.com/sandbox-checkout/invoice/test",
+                "token": "test"})
 
     monkeypatch.setattr("app.paydunya.httpx.AsyncClient", FakeClient)
     result = await create_invoice(reference="GLUCK-1", workspace_id="workspace-1",
@@ -96,7 +96,7 @@ def test_create_invoice_uses_official_sandbox_request_and_workspace_metadata(mon
         "gluck_reference": "GLUCK-1", "gluck_workspace_id": "workspace-1",
         "gluck_plan_code": "basic", "gluck_months": 1,
         "gluck_currency": "XOF"}
-    assert result["token"] == "test_1234"
+    assert result["token"] == "test"
     settings.cache_clear()
   asyncio.run(run())
 
@@ -111,7 +111,7 @@ def test_create_invoice_rejects_untrusted_checkout_and_non_success(monkeypatch):
         async def __aexit__(self, *_args): return None
         async def post(self, *_args, **_kwargs):
             return httpx.Response(200, json={"response_code": "00",
-                "response_text": "https://attacker.example/steal", "token": "test_1234"})
+                "response_text": "https://attacker.example/steal", "token": "test"})
 
     monkeypatch.setattr("app.paydunya.httpx.AsyncClient", FakeClient)
     with pytest.raises(PayDunyaError):
@@ -134,11 +134,11 @@ def test_confirm_invoice_uses_provider_status_endpoint_and_checks_hash(monkeypat
         async def get(self, url, headers):
             captured.update(url=url, headers=headers)
             return httpx.Response(200, json={"response_code": "00", "hash": expected_hash,
-                "status": "pending", "invoice": {"token": "test_1234", "total_amount": 3000}})
+                "status": "pending", "invoice": {"token": "test", "total_amount": 3000}})
 
     monkeypatch.setattr("app.paydunya.httpx.AsyncClient", FakeClient)
-    result = await confirm_invoice("test_1234")
-    assert captured["url"] == f"{SANDBOX_API}/checkout-invoice/confirm/test_1234"
+    result = await confirm_invoice("test")
+    assert captured["url"] == f"{SANDBOX_API}/checkout-invoice/confirm/test"
     assert result["status"] == "pending"
     settings.cache_clear()
   asyncio.run(run())
@@ -151,8 +151,8 @@ def test_paydunya_payment_intent_is_workspace_scoped_and_reuses_pending_invoice(
 
     async def fake_create_invoice(**kwargs):
         calls.append(kwargs)
-        return {"token": "test_invoice_1234",
-            "checkout_url": "https://app.paydunya.com/sandbox-checkout/invoice/test_1234"}
+        return {"token": "test",
+            "checkout_url": "https://app.paydunya.com/sandbox-checkout/invoice/test"}
 
     monkeypatch.setattr("app.payment_routes.create_invoice", fake_create_invoice)
     request = {"plan_code": "basic", "months": 1}
@@ -168,7 +168,7 @@ def test_paydunya_payment_intent_is_workspace_scoped_and_reuses_pending_invoice(
     assert payment.payment_method == "paydunya"
     assert payment.workspace_id is not None
     assert payment.created_by == client.current_user.id
-    assert payment.provider_payment_id == "test_invoice_1234"
+    assert payment.provider_payment_id == "test"
     db.close()
     settings.cache_clear()
 
@@ -203,7 +203,7 @@ def test_paydunya_server_confirmation_activates_workspace_once_and_checks_amount
     reference = f"GLUCK-{uuid.uuid4()}"
     payment = SubscriptionPayment(user_id=owner.id, created_by=owner.id,
         workspace_id=workspace.id, amount=3000, payment_method="paydunya",
-        reference=reference, plan_code="basic", months=1, provider_payment_id="test_1234",
+        reference=reference, plan_code="basic", months=1, provider_payment_id="test",
         plan_snapshot={"code": "basic", "features": {}}, status=PaymentStatus.pending)
     db.add(payment)
     db.commit()
@@ -212,7 +212,7 @@ def test_paydunya_server_confirmation_activates_workspace_once_and_checks_amount
 
     async def fake_confirm(_token):
         return {"response_code": "00", "status": "completed",
-            "invoice": {"token": "test_1234", "total_amount": 3000},
+            "invoice": {"token": "test", "total_amount": 3000},
             "custom_data": {"gluck_reference": reference,
                 "gluck_workspace_id": str(workspace_id),
                 "gluck_plan_code": "basic", "gluck_months": 1,
@@ -247,11 +247,11 @@ def test_paydunya_ipn_rejects_bad_hash_and_confirmed_amount_mismatch(
     db.add(_plan_row())
     db.add(SubscriptionPayment(user_id=owner.id, created_by=owner.id,
         workspace_id=workspace_id, amount=3000, payment_method="paydunya",
-        reference=reference, plan_code="basic", months=1, provider_payment_id="test_1234",
+        reference=reference, plan_code="basic", months=1, provider_payment_id="test",
         plan_snapshot={"code": "basic", "features": {}}, status=PaymentStatus.pending))
     db.commit()
     db.close()
-    data = {"hash": "bad", "invoice": {"token": "test_1234"},
+    data = {"hash": "bad", "invoice": {"token": "test"},
         "custom_data": {"gluck_reference": reference}}
     bad = client.post("/api/v1/webhooks/paydunya", data={"data": json.dumps(data)})
     assert bad.status_code == 401
@@ -262,7 +262,7 @@ def test_paydunya_ipn_rejects_bad_hash_and_confirmed_amount_mismatch(
 
     async def wrong_amount(_token):
         return {"response_code": "00", "status": "completed",
-            "invoice": {"token": "test_1234", "total_amount": 2900},
+            "invoice": {"token": "test", "total_amount": 2900},
             "custom_data": {"gluck_reference": reference,
                 "gluck_workspace_id": str(workspace_id),
                 "gluck_plan_code": "basic", "gluck_months": 1,

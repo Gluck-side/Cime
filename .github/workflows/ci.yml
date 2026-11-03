@@ -80,7 +80,31 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version: "1.25.x"
+          cache: false
       - name: Install pinned Gitleaks CLI
         run: go install github.com/zricethezav/gitleaks/v8@v8.30.1
       - name: Scan source tree
-        run: "$(go env GOPATH)/bin/gitleaks dir --no-banner --redact ."
+        shell: bash
+        run: |
+          report="${RUNNER_TEMP}/gitleaks-redacted.json"
+          set +e
+          "$(go env GOPATH)/bin/gitleaks" dir --no-banner --redact=100 --report-format json --report-path "$report" .
+          scan_status=$?
+          python - "$report" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          report = Path(sys.argv[1])
+          if report.exists():
+              findings = json.loads(report.read_text(encoding="utf-8"))
+              for finding in findings:
+                  print(
+                      "GITLEAKS_FINDING "
+                      f"file={finding.get('File')} "
+                      f"line={finding.get('StartLine')} "
+                      f"rule={finding.get('RuleID')} "
+                      f"commit={finding.get('Commit')}"
+                  )
+          PY
+          exit "$scan_status"

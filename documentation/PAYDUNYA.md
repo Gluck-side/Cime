@@ -30,7 +30,7 @@ Renseigner ces valeurs dans le gestionnaire de secrets du backend ou dans `gluck
 | `PAYDUNYA_RETURN_URL` | URL HTTPS de retour facultative; elle n’active pas l’abonnement. |
 | `PAYDUNYA_CANCEL_URL` | URL HTTPS d’annulation facultative. |
 
-Ne jamais placer ces secrets dans Flutter, React, les variables `VITE_*`, le dépôt, un rapport ou un journal. Ne pas créer un `.env` contenant des valeurs fictives. Aucun secret PayDunya n’était présent dans ce worktree au moment de l’intégration.
+Ne jamais placer ces secrets dans Flutter, React, les variables `VITE_*`, un rapport ou un journal. Le dépôt ne contient que les noms de variables accompagnés de valeurs explicites `replace_with_...` dans les exemples; ces valeurs ne sont pas des clés et doivent être remplacées uniquement dans le coffre serveur. Aucun secret PayDunya n’était présent dans ce worktree au moment de l’intégration.
 
 ## Tests et état réel
 

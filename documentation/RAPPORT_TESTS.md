@@ -212,3 +212,9 @@ Ce répertoire contient principalement un cache/distribution Gradle 9.3.1 et des
 - PayDunya : tests HTTP et webhook sont synthétiques. Aucun appel externe au Sandbox ni paiement Sandbox n'a été fait, les credentials serveur ne sont pas configurés ici. Aucun paiement réel.
 - Supabase : tests de migrations locales antérieurement documentés; aucune migration sur un projet distant. PostgreSQL 17, Auth, RLS, concurrence et restauration sur staging restent non testés.
 - GitHub Actions : workflow modifié pour inclure `stabilisation/**`; aucun run réel sur le commit final n'est attesté avant publication.
+
+### Triage du contrôle Gitleaks distant — 3 novembre 2026
+
+- Le run Actions sur `d0074b2` a échoué sur le job Gitleaks; les jobs Python, Flutter et Admin ont réussi. Le journal a signalé un finding mais ne donnait pas son chemin.
+- Reproduction avec le binaire officiel Gitleaks 8.30.1 dont le SHA-256 correspond au digest de l'asset GitHub : l'archive source propre a relevé deux faux positifs sur les noms de variables vides des fichiers `.env.example` et un token de fixture dans `test_paydunya.py`. Les valeurs n'ont pas été affichées. Les exemples utilisent maintenant des placeholders `replace_with_...` et la fixture utilise un sentinelle court.
+- Après ces changements, même scanner sur la même archive source : **aucune fuite détectée**, code de sortie 0. Le workflow CI a été amélioré pour n'afficher que chemin, ligne, règle et commit; `--redact=100` garde les valeurs masquées. Les nouvelles corrections attendent une exécution GitHub Actions sur leur commit.

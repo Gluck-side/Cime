@@ -105,3 +105,11 @@ Le projet n'est pas prêt pour la préproduction : projet Supabase staging et va
 - Le répertoire `gluck_one_app/codex_test_tmp` demeure conservé, et une règle Git l'exclut désormais explicitement du dépôt.
 
 **Verdict actuel : NON PRÊT POUR PRÉPRODUCTION.** Les contrôles locaux sont nettement complétés; restent indispensables le push et les Actions réels, un projet Supabase staging isolé avec tests PostgreSQL/RLS/restauration, les credentials et le test marchand PayDunya Sandbox, ainsi que les essais sur appareil.
+
+## Publication GitHub et triage Gitleaks — 3 novembre 2026
+
+- Commits publiés sur `stabilisation/preproduction` : `59c7fbe71d5b326d47b20c30719dfe79612a47f6` (code) et `d0074b238273c7b1346836f96f0199b56f550997` (documentation). Le SHA distant a été vérifié égal à `d0074b2`.
+- La PR [#1](https://github.com/Gluck-side/GLUCK-ONE/pull/1) est ouverte vers `main`, sans fusion. Le run Actions du push a réussi pour Python, Flutter et l’administration; Gitleaks a échoué. Son journal a indiqué un finding sans montrer son fichier.
+- Gitleaks officiel v8.30.1, téléchargé depuis GitHub et vérifié par le digest SHA-256 officiel, a permis de préciser les candidats : deux noms de variables vides dans les `.env.example` et un token fictif de test. Les colonnes du finding confirmaient la détection des noms de variables, pas d'une valeur secrète. Le token du test portait une valeur de fixture.
+- Les exemples contiennent maintenant uniquement des chaînes évidentes `replace_with_...` et le token de test a été remplacé par un sentinelle court. Le scan Gitleaks local v8.30.1 sur une archive propre de la branche ne trouve plus de fuite. Le workflow CI est ajusté pour afficher uniquement fichier/ligne/règle en cas d'alerte, avec le contenu secret entièrement masqué; le cache Go inutile est désactivé.
+- Ces corrections locales ne seront déclarées publiées et validées qu'après commit, push normal, égalité du SHA distant et réussite du nouveau run GitHub Actions. Aucun secret réel n'a été confirmé et aucune valeur de secret n'a été reproduite.

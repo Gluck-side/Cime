@@ -63,3 +63,9 @@ Consulter `AUDIT_SECURITE_APPROFONDI.md` pour les preuves, les niveaux et les co
 - Bandit (`-q -ll`) n'a émis aucun finding. Le scan source local ne remplace pas Gitleaks/historique; le workflow inclut Gitleaks mais aucun résultat GitHub réel n'est encore disponible.
 - Les tests synthétiques n'établissent pas la configuration du marchand, la signature IPN d'un événement réel, les opérateurs ou XOF effectifs, ni le comportement de l'infrastructure HTTPS. Aucun paiement Sandbox/réel n'a eu lieu.
 - Risques ouverts : staging PostgreSQL/Auth/RLS absent; révocation/sessions et isolation inter-workspace non éprouvées sur Supabase; secrets Sandbox à installer dans un coffre; endpoint IPN sans URL publique HTTPS; aucun run CI distant sur le commit final.
+
+## Résultat du triage Gitleaks — 3 novembre 2026
+
+- Le premier scan GitHub a échoué. Le binaire officiel Gitleaks 8.30.1 a été exécuté localement sur une archive propre correspondant aux sources suivies. Les findings concernaient des noms de variables sans valeur dans deux exemples `.env.example` et une courte valeur de test PayDunya; ils ne contenaient pas de secret opérationnel. Les colonnes détectées correspondaient aux noms de variables.
+- Les exemples ont été remplacés par des chaînes clairement factices `replace_with_...`; la fixture utilise un sentinelle court. Le scan local après correction termine avec **aucune fuite**. Le digest SHA-256 du binaire utilisé correspond au digest publié par GitHub. Les fichiers temporaires de l'outil et son rapport redacted restent sous `codex_test_tmp`, ignoré par Git.
+- Aucun secret réel n'a été confirmé dans ces findings; aucune révocation n'est indiquée par ce contrôle. Le résultat doit encore être confirmé sur le nouveau run GitHub Actions après publication de la correction.

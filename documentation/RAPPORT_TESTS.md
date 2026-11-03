@@ -69,3 +69,25 @@
 - Recontrôle des services à la fin de l’audit : les ports locaux 8000 (`/health`) et 5173 (Admin) ne répondaient plus. Aucun service n’a été démarré; les anciennes réponses HTTP 200 sont des observations du contrôle antérieur, pas l’état courant.
 - Comparaison de contenu : voir `COMPARAISON_PRESENTATION_V2_ET_ETAT_REEL.md`. Le DOCX n’a pas été rendu visuellement, faute de LibreOffice/`soffice`; son contenu OOXML et l’image du logo ont été examinés.
 - Limites : aucun accès PostgreSQL/Supabase de test, comptes marchands YengaPay sandbox, test réel de restauration, test d’intrusion ou essai de paiement externe. Aucun paiement n’a été exécuté.
+
+
+### Premier jalon de synchronisation et achats — 3 novembre 2026 (état avant pagination)
+
+- FastAPI /api/v1/sync/pull renvoie maintenant les champs produits complets, l’état archivé, les données d’en-tête et les lignes des ventes et achats, ainsi que catégorie/note pour les dépenses. Les requêtes restent strictement filtrées sur le profil authentifié. Un chevauchement d’une seconde évite de rater une mise à jour produit à précision SQLite; les consommateurs doivent appliquer les résultats par ID pour rendre les répétitions idempotentes.
+- Flutter appelle maintenant push jusqu’à vider les lots de 100 opérations, puis pull; le curseur est stocké dans la SQLite propre à chaque compte. Produits, ventes/lignes, achats/lignes, dépenses et conflits sont appliqués dans une transaction et par upsert. Les opérations ayant le même horodatage sont poussées dans leur ordre d’insertion.
+- Migration SQLite v1 vers v2 additive : champs SKU/catégorie/archivage, tables d’achats, lignes d’achat, état de synchronisation et conflits. Aucun fichier de base existant n’a été effacé. Un test crée une base v1 et vérifie que le produit et son stock sont conservés après ouverture v2.
+- Nouveau parcours Flutter d’achat mono-produit : fournisseur facultatif, quantité fractionnée, coût unitaire, paiement initial, réception de stock, moyenne pondérée du coût, historique local et événement outbox. Les paiements invalides annulent la transaction locale. L’achat est envoyé via le type purchase.create déjà accepté par l’API.
+- Backend : pytest complet — **96 réussis, 0 échec, 1 avertissement de dépréciation Starlette/AnyIO, 2,32 s**. Les tests ciblés du pull couvrent les champs complets, l’idempotence des achats, l’égalité de curseur et la séparation entre deux profils.
+- Flutter : flutter analyze --no-pub — **No issues found**; flutter test --no-pub — **7 tests réussis**.
+- Android : flutter build apk --debug --no-pub — **réussi**, APK 164 922 682 octets, environ 278,9 s.
+- Windows : flutter build windows --debug --no-pub — **réussi**, EXE Debug produit, 15,0 s lors du dernier build final.
+- Limites non levées : le pull est limité à 500 lignes par type sans pagination/troncature déclarée; pas de tombstones ni d’interface de conflits; pas de séquence serveur pour opérations créées hors ligne puis reçues tardivement; aucun test PostgreSQL/Supabase ni RLS inter-entreprises; le parcours d’achat reste mono-produit et sans paiement ultérieur fournisseur. Aucun déploiement/migration distante, paiement réel, push Git ou test sur appareil physique n’a été fait pendant cette phase.
+
+### Pagination descendante et opérations hors ligne tardives — 3 novembre 2026
+
+- Backend FastAPI : `pytest -q` — **98 tests passés, 0 échec, 1 avertissement Starlette/AnyIO**. Le test de pull vérifie la pagination sur une deuxième page sous le même instantané; un autre confirme la réception d’une vente dont la date métier précède le curseur mais dont l’horodatage serveur est récent.
+- Flutter : `flutter test --no-pub` — **8 tests passés**; `flutter analyze --no-pub` — **No issues found**. Le test de transport simule deux pages et vérifie que Flutter conserve le même instantané et ne valide le curseur qu’après la dernière page.
+- Migrations : ajout local d’une migration Alembic et d’une migration Supabase pour `created_at` serveur sur ventes, achats et dépenses, ainsi que les index de pagination. Aucune migration n’a été appliquée.
+- Contrôle Alembic `upgrade head --sql` en dialecte PostgreSQL : **réussi**, SQL généré (11 769 octets) avec URL factice et sans ouvrir de connexion. La migration initiale appelle maintenant `op.execute`, ce qui permet aussi le mode offline. Aucune migration n’a été appliquée; la connexion et l’application sur PostgreSQL réel restent non vérifiées.
+- Android : `flutter build apk --debug --no-pub` — réussi en **36,4 s**, APK **164 922 682 octets**. Windows : `flutter build windows --debug --no-pub` — réussi en **19,9 s**, EXE **1 306 624 octets**. Ces builds ne constituent pas une validation de distribution signée ni un test sur appareil.
+- Aucun accès Supabase distant, migration distante, paiement ou test multi-appareils n’a été réalisé.

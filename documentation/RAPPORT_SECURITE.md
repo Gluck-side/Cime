@@ -76,6 +76,14 @@ Le triage Gitleaks a été corrigé puis validé par deux exécutions GitHub Act
 
 Les contrôles RLS, Auth, isolation inter-workspaces, gestion des secrets de staging et restauration restent non vérifiés sur Supabase staging.
 
+## Réglage des paiements et vérification staging — 3 novembre 2026
+
+La nouvelle route admin expose uniquement le statut de présence des credentials PayDunya (booléen), le mode Sandbox, et des états explicites non vérifiés pour la connexion et les méthodes de paiement. Aucun secret n’est renvoyé ni stocké dans le frontend. La bascule PayDunya est autorisée serveur uniquement au rôle `super_admin`, historisée avec avant/après, et bloque les nouvelles factures si désactivée. Le endpoint de checkout vérifie ce réglage avant d’appeler le fournisseur; les webhooks et paiements passés ne sont pas affectés.
+
+Test automatisé : un utilisateur ordinaire ne peut pas administrer; `admin` ne peut pas modifier; `super_admin` peut modifier et l’action est journalisée. Des sentinelles de test dans l’environnement n’apparaissent pas dans la réponse JSON. La désactivation est testée avant tout appel fournisseur et ne crée aucune ligne de paiement.
+
+Le projet Supabase identifié comme staging est vide, mais ses advisors 0028/0029 sont toujours présents. L’auto-review a rejeté l’application de la migration de schéma et demande une confirmation directe pour cette DDL précise. Aucun changement distant n’a été appliqué. Les contrôles de RLS, Auth, isolation, rotation de secrets et backup/restore attendent ces migrations et des tests dédiés.
+
 
 ## Supabase — vérification distante en lecture seule — 3 novembre 2026
 

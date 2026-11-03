@@ -178,3 +178,9 @@ HEAD local synchronisé `43052703247c5f1717d8e9423e50789860a3ec8e`; Actions #13 
 ## Résultat Android complémentaire — 3 novembre 2026
 
 Smoke test AVD API 37 réussi : installation et lancement de l’APK, activité au premier plan, aucun crash fatal. Pas de parcours connecté à Supabase ou PayDunya; staging encore requis.
+
+## Mise à jour — contrôle Super Administrateur et staging — 3 novembre 2026
+
+La mission jointe confirme que le projet Supabase `GLUCK-ONE` (`ajdjswrdgcorthyedljo`) est désigné comme staging. Contrôle réel lecture seule : ACTIVE_HEALTHY, PostgreSQL 17, 0 migration, 0 table publique, 0 utilisateur Auth, 0 bucket/objet. L’application du schéma a été bloquée par l’auto-review qui requiert une confirmation explicite de cette opération DDL distante précise. Aucun changement distant n’a été effectué.
+
+Le panneau de contrôle PaiDunya/Sandbox a été ajouté; seul `super_admin` peut activer/désactiver les nouvelles demandes. Modifications auditées et appliquées côté API; les secrets et les méthodes de paiement ne sont jamais divulgués ou présentés comme vérifiés. Backend complet : **147 tests passés**; Admin build réussi. Verdict révisé : **NON PRÊT POUR PRÉPRODUCTION** tant que migrations/RLS/Auth, restauration, connexion backend, test PayDunya Sandbox et E2E ne sont pas vérifiés. Détails : `CENTRE_SUPER_ADMIN_PAIEMENTS_2026-11-03.md`.

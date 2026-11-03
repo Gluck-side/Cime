@@ -235,3 +235,11 @@ Aucun test Auth/RLS/isolation réel, backup/restore Supabase, appel PayDunya San
 ## Smoke test Android — 3 novembre 2026
 
 ADB a détecté un AVD API 37. Installation de l’APK Debug réussie; processus GLUCK ONE actif, activité au premier plan et aucun FATAL EXCEPTION dans AndroidRuntime. L’émulateur a été arrêté en conservant ses données. Aucun parcours E2E Auth/workspace/abonnement/paiement n’est validé sans backend staging.
+
+## Tests du centre Super Administrateur paiements — 3 novembre 2026
+
+- Backend complet sur le checkout courant : `gluck_one_backend\.venv\Scripts\python.exe -m pytest -q` — **147 passés, 0 échec**.
+- Tests ciblés `test_admin.py` et `test_paydunya.py` — **24 passés**. Cas ajoutés : fuite de secrets interdite, refus de modification par `admin`, persistance/audit par `super_admin`, désactivation qui bloque avant création d’une facture.
+- Admin : `pnpm run build` — réussi (`tsc --noEmit`; Vite 71 modules).
+- Alembic : une tête `20261106_payment_provider`; génération SQL offline avec URL PostgreSQL factice réussie. La première tentative avec URL par défaut SQLite a échoué sur une contrainte CHECK non supportée par le dialecte SQLite; la génération PostgreSQL corrigée a réussi. Aucune base n’a été modifiée par cette commande offline.
+- Supabase réel : migration non exécutée. L’auto-review a refusé l’opération distante DDL et demandé une confirmation directe de cette application précise. Aucun paiement Sandbox/Live ni réseau PayDunya utilisé.

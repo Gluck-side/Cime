@@ -50,3 +50,9 @@ Aucune migration distante, modification de production, paiement réel, déploiem
 ## Résultat du smoke test Android — 3 novembre 2026
 
 ADB disponible; AVD Medium Phone API 37 démarré, APK installé, activité GLUCK ONE au premier plan, processus actif et aucun FATAL EXCEPTION. L’émulateur a ensuite été arrêté sans effacer ses données. Ce contrôle de démarrage ne valide pas la connexion, les workspaces, les paiements ou la synchronisation distante.
+
+## Complément du centre Super Administrateur — 3 novembre 2026
+
+Le panneau de configuration PayDunya est ajouté au backend/Admin. Seul `super_admin` peut suspendre ou réactiver les nouveaux paiements PayDunya; la décision est stockée côté serveur, journalisée et vérifiée par la route de création de factures. Les clés ne sont jamais renvoyées; les moyens de paiement restent marqués non vérifiés; aucune connexion ou transaction Sandbox n’est simulée. YengaPay reste seulement historique.
+
+Sur le code courant : backend **147/147** tests réussis; build Admin réussi; génération Alembic PostgreSQL offline réussie. La table `payment_provider_settings` est décrite dans les migrations locales. Les vérifications Supabase confirment le projet staging désigné, vide avant migrations, mais l’application distante a été refusée par l’auto-review qui demande confirmation directe pour cette DDL précise. Aucune migration distante et aucun changement du projet Supabase n’ont été effectués; production n’a pas été touchée. Détail et procédure dans `CENTRE_SUPER_ADMIN_PAIEMENTS_2026-11-03.md`.

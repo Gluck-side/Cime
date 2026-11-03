@@ -194,3 +194,9 @@ Actions humaines restantes, sans fournir de secret dans le chat :
 5. Un AVD API 37 est disponible et le smoke test Android est réussi. Après préparation du staging, exécuter les parcours E2E connexion, workspace, abonnement, paiement Sandbox et reconnexion.
 6. Examiner PR #1; aucune fusion dans `main` n’est incluse.
 Ne transmettre aucun secret dans le chat.
+
+## Intervention ciblée — application des migrations staging — 3 novembre 2026
+
+La mission jointe désigne explicitement `GLUCK-ONE` (`ajdjswrdgcorthyedljo`) comme staging, et les contrôles en lecture seule ont confirmé 0 table publique, 0 migration, 0 utilisateur Auth et 0 bucket/objet Storage. Cependant, l’auto-review a bloqué l’application DDL car une confirmation directe de cette opération précise n’était pas établie. Je n’ai pas essayé de contourner ce blocage.
+
+Action à confirmer dans la conversation : autoriser l’application sur ce seul projet staging de la séquence de migrations locales GLUCK ONE, notamment le schéma initial, la révocation EXECUTE de `public.rls_auto_enable()` et la nouvelle table `payment_provider_settings`. Cela modifiera le schéma distant. Après cette confirmation, l’étape suivante est exécuter les migrations dans l’ordre et vérifier la liste de migrations, RLS/advisories, Auth et tests d’isolation. Aucun secret n’est requis dans le chat; aucune base de production n’est concernée.

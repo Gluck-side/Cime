@@ -51,3 +51,9 @@ La documentation Supabase recommande une séparation staging/production; les bra
 Seul projet accessible : `GLUCK-ONE`, ref `ajdjswrdgcorthyedljo`, région `eu-central-1`, PostgreSQL 17.11, ACTIVE_HEALTHY. Aucun projet distinct ni branche staging listé; son rôle production/staging est inconnu. 0 table publique, 0 migration enregistrée. `auth.users` existe, sans test de connexion applicative. Aucune migration exécutée.
 
 `rls_auto_enable()` et le trigger `ensure_rls` existent; l’advisor signale 0028/0029 et EXECUTE est accordé à anon/authenticated/service_role. La migration locale `20261102160921_harden_rls_auto_enable.sql` n’est pas appliquée. Confirmer d’abord le staging; tester backup/restore; demander une autorisation séparée avant migration.
+
+## Mission Super Administrateur — état staging — 3 novembre 2026
+
+Le propriétaire a désigné ce projet comme staging dans la mission jointe. Contrôle en lecture seule actualisé : ACTIVE_HEALTHY, PostgreSQL 17.11, 0 table publique, 0 migration, 0 utilisateur Auth, 0 bucket et 0 objet Storage. Avis sécurité 0028 et 0029 toujours présents pour `rls_auto_enable()`; le déclencheur `ensure_rls` est actif et sert à activer RLS lors de créations DDL dans `public`. La fonction est détenue par `postgres`, SECURITY DEFINER avec `search_path=pg_catalog`; son ACL par défaut laisse EXECUTE à PUBLIC. Son corps limite l’action à ENABLE RLS et capture les erreurs. La révocation locale est prête, mais non appliquée.
+
+La première application distante de migration a été refusée par l’auto-review faute de confirmation directe sur cette opération DDL précise. Aucune DDL n’a donc été exécutée. Le schéma et l’authentification staging ne sont pas opérationnels, même si le projet Supabase lui-même est sain. Voir `CENTRE_SUPER_ADMIN_PAIEMENTS_2026-11-03.md` et `INTERVENTIONS_HUMAINES.md`.

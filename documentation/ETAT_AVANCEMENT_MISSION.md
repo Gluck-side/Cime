@@ -128,3 +128,9 @@ Fast-forward local vers `43052703247c5f1717d8e9423e50789860a3ec8e`; arbre propre
 ## Smoke test Android — 3 novembre 2026
 
 AVD API 37 démarré; APK Debug installé; activité GLUCK ONE affichée au premier plan; aucun crash fatal observé. Émulateur arrêté sans effacer les données. Les parcours Auth, workspace, synchronisation et paiement restent à tester sur staging.
+
+## Centre Super Administrateur paiements — 3 novembre 2026
+
+Le panneau permet maintenant de consulter l’état des clés PayDunya sous forme de booléen (sans révéler leurs valeurs), l’environnement Sandbox, l’absence de vérification de connexion et l’incertitude des méthodes de paiement. Le Super Administrateur peut activer/suspendre PayDunya uniquement pour les nouveaux paiements; l’API applique le réglage avant tout appel fournisseur et journalise la modification. YengaPay reste historique. Backend **147 tests passés** et build Admin réussi.
+
+Le modèle et les migrations sont locaux; migration Supabase non appliquée après rejet de l’auto-review demandant une confirmation directe pour l’opération DDL précise. Les routes Backend/Staging, les clés hébergées, les méthodes PayDunya, l’IPN et le test Sandbox restent en attente. Aucun état « connecté » ou « méthode disponible » n’est affiché sans preuve.

@@ -1,0 +1,271 @@
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import func, select
+
+import app.admin as admin_routes
+from app.auth import current_profile
+from app.config import settings
+from app.models import (AdminAuditLog, PaymentStatus, Profile, Role, Subscription,
+                        SubscriptionPayment, SubscriptionStatus)
+
+
+def _admin_and_customer(client, database):
+    admin = client.current_user
+    admin.role = Role.admin
+    customer = Profile(id=uuid.uuid4(), phone_number="+22670000001", full_name="Client test")
+    db = database()
+    stored_admin = db.get(Profile, admin.id)
+    assert stored_admin is not None
+    stored_admin.role = Role.admin
+    db.add(customer)
+    db.commit()
+    db.close()
+    return admin, customer
+
+
+def test_admin_can_update_plan_activate_customer_and_audit(client, database):
+    admin, customer = _admin_and_customer(client, database)
+    response = client.put("/api/v1/admin/plans/basic", json={
+        "label": "Basique", "monthly_price": 3000, "max_products": 25,
+        "max_operations_month": 150, "max_open_credits": 15,
+        "history_days": 3650, "voice_minutes": 60,
+        "features": {"daily_summary": True}, "active": True,
+    })
+    assert response.status_code == 200
+    assert response.json()["monthly_price"] == 3000
+
+    activated = client.post("/api/v1/admin/subscriptions/activate", json={
+        "user_id": str(customer.id), "plan_code": "basic", "months": 2,
+        "payment_amount": 6000, "payment_method": "manual",
+        "reference": "TEST-REFERENCE-001", "justification": "Paiement vérifié en test",
+    })
+    assert activated.status_code == 200
+    db = database()
+    subscription = db.scalar(select(Subscription).where(Subscription.user_id == customer.id))
+    assert subscription is not None and subscription.status is SubscriptionStatus.active
+    payment = db.scalar(select(SubscriptionPayment).where(
+        SubscriptionPayment.reference == "TEST-REFERENCE-001"))
+    assert payment is not None
+    assert payment.subscription_id == subscription.id
+    assert payment.plan_code == "basic" and payment.months == 2
+    actions = db.scalar(select(func.count()).select_from(AdminAuditLog).where(
+        AdminAuditLog.actor_id == admin.id))
+    assert actions == 2
+    db.close()
+
+    client.app.dependency_overrides[current_profile] = lambda: customer
+    state = client.get("/api/v1/subscription/me")
+    assert state.status_code == 200
+    assert state.json()["plan"]["code"] == "basic"
+
+
+def test_admin_can_read_payment_history_for_customer_only(client, database):
+    _admin_and_customer(client, database)
+    db = database()
+    customer = db.scalar(select(Profile).where(Profile.phone_number == "+22670000001"))
+    assert customer is not None
+    db.add(SubscriptionPayment(user_id=customer.id, amount=3000,
+        payment_method="manual", reference="TEST-PAYMENT-001",
+        status=PaymentStatus.pending))
+    db.commit()
+    db.close()
+
+    response = client.get("/api/v1/admin/payments")
+    assert response.status_code == 200
+    rows = response.json()
+    assert len(rows) == 1
+    assert rows[0]["reference"] == "TEST-PAYMENT-001"
+    assert rows[0]["status"] == "pending"
+
+
+def test_admin_health_checks_database_and_does_not_return_secrets(client):
+    client.current_user.role = Role.super_admin
+    response = client.get("/api/v1/admin/health")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "healthy"
+    assert body["services"]["database"]["status"] == "healthy"
+    assert body["version"] == "0.1.0"
+    assert "secret" not in str(body).lower()
+
+
+def test_integration_inventory_reports_configuration_without_secret_values(client, database):
+    _admin_and_customer(client, database)
+    response = client.get("/api/v1/admin/integrations")
+    assert response.status_code == 200
+    rows = {item["id"]: item for item in response.json()["services"]}
+    assert rows["supabase"]["status"] in ("configured_not_checked", "missing_configuration")
+    assert rows["yengapay"]["status"] == "missing_configuration"
+    assert rows["notifications"]["status"] == "not_implemented"
+    assert rows["backups"]["status"] == "not_configured"
+    assert "secret" not in str(response.json()).lower()
+
+
+def test_ordinary_user_cannot_use_admin_supervision_routes(client):
+    for path in ("/api/v1/admin/health", "/api/v1/admin/integrations",
+                 "/api/v1/admin/subscriptions", "/api/v1/admin/audit-log"):
+        response = client.get(path)
+        assert response.status_code == 403, path
+    response = client.post("/api/v1/admin/integrations/supabase/check")
+    assert response.status_code == 403
+    assert client.get("/api/v1/admin/feature-registry").status_code == 403
+    payment_id = uuid.uuid4()
+    body = {"justification": "test d’accès administrateur refusé"}
+    assert client.post(f"/api/v1/admin/payments/{payment_id}/approve", json=body).status_code == 403
+    assert client.post(f"/api/v1/admin/payments/{payment_id}/reject", json=body).status_code == 403
+
+
+def test_admin_can_read_subscription_list_and_audit_log(client, database):
+    admin, customer = _admin_and_customer(client, database)
+    db = database()
+    subscription = Subscription(user_id=customer.id, plan_code="basic",
+        status=SubscriptionStatus.active, started_at=datetime.now(timezone.utc),
+        expires_at=datetime.now(timezone.utc))
+    db.add(subscription)
+    db.add(AdminAuditLog(actor_id=admin.id, action="test.action", target_id=str(customer.id),
+        justification="test only"))
+    db.commit()
+    db.close()
+    subscriptions = client.get("/api/v1/admin/subscriptions")
+    audits = client.get("/api/v1/admin/audit-log")
+    assert subscriptions.status_code == audits.status_code == 200
+    assert subscriptions.json()[0]["user_id"] == str(customer.id)
+    assert audits.json()[0]["action"] == "test.action"
+    assert audits.json()[0]["actor_id"] == str(admin.id)
+
+
+def test_supabase_connection_check_uses_public_jwks_and_returns_no_secret(client, database,
+                                                                          monkeypatch):
+    _admin_and_customer(client, database)
+    monkeypatch.setenv("SUPABASE_URL", "https://project-ref.supabase.co")
+    settings.cache_clear()
+    calls = []
+
+    class Response:
+        status_code = 200
+
+        @staticmethod
+        def json():
+            return {"keys": []}
+
+    class FakeClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def get(self, url, **kwargs):
+            calls.append(url)
+            return Response()
+
+    monkeypatch.setattr(admin_routes.httpx, "AsyncClient", lambda **kwargs: FakeClient())
+    try:
+        response = client.post("/api/v1/admin/integrations/supabase/check")
+    finally:
+        settings.cache_clear()
+    assert response.status_code == 200
+    assert response.json()["status"] == "reachable"
+    assert calls == ["https://project-ref.supabase.co/auth/v1/.well-known/jwks.json"]
+    assert "service_role" not in str(response.json()).lower()
+
+
+def test_yengapay_connection_check_is_read_only_and_does_not_return_key(client, database,
+                                                                        monkeypatch):
+    _admin_and_customer(client, database)
+    monkeypatch.setenv("YENGAPAY_API_KEY", "test-yenga-secret")
+    monkeypatch.setenv("YENGAPAY_ORGANIZATION_ID", "group-test")
+    monkeypatch.setenv("YENGAPAY_PROJECT_ID", "project-test")
+    monkeypatch.setenv("YENGAPAY_WEBHOOK_SECRET", "test-webhook-secret")
+    settings.cache_clear()
+    calls = []
+
+    class Response:
+        status_code = 200
+
+    class FakeClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def get(self, url, headers=None, **kwargs):
+            calls.append((url, headers))
+            return Response()
+
+    monkeypatch.setattr(admin_routes.httpx, "AsyncClient", lambda **kwargs: FakeClient())
+    try:
+        response = client.post("/api/v1/admin/integrations/yengapay/check")
+    finally:
+        settings.cache_clear()
+    assert response.status_code == 200
+    assert response.json()["status"] == "reachable"
+    assert calls[0][0].endswith("/groups/group-test/project/current/project-test")
+    assert calls[0][1]["x-api-key"] == "test-yenga-secret"
+    assert "test-yenga-secret" not in response.text
+    assert "test-webhook-secret" not in response.text
+
+
+def test_yengapay_connection_failure_is_reported_without_provider_body(client, database,
+                                                                      monkeypatch):
+    _admin_and_customer(client, database)
+    monkeypatch.setenv("YENGAPAY_API_KEY", "never-return-this-key")
+    monkeypatch.setenv("YENGAPAY_ORGANIZATION_ID", "group-test")
+    monkeypatch.setenv("YENGAPAY_PROJECT_ID", "project-test")
+    settings.cache_clear()
+
+    class Response:
+        status_code = 401
+        text = "provider body must not reach admin"
+
+    class FakeClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def get(self, *args, **kwargs):
+            return Response()
+
+    monkeypatch.setattr(admin_routes.httpx, "AsyncClient", lambda **kwargs: FakeClient())
+    try:
+        response = client.post("/api/v1/admin/integrations/yengapay/check")
+    finally:
+        settings.cache_clear()
+    assert response.status_code == 503
+    assert "never-return-this-key" not in response.text
+    assert "provider body must not reach admin" not in response.text
+
+
+def test_yengapay_check_refuses_non_https_or_untrusted_hosts(client, database, monkeypatch):
+    _admin_and_customer(client, database)
+    monkeypatch.setenv("YENGAPAY_API_KEY", "must-not-be-sent")
+    monkeypatch.setenv("YENGAPAY_ORGANIZATION_ID", "group-test")
+    monkeypatch.setenv("YENGAPAY_PROJECT_ID", "project-test")
+    monkeypatch.setenv("YENGAPAY_BASE_URL", "http://attacker.example/api/v1")
+    settings.cache_clear()
+    called = False
+
+    class FakeClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def get(self, *args, **kwargs):
+            nonlocal called
+            called = True
+            raise AssertionError("Untrusted host must not be contacted")
+
+    monkeypatch.setattr(admin_routes.httpx, "AsyncClient", lambda **kwargs: FakeClient())
+    try:
+        response = client.post("/api/v1/admin/integrations/yengapay/check")
+    finally:
+        settings.cache_clear()
+    assert response.status_code == 409
+    assert not called
+    assert "must-not-be-sent" not in response.text

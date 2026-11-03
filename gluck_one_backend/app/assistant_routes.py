@@ -1,0 +1,35 @@
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.assistant import parse_operation
+from app.auth import CurrentProfile
+from app.db import get_db
+from app.models import Product
+from app.plans import require_feature
+from app.routers import create_expense, create_purchase, create_sale
+from app.schemas import AssistantConfirmRequest, AssistantParseRequest
+
+router = APIRouter(prefix="/api/v1/assistant", tags=["assistant GLUCK AI"])
+
+
+@router.post("/parse")
+def parse_text(payload: AssistantParseRequest, profile: CurrentProfile, db: Session = Depends(get_db)):
+    require_feature(profile, db, "voice_input")
+    products = list(db.scalars(select(Product).where(Product.user_id == profile.id,
+        Product.archived.is_(False))).all())
+    return {"proposal": parse_operation(payload.text, products), "saved": False,
+            "message": "Vérifiez la proposition. Rien n’a été enregistré."}
+
+
+@router.post("/confirm")
+def confirm_operation(payload: AssistantConfirmRequest, profile: CurrentProfile,
+                      db: Session = Depends(get_db)):
+    require_feature(profile, db, "voice_input")
+    if payload.sale:
+        return {"type": "sale", "result": create_sale(payload.sale, profile, db)}
+    if payload.purchase:
+        return {"type": "purchase", "result": create_purchase(payload.purchase, profile, db)}
+    if payload.expense:
+        return {"type": "expense", "result": create_expense(payload.expense, profile, db)}
+    raise HTTPException(422, "Aucune opération à confirmer.")

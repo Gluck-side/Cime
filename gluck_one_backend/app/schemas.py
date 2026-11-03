@@ -1,0 +1,237 @@
+import uuid
+from datetime import datetime
+from decimal import Decimal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from app.models import PaymentMethod
+
+
+class ProductCreate(BaseModel):
+    id: uuid.UUID | None = None
+    name: str = Field(min_length=1, max_length=120)
+    sku: str | None = Field(default=None, max_length=60)
+    category: str | None = Field(default=None, max_length=80)
+    unit: str = Field(default="unité", min_length=1, max_length=32)
+    purchase_price: int = Field(default=0, ge=0)
+    retail_price: int = Field(ge=0)
+    wholesale_price: int | None = Field(default=None, ge=0)
+    stock_quantity: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=3)
+    alert_threshold: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=3)
+
+
+class ProductUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    sku: str | None = Field(default=None, max_length=60)
+    category: str | None = Field(default=None, max_length=80)
+    unit: str | None = Field(default=None, min_length=1, max_length=32)
+    purchase_price: int | None = Field(default=None, ge=0)
+    retail_price: int | None = Field(default=None, ge=0)
+    wholesale_price: int | None = Field(default=None, ge=0)
+    alert_threshold: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=3)
+    archived: bool | None = None
+
+
+class ProductRead(ProductCreate):
+    id: uuid.UUID
+    average_cost: int
+    archived: bool
+    updated_at: datetime
+    model_config = ConfigDict(from_attributes=True)
+
+
+class SaleLineCreate(BaseModel):
+    product_id: uuid.UUID
+    quantity: Decimal = Field(gt=0, max_digits=14, decimal_places=3)
+    unit_price: int | None = Field(default=None, ge=0)
+
+
+class SaleCreate(BaseModel):
+    operation_id: uuid.UUID
+    occurred_at: datetime | None = None
+    items: list[SaleLineCreate] = Field(min_length=1, max_length=50)
+    amount_paid: int = Field(ge=0)
+    payment_method: PaymentMethod = PaymentMethod.cash
+    customer_name: str | None = Field(default=None, max_length=120)
+    due_date: datetime | None = None
+
+
+class SaleRead(BaseModel):
+    id: uuid.UUID
+    operation_id: uuid.UUID
+    occurred_at: datetime
+    customer_name: str | None
+    due_date: datetime | None
+    total_amount: int
+    amount_paid: int
+    balance_due: int
+    payment_method: PaymentMethod
+
+
+class PurchaseLineCreate(BaseModel):
+    product_id: uuid.UUID
+    quantity: Decimal = Field(gt=0, max_digits=14, decimal_places=3)
+    unit_cost: int = Field(ge=0)
+
+
+class PurchaseCreate(BaseModel):
+    operation_id: uuid.UUID
+    occurred_at: datetime | None = None
+    items: list[PurchaseLineCreate] = Field(min_length=1, max_length=50)
+    amount_paid: int = Field(ge=0)
+    supplier_name: str | None = Field(default=None, max_length=120)
+
+
+class PurchaseRead(BaseModel):
+    id: uuid.UUID
+    operation_id: uuid.UUID
+    occurred_at: datetime
+    supplier_name: str | None
+    total_amount: int
+    amount_paid: int
+    balance_due: int
+
+
+class ExpenseCreate(BaseModel):
+    operation_id: uuid.UUID
+    occurred_at: datetime | None = None
+    label: str = Field(min_length=1, max_length=120)
+    category: str = Field(default="autre", max_length=60)
+    amount: int = Field(gt=0)
+    occurred_at: datetime | None = None
+    note: str | None = Field(default=None, max_length=1000)
+
+
+class ExpenseRead(BaseModel):
+    id: uuid.UUID
+    operation_id: uuid.UUID
+    label: str
+    category: str
+    amount: int
+    occurred_at: datetime
+    note: str | None
+    model_config = ConfigDict(from_attributes=True)
+
+
+class StockAdjustment(BaseModel):
+    operation_id: uuid.UUID
+    quantity_delta: Decimal = Field(max_digits=14, decimal_places=3)
+    note: str = Field(min_length=3, max_length=240)
+
+    @model_validator(mode="after")
+    def nonzero_delta(self):
+        if self.quantity_delta == 0:
+            raise ValueError("La variation de stock ne peut pas être nulle.")
+        return self
+
+
+class SummaryRead(BaseModel):
+    date_local: str
+    currency: str = "XOF"
+    revenue: int
+    cash_received: int
+    receivables_created: int
+    purchases_paid: int
+    operating_expenses: int
+    gross_profit_estimate: int
+    estimated_profit: int
+    cash_net_flow_day: int
+    sales_count: int
+
+
+class PlanRead(BaseModel):
+    code: str
+    label: str
+    monthly_price: int
+    max_products: int
+    max_operations_month: int
+    max_open_credits: int
+    history_days: int
+    voice_minutes: int
+    features: dict[str, bool]
+    active: bool = True
+
+
+class PlanUpsert(BaseModel):
+    label: str = Field(min_length=2, max_length=60)
+    monthly_price: int = Field(ge=0)
+    max_products: int = Field(ge=0)
+    max_operations_month: int = Field(ge=0)
+    max_open_credits: int = Field(ge=0)
+    history_days: int = Field(ge=0)
+    voice_minutes: int = Field(ge=0)
+    features: dict[str, bool]
+    active: bool = True
+
+
+class AdminActivation(BaseModel):
+    user_id: uuid.UUID
+    plan_code: str
+    months: int = Field(default=1, ge=1, le=24)
+    payment_amount: int = Field(ge=0)
+    payment_method: str = Field(min_length=2, max_length=32)
+    reference: str = Field(min_length=4, max_length=120)
+    justification: str = Field(min_length=5, max_length=500)
+
+
+class SubscriptionPaymentRequest(BaseModel):
+    plan_code: str = Field(pattern="^(basic|standard|complete)$")
+    months: int = Field(default=1, ge=1, le=12)
+    amount: int = Field(gt=0)
+    payment_method: str = Field(pattern="^(orange_money|moov_money|telecel_money|wave)$")
+    reference: str = Field(min_length=4, max_length=120)
+
+
+class AdminPaymentDecision(BaseModel):
+    justification: str = Field(min_length=5, max_length=500)
+
+
+class PaymentIntentRequest(BaseModel):
+    plan_code: str = Field(pattern="^(basic|standard|complete)$")
+    months: int = Field(default=1, ge=1, le=12)
+
+
+class SubscriptionMe(BaseModel):
+    plan: PlanRead
+    status: str
+    started_at: datetime | None
+    expires_at: datetime | None
+    grace_days: int
+    available_features: list[str]
+    feature_access: list[dict]
+    quota_usage: dict[str, dict]
+
+
+class AssistantParseRequest(BaseModel):
+    text: str = Field(min_length=2, max_length=1000)
+
+
+class AssistantConfirmRequest(BaseModel):
+    operation_type: str = Field(pattern="^(sale|purchase|expense)$")
+    sale: SaleCreate | None = None
+    purchase: PurchaseCreate | None = None
+    expense: ExpenseCreate | None = None
+
+    @model_validator(mode="after")
+    def exactly_one_operation(self):
+        selected = [self.sale, self.purchase, self.expense]
+        if sum(value is not None for value in selected) != 1:
+            raise ValueError("Une seule opération confirmée est requise.")
+        if (self.operation_type == "sale") != (self.sale is not None):
+            raise ValueError("Le contenu confirmé doit correspondre au type annoncé.")
+        if (self.operation_type == "purchase") != (self.purchase is not None):
+            raise ValueError("Le contenu confirmé doit correspondre au type annoncé.")
+        if (self.operation_type == "expense") != (self.expense is not None):
+            raise ValueError("Le contenu confirmé doit correspondre au type annoncé.")
+        return self
+
+
+class SyncOperation(BaseModel):
+    operation_id: uuid.UUID
+    type: str = Field(pattern="^(product.create|sale.create|purchase.create|expense.create|stock.adjust)$")
+    created_at: datetime
+    payload: dict
+
+
+class SyncPushRequest(BaseModel):
+    operations: list[SyncOperation] = Field(min_length=1, max_length=100)

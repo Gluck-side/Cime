@@ -1,0 +1,64 @@
+from functools import lru_cache
+
+from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    app_env: str = "development"
+    database_url: str = "sqlite:///./gluck_one.db"
+    cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
+    supabase_url: str = "https://your-project-ref.supabase.co"
+    supabase_jwt_issuer: str = "https://your-project-ref.supabase.co/auth/v1"
+    supabase_jwt_audience: str = "authenticated"
+    supabase_jwt_mode: str = "jwks"
+    supabase_jwt_secret: SecretStr | None = None
+    supabase_service_role_key: SecretStr | None = None
+    jwt_jwks_cache_seconds: int = 600
+    yengapay_api_key: SecretStr | None = None
+    yengapay_base_url: str = "https://api.sandbox.yengapay.com/api/v1"
+    yengapay_organization_id: str | None = None
+    yengapay_project_id: str | None = None
+    yengapay_webhook_secret: SecretStr | None = None
+    subscription_grace_days: int = Field(default=7, ge=0)
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    @field_validator("yengapay_base_url")
+    @classmethod
+    def validate_yengapay_base_url(cls, value: str) -> str:
+        normalized = value.rstrip("/")
+        allowed = {
+            "https://api.sandbox.yengapay.com/api/v1",
+            "https://api.yengapay.com/api/v1",
+        }
+        if normalized not in allowed:
+            raise ValueError("YENGAPAY_BASE_URL doit utiliser l’endpoint officiel Sandbox ou Production.")
+        return normalized
+
+    @model_validator(mode="after")
+    def validate_production_settings(self):
+        if self.app_env.lower() != "production":
+            return self
+        issues = []
+        if self.yengapay_base_url != "https://api.yengapay.com/api/v1":
+            issues.append("YENGAPAY_BASE_URL doit utiliser l’endpoint Production en environnement production.")
+        if not self.database_url.lower().startswith(("postgresql://", "postgresql+")):
+            issues.append("DATABASE_URL doit pointer vers PostgreSQL.")
+        if (not self.supabase_url.startswith("https://") or
+                "your-project-ref" in self.supabase_url):
+            issues.append("SUPABASE_URL doit être l’URL HTTPS réelle du projet.")
+        if (not self.supabase_jwt_issuer.startswith("https://") or
+                "your-project-ref" in self.supabase_jwt_issuer):
+            issues.append("SUPABASE_JWT_ISSUER doit être l’émetteur HTTPS réel.")
+        if not self.cors_origins or any(
+                not origin.startswith("https://") or origin == "*"
+                for origin in self.cors_origins):
+            issues.append("CORS_ORIGINS doit contenir uniquement les origines HTTPS exactes.")
+        if issues:
+            raise ValueError("Configuration de production invalide : " + " ".join(issues))
+        return self
+
+
+@lru_cache
+def settings() -> Settings:
+    return Settings()

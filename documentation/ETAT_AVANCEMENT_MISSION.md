@@ -124,3 +124,7 @@ Cette preuve clôt le blocage CI décrit dans les sections précédentes. Le ver
 ## Finalisation préproduction — 3 novembre 2026
 
 Fast-forward local vers `43052703247c5f1717d8e9423e50789860a3ec8e`; arbre propre. Backend 145 tests; Flutter analyse propre et 15 tests; build Admin réussi; Android et Windows Debug contrôlés. GitHub Actions #13 sur le HEAD : quatre jobs réussis. Le projet Supabase PostgreSQL 17 accessible n’est pas identifié comme staging et ne contient aucune migration enregistrée ni table publique. Avis 0028/0029 sur `rls_auto_enable()`; aucune migration distante appliquée. Verdict : **NON PRÊT POUR PRÉPRODUCTION**. Détails : `documentation/RAPPORT_FINALISATION_PREPRODUCTION_GLUCK_ONE_2026-11-03.md`.
+
+## Smoke test Android — 3 novembre 2026
+
+AVD API 37 démarré; APK Debug installé; activité GLUCK ONE affichée au premier plan; aucun crash fatal observé. Émulateur arrêté sans effacer les données. Les parcours Auth, workspace, synchronisation et paiement restent à tester sur staging.

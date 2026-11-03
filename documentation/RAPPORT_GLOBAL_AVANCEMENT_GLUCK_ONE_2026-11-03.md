@@ -174,3 +174,7 @@ Cette section complète et remplace les lignes plus anciennes de ce rapport lors
 ## Mise à jour de préproduction — 3 novembre 2026
 
 HEAD local synchronisé `43052703247c5f1717d8e9423e50789860a3ec8e`; Actions #13 réussie. Tests backend/Flutter/Admin et builds Debug contrôlés. Projet Supabase PostgreSQL 17 accessible mais staging non confirmé; aucune migration/table publique distante. Pas de test Sandbox, restauration ou appareil. Verdict : **NON PRÊT POUR PRÉPRODUCTION**. Voir `documentation/RAPPORT_FINALISATION_PREPRODUCTION_GLUCK_ONE_2026-11-03.md`.
+
+## Résultat Android complémentaire — 3 novembre 2026
+
+Smoke test AVD API 37 réussi : installation et lancement de l’APK, activité au premier plan, aucun crash fatal. Pas de parcours connecté à Supabase ou PayDunya; staging encore requis.

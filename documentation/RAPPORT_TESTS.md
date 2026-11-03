@@ -231,3 +231,7 @@ Aucun test Supabase staging, aucun paiement PayDunya Sandbox et aucun test E2E s
 Checkout `43052703247c5f1717d8e9423e50789860a3ec8e` : backend **145 passed**; Flutter analyse **No issues found**, tests **15 passed**; Admin build réussi; Android Debug compilé (185 545 220 octets, SHA-256 `D897DB51E2C6BEB31CAB62820BDE44EF9B6CD7A6E1822EE95092B4B0A8E0E056`); Windows Debug code 0, EXE inchangé. Actions #13 sur le HEAD : quatre jobs verts.
 
 Aucun test Auth/RLS/isolation réel, backup/restore Supabase, appel PayDunya Sandbox ni E2E appareil. Après ajout du modèle d'environnement, `tests/test_paydunya.py` : **10 passed**. Les tests PayDunya restent simulés, sans requête au fournisseur.
+
+## Smoke test Android — 3 novembre 2026
+
+ADB a détecté un AVD API 37. Installation de l’APK Debug réussie; processus GLUCK ONE actif, activité au premier plan et aucun FATAL EXCEPTION dans AndroidRuntime. L’émulateur a été arrêté en conservant ses données. Aucun parcours E2E Auth/workspace/abonnement/paiement n’est validé sans backend staging.

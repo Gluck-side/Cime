@@ -16,7 +16,7 @@ PR [#1 vers main](https://github.com/Gluck-side/GLUCK-ONE/pull/1) ouverte, non f
 | Backend | VALIDÉ localement | `pytest -q` : 145 réussis; `pytest -q tests/test_paydunya.py` après ajout du modèle : 10 réussis. Pas de connexion distante. |
 | Flutter | VALIDÉ localement | `flutter analyze --no-pub` : No issues found (153,6 s); tests : 15 réussis. |
 | Admin | VALIDÉ pour compilation | `pnpm run build` réussi, 71 modules; audit CI réussi. Backend staging non configuré. |
-| Android | PARTIEL | APK Debug réussi : package `com.gluckone.gluck_one_app`, v0.1.0, target 36, 185 545 220 octets; SHA-256 `D897DB51E2C6BEB31CAB62820BDE44EF9B6CD7A6E1822EE95092B4B0A8E0E056`. adb absent; pas d’appareil/émulateur E2E. |
+| Android | PARTIEL | APK Debug réussi : package `com.gluckone.gluck_one_app`, v0.1.0, target 36, 185 545 220 octets; SHA-256 `D897DB51E2C6BEB31CAB62820BDE44EF9B6CD7A6E1822EE95092B4B0A8E0E056`. ADB disponible; AVD API 37 démarré, APK installé et activité au premier plan, aucun fatal; aucun parcours E2E Auth/workspace/paiement. |
 | Windows | PARTIEL | Build Debug code 0. EXE 1 306 624 octets; SHA-256 `70DC7EA50033FA7921261B18416C78246CBD9B673814D0A86C1851EA64F8A0F3`. Horodatage antérieur à cette commande : artefact réutilisé, aucun installateur signé. |
 | Supabase staging | BLOQUÉ | Projet actif visible, mais désignation staging/production inconnue; aucun projet séparé ni branche staging listé. |
 | Migrations/RLS/isolation | PARTIEL | Neuf migrations SQL locales; Alembic head `20261105_platform_support`. Le projet distant montre 0 migration enregistrée et 0 table publique. Auth workspace/RLS/isolation impossibles à tester sur ce schéma. |
@@ -46,3 +46,7 @@ Le durcissement local `supabase/migrations/20261102160921_harden_rls_auto_enable
 5. Examiner la PR #1; toute fusion dans `main` reste séparément autorisée.
 
 Aucune migration distante, modification de production, paiement réel, déploiement ou fusion n’a été exécuté dans cette mission.
+
+## Résultat du smoke test Android — 3 novembre 2026
+
+ADB disponible; AVD Medium Phone API 37 démarré, APK installé, activité GLUCK ONE au premier plan, processus actif et aucun FATAL EXCEPTION. L’émulateur a ensuite été arrêté sans effacer ses données. Ce contrôle de démarrage ne valide pas la connexion, les workspaces, les paiements ou la synchronisation distante.

@@ -191,6 +191,6 @@ Actions humaines restantes, sans fournir de secret dans le chat :
 2. Après confirmation et autorisation distincte, vérifier backup/restauration, appliquer les migrations staging et tester Auth, RLS, rôles et isolation.
 3. Configurer `DATABASE_URL`, les paramètres Supabase/Auth et clés PayDunya Sandbox dans le coffre serveur; confirmer XOF.
 4. Après publication du backend staging HTTPS, déclarer et tester l’IPN Sandbox.
-5. Connecter un appareil ou émulateur Android pour les E2E.
+5. Un AVD API 37 est disponible et le smoke test Android est réussi. Après préparation du staging, exécuter les parcours E2E connexion, workspace, abonnement, paiement Sandbox et reconnexion.
 6. Examiner PR #1; aucune fusion dans `main` n’est incluse.
 Ne transmettre aucun secret dans le chat.

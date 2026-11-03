@@ -95,3 +95,7 @@ Les fichiers `*.env` réels, caches, sorties de build et `gluck_one_app/codex_te
 ## Reprise Git et CI — 3 novembre 2026
 
 GCM 2.9.1; fetch réussi avec les droits du poste. Fast-forward sans réécriture à `43052703247c5f1717d8e9423e50789860a3ec8e`; HEAD local=origin, arbre propre. Les rapports locaux préexistants sont sauvegardés dans `stash@{0}`. PR #1 ouverte et non fusionnée. Actions #13 sur le HEAD : Python/sécurité, Flutter, Gitleaks et Admin, tous réussis.
+
+## Smoke test Android — 3 novembre 2026
+
+L’AVD API 37 a installé et lancé l’APK Debug; le processus et l’activité sont actifs, sans FATAL EXCEPTION. Émulateur arrêté sans effacement. Les E2E nécessitant comptes, backend et PayDunya Sandbox restent ouverts.

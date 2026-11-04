@@ -157,3 +157,10 @@ Le rapport de référence est [RAPPORT_FINAL_PREPARATION_GLUCk_ONE.md](../RAPPOR
 - Backend complet : **149 tests passés**. Build Admin : réussi; bundle JavaScript 506,16 kB non compressé (144,40 kB gzip), avec un avertissement de taille Vite supérieur à 500 kB.
 
 Le rapport détaillé est [PAYDUNYA_PREPARATION_LIVE.md](PAYDUNYA_PREPARATION_LIVE.md). Le verdict reste **NO-GO** jusqu’au paiement Sandbox de bout en bout, aux contrôles staging et à la décision humaine séparée pour le Live.
+
+
+## Actualisation GitHub — 4 novembre 2026
+
+Le commit `d1847ecefeb0aa064d0f236e6f0c9a0824666e4d` est vérifié comme HEAD distant et local de `stabilisation/preproduction`; index et arbre de travail propres. Le workflow quality [#23](https://github.com/Gluck-side/GLUCK-ONE/actions/runs/41793803676) a réussi sur ce SHA avec les quatre jobs Python, Admin, Flutter et Gitleaks. La PR #1 reste ouverte et non fusionnée. Git Credential Manager local est toujours bloqué; le contrôle distant et l'alignement de la référence locale ont été effectués via le connecteur GitHub sans force-push.
+
+Cette validation clôt le contrôle CI du commit. Elle ne remplace pas les essais Supabase Auth/RLS/restauration, le parcours PayDunya Sandbox réel, ni les tests E2E sur Android/Windows. Le verdict reste **NO-GO commercial**.

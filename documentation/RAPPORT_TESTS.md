@@ -278,3 +278,17 @@ Une requête de diagnostic initiale a utilisé par erreur le nom de colonne `arc
 - Les indicateurs de configuration affichés en admin ne sont pas un test réseau neutre PayDunya. L’endpoint n’est pas appelé automatiquement.
 - L’historique d’événements IPN commence au déploiement de la nouvelle journalisation; il n’est pas rétroactif. L’API montre les seuls statuts existants (`pending`, `verified`, `rejected`); un statut de remboursement n’est pas implémenté.
 - La CI GitHub post-push doit être inspectée sur le SHA final; aucun résultat de workflow n’est inféré du build local.
+
+
+## Résultat CI post-push — 4 novembre 2026
+
+Le workflow GitHub Actions `quality` **#23** a terminé avec succès sur `d1847ecefeb0aa064d0f236e6f0c9a0824666e4d` : [run 41793803676](https://github.com/Gluck-side/GLUCK-ONE/actions/runs/41793803676). Preuves des quatre jobs :
+
+- `Python tests and security checks` — succès.
+- `Admin build and dependency audit` — succès.
+- `Flutter static analysis and unit tests` — succès.
+- `Gitleaks source scan` — succès, aucune détection bloquante.
+
+En local sur ce même contenu, la suite backend compte 149 succès; le build Admin `tsc --noEmit`/Vite réussit avec le chargeur runner. Vite signale un bundle JS de 506,16 kB (144,40 kB gzip), légèrement supérieur au seuil indicatif de 500 kB. Le build Vite par défaut a échoué sur un EPERM d'écriture du fichier temporaire; le build runner a réussi dans un dossier temporaire hors dépôt.
+
+Ces jobs ne testent ni le projet Supabase distant, ni Auth/RLS, ni sauvegarde/restauration, ni un paiement marchand PayDunya Sandbox, ni l'installation E2E Android/Windows. Aucun paiement réel ou déploiement n'a été fait.

@@ -84,3 +84,10 @@ La console n’affirme pas enregistrer les erreurs du prestataire : aucun journa
 - Console : `gluck_one_admin/src/main.tsx` et `src/style.css`.
 - Tests : `gluck_one_backend/tests/test_paydunya.py` et `tests/test_admin.py`.
 - Schéma utilisé : table existante `subscription_payments` et journal existant `admin_audit_log`; aucune migration distante ni nouvelle migration n’est incluse dans cette amélioration.
+
+
+## Validation du code livré — 4 novembre 2026
+
+Le code de contrôle PayDunya a été publié sur `stabilisation/preproduction` au commit `d1847ecefeb0aa064d0f236e6f0c9a0824666e4d`. Le workflow [quality #23](https://github.com/Gluck-side/GLUCK-ONE/actions/runs/41793803676) est vert : tests/audit backend, build/audit Admin, analyse/tests Flutter et Gitleaks. Les 149 tests backend locaux et le build Admin local sont également réussis.
+
+Cette preuve concerne le code et la CI uniquement. Elle ne valide pas la connexion au compte marchand, un IPN public, une transaction Sandbox, l’environnement Supabase, une sauvegarde, ni le mode Live. Le mode Live demeure non pris en charge et désactivé; la PR #1 reste ouverte et non fusionnée.

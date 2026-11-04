@@ -230,3 +230,8 @@ Cette liste remplace les étapes PayDunya devenues historiques ci-dessus; les in
 8. **Autorisation Live finale — étape ultérieure distincte :** après la préproduction et la revue des résultats, donner une autorisation explicite séparée pour développer/activer le mode Live. Le backend courant refuse Live, la console ne peut pas l’activer et cette mission ne prépare ni n’enregistre des clés Live.
 
 Il n’est pas possible de garantir que toutes les futures interventions seront limitées à la Salle de Supercontrôle : la validation du compte marchand, le coffre de secrets de l’hébergement, l’authentification locale de la CLI et la décision de fusion relèvent de consoles ou d’actions humaines externes.
+
+
+## Mise à jour après vérification CI — 4 novembre 2026
+
+Le contrôle CI ne nécessite plus d'action humaine : le run `quality` [#23](https://github.com/Gluck-side/GLUCK-ONE/actions/runs/41793803676) a réussi sur le HEAD `d1847ecefeb0aa064d0f236e6f0c9a0824666e4d`; les quatre jobs Python, Admin, Flutter et Gitleaks sont verts. La PR #1 reste à examiner par le propriétaire et n'a pas été fusionnée. Les actions Supabase, marchand PayDunya, appareils et quota DISCOVERY listées ci-dessus restent ouvertes; elles ne peuvent pas toutes être remplacées par une action dans la Salle de Supercontrôle.

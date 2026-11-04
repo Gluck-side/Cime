@@ -230,3 +230,12 @@ Cette section supersède uniquement l’état de la console PayDunya et les rés
 5. Terminer les décisions/opérations humaines regroupées dans [INTERVENTIONS_HUMAINES.md](documentation/INTERVENTIONS_HUMAINES.md), puis seulement instruire séparément le lancement Live.
 
 **Verdict inchangé : NO-GO pour la préproduction commerciale.** Les modifications locales ne clôturent pas les validations staging et n’autorisent pas une activation Live.
+
+
+## Clôture CI et synchronisation Git — 4 novembre 2026
+
+Le commit `d1847ecefeb0aa064d0f236e6f0c9a0824666e4d` est le HEAD de `stabilisation/preproduction` sur GitHub et dans le checkout local; l'arbre de travail et l'index sont propres. La branche distante a été vérifiée via le connecteur GitHub. Le Git Credential Manager local reste bloqué par `NtCreateDirectoryObject: Access is denied`; aucune authentification n'a été contournée.
+
+Le workflow `quality` **#23** ([run 41793803676](https://github.com/Gluck-side/GLUCK-ONE/actions/runs/41793803676)) est terminé avec succès sur ce SHA. Les quatre jobs sont verts : tests/audit Python, build/audit Admin, analyse/tests Flutter et scan Gitleaks. La [PR #1](https://github.com/Gluck-side/GLUCK-ONE/pull/1) est ouverte, non fusionnée, vers `main`.
+
+La CI ne couvre pas une migration Supabase, les tests Auth/RLS sur le staging réel, une restauration, un paiement marchand PayDunya Sandbox, ni les essais E2E sur appareils. Aucun déploiement ni paiement réel n'a été fait. **Verdict maintenu : NO-GO commercial** tant que ces preuves et les validations marchandes requises manquent.

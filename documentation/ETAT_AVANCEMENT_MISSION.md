@@ -134,3 +134,16 @@ AVD API 37 démarré; APK Debug installé; activité GLUCK ONE affichée au prem
 Le panneau permet maintenant de consulter l’état des clés PayDunya sous forme de booléen (sans révéler leurs valeurs), l’environnement Sandbox, l’absence de vérification de connexion et l’incertitude des méthodes de paiement. Le Super Administrateur peut activer/suspendre PayDunya uniquement pour les nouveaux paiements; l’API applique le réglage avant tout appel fournisseur et journalise la modification. YengaPay reste historique. Backend **147 tests passés** et build Admin réussi.
 
 Le modèle et les migrations sont locaux; migration Supabase non appliquée après rejet de l’auto-review demandant une confirmation directe pour l’opération DDL précise. Les routes Backend/Staging, les clés hébergées, les méthodes PayDunya, l’IPN et le test Sandbox restent en attente. Aucun état « connecté » ou « méthode disponible » n’est affiché sans preuve.
+
+## Mise à jour de mission — 4 novembre 2026
+
+Le rapport de référence est [RAPPORT_FINAL_PREPARATION_GLUCk_ONE.md](../RAPPORT_FINAL_PREPARATION_GLUCk_ONE.md). Les passages antérieurs qui indiquent qu’aucun staging ou qu’aucune migration distante n’existe sont historiques et sont supersédés par cette mise à jour.
+
+- Le staging `GLUCK-ONE` / `ajdjswrdgcorthyedljo` est actif sur PostgreSQL 17.11 et contient les dix migrations métier, 21 tables RLS forcées, 49 politiques, 54 clés étrangères et 59 index.
+- Les versions du ledger distant diffèrent des versions des fichiers locaux. L’alignement officiel par `supabase migration repair` n’a pas été exécuté faute d’authentification CLI et de mot de passe DB disponibles localement. Aucune réparation SQL manuelle et aucun `db push` n’ont été faits.
+- `rls_auto_enable()` a `owner=postgres`, `SECURITY DEFINER`, `search_path=pg_catalog`; `anon`, `authenticated` et `service_role` n’ont pas EXECUTE. Les quatre tables sans policy n’accordent aucun privilège SQL aux rôles clients.
+- Le catalogue staging porte les prix V2 et les quotas BASIC 2, STANDARD 5, COMPLET 10; le quota DISCOVERY reste indéfini.
+- La console Admin a un onglet « Préparation au lancement » qui affiche les résultats live API/base et distingue les validations externes absentes. `pnpm run build` a réussi après le changement.
+- GitHub Actions quality #18 est vert sur `ff71f93` avant ce changement local. Un nouveau run est à examiner après le push du commit de cette mission.
+
+**Verdict courant : NO-GO pour la préproduction commerciale** jusqu’à l’alignement des migrations, les tests Auth/RLS E2E, l’exercice de restauration et le paiement PayDunya Sandbox réel.

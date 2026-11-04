@@ -243,3 +243,22 @@ ADB a détecté un AVD API 37. Installation de l’APK Debug réussie; processus
 - Admin : `pnpm run build` — réussi (`tsc --noEmit`; Vite 71 modules).
 - Alembic : une tête `20261106_payment_provider`; génération SQL offline avec URL PostgreSQL factice réussie. La première tentative avec URL par défaut SQLite a échoué sur une contrainte CHECK non supportée par le dialecte SQLite; la génération PostgreSQL corrigée a réussi. Aucune base n’a été modifiée par cette commande offline.
 - Supabase réel : migration non exécutée. L’auto-review a refusé l’opération distante DDL et demandé une confirmation directe de cette application précise. Aucun paiement Sandbox/Live ni réseau PayDunya utilisé.
+
+## Actualisation des vérifications — 4 novembre 2026
+
+### Exécutions de cette mission
+
+- Admin web après ajout de l’onglet de préparation : `pnpm run build` — **réussi**, `tsc --noEmit`, Vite 7.3.7, 71 modules; bundle JavaScript 491,10 kB (140,89 kB gzip).
+- `git diff --check` — **réussi**; aucun problème d’espace/diff. Git signale uniquement la conversion de fin de ligne CRLF pour le CSS.
+- Supabase staging, uniquement en lecture : confirmé projet actif/PostgreSQL 17.11, 21 tables publiques toutes RLS activé + forcé, 49 politiques, 54 clés étrangères, 59 index, zéro compte Auth/profil/workspace.
+- Quatre tables sans policy ont été vérifiées sans privilèges effectifs pour `anon` ou `authenticated`. `rls_auto_enable()` n’est exécutable par aucun des trois rôles API vérifiés; le trigger DDL reste actif.
+- Le run GitHub Actions #18 sur `ff71f93` avait ses quatre jobs verts avant les modifications de cette mission. La CI doit être vérifiée à nouveau sur le commit résultant.
+
+### Vérifications non exécutées
+
+- Aucune réparation de migration distante : la CLI 3.0.0 et sa syntaxe ont été vérifiées, mais la session CLI et le mot de passe DB ne sont pas disponibles localement.
+- Aucun test réel Supabase Auth/PostgreSQL avec un utilisateur, aucune isolation transaction/payment/invitation complète, aucun test de sauvegarde/restauration et aucun paiement PayDunya Sandbox.
+- Backend et Flutter non relancés localement : aucun fichier de ces domaines n’a été modifié; la prochaine CI sur le commit final relancera leurs contrôles.
+- Aucun build Android/Windows Release n’a été créé; les artefacts antérieurs ne sont pas attribués au commit final.
+
+Une requête de diagnostic initiale a utilisé par erreur le nom de colonne `archived` au lieu de `archived_at`; elle a été corrigée en lecture seule. Aucun changement distant n’a eu lieu.

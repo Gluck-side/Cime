@@ -88,3 +88,18 @@ Le projet Supabase identifié comme staging est vide, mais ses advisors 0028/002
 ## Supabase — vérification distante en lecture seule — 3 novembre 2026
 
 Projet actif PostgreSQL 17 visible mais non désigné staging : 0 table publique, 0 migration enregistrée; `auth.users` existe. Supabase confirme 0028/0029 : `public.rls_auto_enable()`, owner postgres, SECURITY DEFINER, search_path pg_catalog, EXECUTE accessible à anon/authenticated/service_role; trigger DDL `ensure_rls` actif pour les CREATE TABLE concernés. La fonction active RLS mais ne crée pas de policy. Migration locale de durcissement existante, non appliquée. Pas de test Auth, RLS, isolation, backup ou restauration sur staging.
+
+## Recontrôle staging après migrations — 4 novembre 2026
+
+Cette section remplace les informations contradictoires précédentes sur l’identité du projet et l’application des migrations. Le projet `GLUCK-ONE` / `ajdjswrdgcorthyedljo` est le staging désigné par la mission et répond `ACTIVE_HEALTHY`, PostgreSQL 17.11. Dix migrations métier sont inscrites dans le ledger distant; les versions distantes diffèrent des dix versions de fichiers locaux et doivent être alignées avec le CLI officiel.
+
+- 21/21 tables publiques ont RLS activé et forcé; 49 policies sont présentes.
+- `rls_auto_enable`: propriétaire `postgres`, `SECURITY DEFINER`, `search_path=pg_catalog`; EXECUTE effectif refusé à `anon`, `authenticated`, `service_role`. `ensure_rls` reste activé et s’exécute sur `CREATE TABLE`, `CREATE TABLE AS`, `SELECT INTO`.
+- `admin_audit_log`, `payment_provider_settings`, `platform_settings`, `subscription_plans` n’ont pas de policies RLS, mais n’accordent aucun privilège de table effectif aux rôles `anon`/`authenticated`. Elles sont donc inaccessibles aux clients par ces rôles. L’accès du backend staging direct à ces tables n’a pas été testé.
+- Les avis Security Advisor INFO sur ces quatre tables sont cohérents avec le mode serveur uniquement; aucun privilège client n’a été ajouté pour faire disparaître l’avis.
+- Performance Advisor : 35 FK sans index couvrant et 3 avertissements d’évaluation répétée des fonctions Auth dans RLS. Aucun index ni changement de policy n’a été appliqué; une migration nouvelle exige d’abord un ledger aligné.
+- Onze index sont signalés inutilisés. La base de staging est vide; ces compteurs ne constituent pas une preuve d’inutilité à long terme et ne justifient aucune suppression.
+- Aucun utilisateur `auth.users`, profil ou workspace de test n’existe. Un contrôle transactionnel antérieur sur `workspaces`/`products` a vérifié l’isolation owner/membre/utilisateur tiers puis annulé les fixtures; les autres tables et les sessions Auth ne sont pas couvertes.
+- La requête d’accès ne révèle aucun secret. PayDunya est activé dans la table de configuration, mais aucune preuve de credentials hébergés, de connexion ou de méthode de paiement n’existe.
+
+Le CLI officiel Supabase 3.0.0 a été utilisé via `npx` avec télémétrie désactivée. L’alignement n’a pas été exécuté : absence d’authentification CLI et de mot de passe DB dans l’environnement. Aucun accès de production, aucune modification de données, aucune restauration ni migration manuelle de l’historique.

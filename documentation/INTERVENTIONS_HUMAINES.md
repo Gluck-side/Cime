@@ -200,3 +200,18 @@ Ne transmettre aucun secret dans le chat.
 La mission jointe désigne explicitement `GLUCK-ONE` (`ajdjswrdgcorthyedljo`) comme staging, et les contrôles en lecture seule ont confirmé 0 table publique, 0 migration, 0 utilisateur Auth et 0 bucket/objet Storage. Cependant, l’auto-review a bloqué l’application DDL car une confirmation directe de cette opération précise n’était pas établie. Je n’ai pas essayé de contourner ce blocage.
 
 Action à confirmer dans la conversation : autoriser l’application sur ce seul projet staging de la séquence de migrations locales GLUCK ONE, notamment le schéma initial, la révocation EXECUTE de `public.rls_auto_enable()` et la nouvelle table `payment_provider_settings`. Cela modifiera le schéma distant. Après cette confirmation, l’étape suivante est exécuter les migrations dans l’ordre et vérifier la liste de migrations, RLS/advisories, Auth et tests d’isolation. Aucun secret n’est requis dans le chat; aucune base de production n’est concernée.
+
+## Intervention groupée actuelle — 4 novembre 2026
+
+Les anciennes demandes de création du staging et d’autorisation des migrations sont historiques : le staging désigné et son schéma existent maintenant. La liste unique des interventions encore utiles est également dans [RAPPORT_FINAL_PREPARATION_GLUCk_ONE.md](../RAPPORT_FINAL_PREPARATION_GLUCk_ONE.md).
+
+1. **Supabase CLI / poste Windows :** exécuter `npx --yes supabase@3.0.0 login` dans un terminal Windows local et entrer le PAT uniquement à l’invite locale. Rendre ensuite disponible à la CLI locale le mot de passe DB du seul projet `ajdjswrdgcorthyedljo`, via le prompt sécurisé de `supabase link`. Ne jamais transmettre les valeurs dans le chat, un rapport, une commande enregistrée ou Git. Codex reprendra la comparaison, `migration repair`, puis la vérification du ledger; pas de `db push` tant que les versions ne concordent pas.
+2. **Supabase staging / test Auth :** préparer des utilisateurs et workspaces de test contrôlés, sans compte de client réel. Après connexion du backend staging, Codex exécutera les tests complets de refus admin, RLS, isolation, rôles, invitations/quotas concurrentes.
+3. **Supabase / sauvegarde :** confirmer la politique de sauvegarde incluse au projet et convenir d’un exercice de restauration sur une copie isolée de staging.
+4. **Backend staging / PayDunya :** déposer les identifiants Sandbox uniquement dans le coffre serveur, confirmer XOF et configurer une URL HTTPS publique pour IPN. Aucun secret ne doit être partagé avec Codex.
+5. **Commerce :** décider le quota DISCOVERY et si le propriétaire compte dans cette limite. Les quotas BASIC 2, STANDARD 5 et COMPLET 10 sont déjà définis.
+6. **Support :** configurer le vrai numéro WhatsApp Business depuis la console Super Administrateur.
+7. **Plateformes :** prévoir un appareil Android/émulateur et un poste Windows pour les tests connectés après disponibilité du backend staging.
+8. **GitHub :** examiner la PR #1 et sa CI mise à jour; fusion, production et ouverture commerciale nécessitent une décision distincte.
+
+Ne communiquer aucun mot de passe, PAT, clé privée ou donnée bancaire dans le chat.

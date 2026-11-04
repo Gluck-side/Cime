@@ -191,3 +191,42 @@ Pas de build Release, pas de publication mobile/desktop, pas de parcours Auth/pa
 ## Verdict
 
 **NO-GO — GLUCK ONE n’est pas prêt pour la préproduction commerciale.** Les validations locales et CI démontrent une bonne base de code et un schéma staging sécurisé, mais l’alignement du ledger, l’authentification réelle, la sauvegarde/restauration et le paiement Sandbox restent des contrôles critiques non clôturés. Aucun statut de build, de paiement, de sauvegarde ou d’isolation complète n’est inféré d’un simple build web ou de la présence d’une configuration.
+
+## Actualisation — Console PayDunya et préparation Live — 4 novembre 2026
+
+Cette section supersède uniquement l’état de la console PayDunya et les résultats de tests des paragraphes antérieurs; les blocages staging ci-dessus restent ouverts.
+
+### État initial confirmé
+
+- La connexion PayDunya côté backend existait déjà. `app/config.py` n’accepte que le mode `test`; `app/paydunya.py` pointe uniquement vers l’API Sandbox. Les paiements sont désactivés quand `APP_ENV=production`. Aucun mode Live fonctionnel n’est présent.
+- La console Admin avait déjà une page de préparation générale et un réglage du prestataire relié au backend. La liste des paiements était réelle, mais sans recherche, filtres ni détail de transaction. Les événements IPN n’étaient pas historisés de façon consultable.
+- Les anciennes routes et tables YengaPay sont conservées. Aucune donnée transactionnelle n’a été supprimée.
+
+### Modifications réalisées
+
+- `gluck_one_backend/app/admin.py` : ajout de filtres serveur sur paiements, route détail protégée par rôle admin, événements d’audit associés et statistiques paydunya. L’API retourne des indicateurs HTTPS sans révéler les URLs; cette vérification de forme ne prétend pas tester la joignabilité.
+- `gluck_one_backend/app/payment_routes.py` : consignation des IPN authentifiés, sans hash ni corps brut. Le verrou de paiement reste détenu jusqu’à la confirmation serveur; aucun commit d’audit anticipé ne libère le verrou pendant l’appel fournisseur.
+- `gluck_one_admin/src/main.tsx` et `src/style.css` : filtres et détail des paiements réellement enregistrés, indicateurs dynamiques, et checklist dédiée au Live détaillant ce qui est validé, incomplet ou bloqué. La page n’active pas Live et ne montre aucun secret ni lien de checkout.
+- Tests ajoutés dans `gluck_one_backend/tests/test_admin.py` et `tests/test_paydunya.py`.
+- Guide créé : [PAYDUNYA_PREPARATION_LIVE.md](documentation/PAYDUNYA_PREPARATION_LIVE.md). Les rapports de tests, d’avancement et d’interventions ont été actualisés.
+
+### Tests exécutés
+
+- Backend complet : **149 tests réussis, 0 échec**, 24,84 s, via `.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider`.
+- Administration Web : `tsc --noEmit` et Vite 7.3.7 réussis; 71 modules. JavaScript 506,16 kB (144,40 kB gzip), CSS 8,23 kB (2,43 kB gzip). Vite a averti que le chunk JavaScript dépasse 500 kB. Le build a écrit hors du dépôt.
+- Le build Vite avec chargeur de configuration par défaut a été empêché par un EPERM d’écriture sous `node_modules/.vite-temp`; le même build a réussi avec `--configLoader runner`.
+- Pas de transaction PayDunya fournisseur réelle, pas de Live, pas de migration distante, pas de déploiement.
+
+### Statut PayDunya Live
+
+**Bloqué par conception et par des validations externes.** Le statut runtime ne peut prouver ni la validité des identifiants Sandbox, ni le bon acheminement d’un IPN public, ni une transaction fournisseur. Les IPN consignés par cette version ne sont pas rétroactifs. Les statuts du modèle restent `pending`, `verified`, `rejected`; le remboursement n’est pas implémenté. Le compte marchand, les méthodes, les règlements et les formalités restent à confirmer par le représentant habilité. La documentation officielle de PayDunya distingue bien les URLs API test et production et demande le remplacement explicite des clés lors de la transition : [HTTP/JSON](https://developers.paydunya.com/doc/FR/http_json), [transition Production](https://developers.paydunya.com/doc/EN/passage_production).
+
+### Actions restantes
+
+1. Authentifier la CLI Supabase localement et fournir au prompt sécurisé le mot de passe du seul staging afin de reprendre l’alignement officiel de son ledger; aucun schéma distant n’a été modifié par cette mission.
+2. Configurer les identifiants Sandbox dans le coffre de l’hébergement staging, une URL IPN HTTPS publique et terminer un test fournisseur Sandbox réussi puis refusé/annulé.
+3. Effectuer les tests Auth/RLS et multi-workspaces avec comptes de test dédiés, puis vérifier une restauration sur copie isolée.
+4. Examiner la CI après push, maintenir la PR #1 ouverte, et faire les tests connectés Android/Windows quand le staging est prêt.
+5. Terminer les décisions/opérations humaines regroupées dans [INTERVENTIONS_HUMAINES.md](documentation/INTERVENTIONS_HUMAINES.md), puis seulement instruire séparément le lancement Live.
+
+**Verdict inchangé : NO-GO pour la préproduction commerciale.** Les modifications locales ne clôturent pas les validations staging et n’autorisent pas une activation Live.

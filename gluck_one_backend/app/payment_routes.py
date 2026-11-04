@@ -228,9 +228,23 @@ async def paydunya_webhook(request: Request, db: Session = Depends(get_db)):
         SubscriptionPayment.payment_method == "paydunya").with_for_update())
     if payment is None or payment.provider_payment_id != token:
         raise HTTPException(404, "Demande PayDunya en attente introuvable.")
+    provider_status = str(data.get("status") or "unknown").strip().lower()[:40]
+    db.add(AdminAuditLog(workspace_id=payment.workspace_id, actor_id=None,
+        action="payment.paydunya_ipn_received", target_id=str(payment.id),
+        justification="Notification PayDunya authentifiée reçue; la confirmation serveur reste requise.",
+        new_value={"notification_status": provider_status or "unknown"}))
     if payment.status == PaymentStatus.verified:
+        db.commit()
         return {"received": True, "processed": True, "duplicate": True}
-    outcome = await _verify_paydunya_payment(payment, db)
+    try:
+        outcome = await _verify_paydunya_payment(payment, db)
+    except HTTPException:
+        # Keep the payment row lock through the provider confirmation call, then
+        # persist the authenticated callback even when the response is rejected.
+        db.commit()
+        raise
+    if db.in_transaction():
+        db.commit()
     return {"received": True, **outcome}
 
 

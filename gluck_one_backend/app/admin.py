@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from typing import Annotated
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import ValidationError
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import SQLAlchemyError
@@ -56,6 +56,15 @@ SuperAdminProfile = Annotated[Profile, Depends(require_super_admin)]
 
 def _secret_is_set(value) -> bool:
     return value is not None and bool(value.get_secret_value().strip())
+
+
+def _https_url_is_configured(value: str | None) -> bool:
+    """Check URL shape only; this does not establish public reachability."""
+    if not value:
+        return False
+    parsed = urlparse(value)
+    return (parsed.scheme == "https" and bool(parsed.hostname)
+            and parsed.username is None and parsed.password is None)
 
 
 @router.get("/admin/health")
@@ -268,7 +277,18 @@ def admin_payment_provider(admin: AdminProfile, db: Session = Depends(get_db)):
         cfg = settings()
         configured = _paydunya_credentials_configured(cfg)
     except ValidationError:
+        cfg = None
         configured = False
+    payment_counts = {status.value: 0 for status in PaymentStatus}
+    for status, count in db.execute(select(
+            SubscriptionPayment.status, func.count(SubscriptionPayment.id))
+            .where(SubscriptionPayment.payment_method == "paydunya")
+            .group_by(SubscriptionPayment.status)).all():
+        payment_counts[status.value] = count
+    last_verified_at = db.scalar(select(func.max(AdminAuditLog.created_at)).where(
+        AdminAuditLog.action == "payment.paydunya_verified"))
+    last_authenticated_ipn_at = db.scalar(select(func.max(AdminAuditLog.created_at)).where(
+        AdminAuditLog.action == "payment.paydunya_ipn_received"))
     return {
         "provider": provider,
         "active_provider": provider if enabled else None,
@@ -276,6 +296,22 @@ def admin_payment_provider(admin: AdminProfile, db: Session = Depends(get_db)):
         "environment": "sandbox",
         "currency": "XOF",
         "credentials_configured": configured,
+        "live_mode_supported": False,
+        "live_mode_enabled": False,
+        "live_credentials_configured": False,
+        "live_mode_block_reason": "Le backend ne prend en charge que le Sandbox dans cette version.",
+        "callback_configuration": {
+            "ipn_https_configured": _https_url_is_configured(
+                cfg.paydunya_callback_url if cfg else None),
+            "return_https_configured": _https_url_is_configured(
+                cfg.paydunya_return_url if cfg else None),
+            "cancel_https_configured": _https_url_is_configured(
+                cfg.paydunya_cancel_url if cfg else None),
+            "public_reachability_verified": False,
+        },
+        "payment_counts": {"total": sum(payment_counts.values()), **payment_counts},
+        "last_verified_payment_at": last_verified_at,
+        "last_authenticated_ipn_at": last_authenticated_ipn_at,
         "connection_status": "not_checked" if configured else "configuration_missing_or_invalid",
         "last_checked_at": None,
         "configuration_source": "secrets de l’environnement serveur; modification hors interface admin",
@@ -453,18 +489,74 @@ def list_workspaces_admin(admin: AdminProfile, db: Session = Depends(get_db), li
 
 
 @router.get("/admin/payments")
-def list_subscription_payments(admin: AdminProfile, db: Session = Depends(get_db), limit: int = 100):
-    limit = max(1, min(limit, 500))
-    rows = db.execute(select(SubscriptionPayment, Profile)
+def list_subscription_payments(admin: AdminProfile, db: Session = Depends(get_db),
+        limit: int = Query(default=100, ge=1, le=500), offset: int = Query(default=0, ge=0),
+        status: PaymentStatus | None = None,
+        payment_method: str | None = Query(default=None, max_length=32),
+        reference: str | None = Query(default=None, max_length=120),
+        workspace_id: uuid.UUID | None = None,
+        created_from: datetime | None = None, created_to: datetime | None = None):
+    if created_from and created_to and created_from > created_to:
+        raise HTTPException(422, "created_from doit précéder created_to.")
+    statement = (select(SubscriptionPayment, Profile, Workspace)
         .join(Profile, Profile.id == SubscriptionPayment.user_id)
-        .order_by(SubscriptionPayment.created_at.desc())
-        .limit(limit)).all()
+        .outerjoin(Workspace, Workspace.id == SubscriptionPayment.workspace_id))
+    if status is not None:
+        statement = statement.where(SubscriptionPayment.status == status)
+    if payment_method:
+        statement = statement.where(SubscriptionPayment.payment_method == payment_method.strip().lower())
+    if reference and reference.strip():
+        statement = statement.where(SubscriptionPayment.reference.ilike(f"%{reference.strip()}%"))
+    if workspace_id is not None:
+        statement = statement.where(SubscriptionPayment.workspace_id == workspace_id)
+    if created_from is not None:
+        statement = statement.where(SubscriptionPayment.created_at >= created_from)
+    if created_to is not None:
+        statement = statement.where(SubscriptionPayment.created_at <= created_to)
+    rows = db.execute(statement.order_by(SubscriptionPayment.created_at.desc())
+        .offset(offset).limit(limit)).all()
     return [{"id": str(payment.id), "user_id": str(user.id),
         "full_name": user.full_name, "phone_number": user.phone_number,
+        "workspace_id": str(workspace.id) if workspace else None,
+        "workspace_name": workspace.name if workspace else None,
         "amount": payment.amount, "payment_method": payment.payment_method,
         "reference": payment.reference, "plan_code": payment.plan_code,
         "months": payment.months, "status": payment.status.value,
-        "created_at": payment.created_at} for payment, user in rows]
+        "created_at": payment.created_at} for payment, user, workspace in rows]
+
+
+@router.get("/admin/payments/{payment_id}")
+def subscription_payment_detail(payment_id: uuid.UUID, admin: AdminProfile,
+                                db: Session = Depends(get_db)):
+    row = db.execute(select(SubscriptionPayment, Profile, Workspace)
+        .join(Profile, Profile.id == SubscriptionPayment.user_id)
+        .outerjoin(Workspace, Workspace.id == SubscriptionPayment.workspace_id)
+        .where(SubscriptionPayment.id == payment_id)).first()
+    if row is None:
+        raise HTTPException(404, "Transaction introuvable.")
+    payment, user, workspace = row
+    audit_events = db.scalars(select(AdminAuditLog)
+        .where(AdminAuditLog.target_id == str(payment.id))
+        .order_by(AdminAuditLog.created_at.desc()).limit(100)).all()
+    return {
+        "id": str(payment.id), "reference": payment.reference,
+        "provider_transaction_id": payment.provider_payment_id,
+        "payment_method": payment.payment_method, "status": payment.status.value,
+        "amount": payment.amount, "currency": "XOF", "months": payment.months,
+        "plan_code": payment.plan_code, "plan_snapshot": payment.plan_snapshot,
+        "created_at": payment.created_at,
+        "subscription_id": str(payment.subscription_id) if payment.subscription_id else None,
+        "verified_by": str(payment.verified_by) if payment.verified_by else None,
+        "customer": {"id": str(user.id), "name": user.full_name,
+                     "phone_number": user.phone_number},
+        "workspace": ({"id": str(workspace.id), "name": workspace.name}
+                      if workspace else None),
+        "audit_events": [{"action": event.action,
+            "actor_id": str(event.actor_id) if event.actor_id else None,
+            "justification": event.justification, "created_at": event.created_at}
+            for event in audit_events],
+        "ipn_event_history_complete": False,
+    }
 
 
 @router.get("/admin/plans", response_model=list[PlanRead])

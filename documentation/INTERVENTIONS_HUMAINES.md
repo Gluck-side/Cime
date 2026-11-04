@@ -215,3 +215,18 @@ Les anciennes demandes de création du staging et d’autorisation des migration
 8. **GitHub :** examiner la PR #1 et sa CI mise à jour; fusion, production et ouverture commerciale nécessitent une décision distincte.
 
 Ne communiquer aucun mot de passe, PAT, clé privée ou donnée bancaire dans le chat.
+
+## Liste unique actualisée avant préproduction commerciale — 4 novembre 2026
+
+Cette liste remplace les étapes PayDunya devenues historiques ci-dessus; les interventions GitHub, Supabase et plateforme encore ouvertes sont regroupées ici. Les clés et mots de passe restent dans les consoles locales/sécurisées, jamais dans le chat.
+
+1. **PayDunya Business — formalités marchandes :** le représentant habilité termine ou confirme l’activation du compte et les exigences commerciales/KYC, les conditions de règlement, la devise XOF et les méthodes effectivement activées. Résultat attendu : accès marchand Sandbox confirmé et liste des méthodes disponible dans le compte.
+2. **Hébergement backend de staging — secrets Sandbox et URL IPN :** après confirmation du marchand, saisir les identifiants Sandbox dans le coffre de l’hébergement, configurer l’URL IPN HTTPS publique et les URLs de retour/annulation de staging. Ne pas transmettre les secrets à Codex. Ensuite Codex reprend la vérification de configuration, les essais réseau et le rapprochement des notifications.
+3. **PayDunya Sandbox — essai contrôlé :** avec un compte client fictif, réaliser un scénario réussi et un échec/annulation. Examiner la référence, les statuts, les notifications et l’abonnement dans la Salle de Supercontrôle. Aucun paiement Live.
+4. **Supabase CLI sur le poste Windows :** authentifier `npx --yes supabase@3.0.0 login` à l’invite interactive locale, puis rendre le mot de passe DB staging accessible uniquement au prompt sécurisé de la CLI. Codex peut alors aligner officiellement le ledger déjà identifié, vérifier le staging et exécuter les tests Auth/RLS; ne pas copier le mot de passe ici.
+5. **Supabase staging — validation opérationnelle :** créer des comptes/workspaces de test distincts et confirmer la politique de sauvegarde. Après la vérification de l’alignement, Codex exécutera tests d’isolation, rôles, invitations/quotas concurrentes et exercice de restauration sur une copie staging isolée.
+6. **GitHub — PR #1 :** examiner la PR vers `main` après le run CI sur le commit final. La fusion et la publication commerciale restent une décision du propriétaire.
+7. **Décisions et plateformes :** définir le quota DISCOVERY encore non spécifié; configurer le numéro WhatsApp Business officiel si l’assistance doit être ouverte; prévoir appareil Android et poste Windows pour les parcours connectés finaux.
+8. **Autorisation Live finale — étape ultérieure distincte :** après la préproduction et la revue des résultats, donner une autorisation explicite séparée pour développer/activer le mode Live. Le backend courant refuse Live, la console ne peut pas l’activer et cette mission ne prépare ni n’enregistre des clés Live.
+
+Il n’est pas possible de garantir que toutes les futures interventions seront limitées à la Salle de Supercontrôle : la validation du compte marchand, le coffre de secrets de l’hébergement, l’authentification locale de la CLI et la décision de fusion relèvent de consoles ou d’actions humaines externes.

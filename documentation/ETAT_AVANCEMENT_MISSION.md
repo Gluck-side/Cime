@@ -147,3 +147,13 @@ Le rapport de référence est [RAPPORT_FINAL_PREPARATION_GLUCk_ONE.md](../RAPPOR
 - GitHub Actions quality #18 est vert sur `ff71f93` avant ce changement local. Un nouveau run est à examiner après le push du commit de cette mission.
 
 **Verdict courant : NO-GO pour la préproduction commerciale** jusqu’à l’alignement des migrations, les tests Auth/RLS E2E, l’exercice de restauration et le paiement PayDunya Sandbox réel.
+
+## Préparation PayDunya Live et opérations de la salle de contrôle — 4 novembre 2026
+
+- Le mode Live reste volontairement non pris en charge : le backend impose `PAYDUNYA_MODE=test`, emploie l’URL Sandbox et désactive les demandes de paiement en `APP_ENV=production`.
+- La Salle de Supercontrôle affiche maintenant les compteurs PayDunya réels, la présence des URLs HTTPS sans leurs valeurs, la dernière confirmation serveur et les IPN authentifiés consignés. La table des paiements permet recherche, filtres et détail avec les événements d’audit connus.
+- Les IPN valides sont journalisés après vérification de la signature et de la référence/token; aucun hash, secret ou corps brut n’est conservé. Les IPN historiques ne sont pas reconstruits.
+- La préparation Live affiche les blocages techniques et marchands sans basculer le fournisseur. Aucun secret Live, paiement réel, migration ou paramètre distant n’a été créé ou modifié.
+- Backend complet : **149 tests passés**. Build Admin : réussi; bundle JavaScript 506,16 kB non compressé (144,40 kB gzip), avec un avertissement de taille Vite supérieur à 500 kB.
+
+Le rapport détaillé est [PAYDUNYA_PREPARATION_LIVE.md](PAYDUNYA_PREPARATION_LIVE.md). Le verdict reste **NO-GO** jusqu’au paiement Sandbox de bout en bout, aux contrôles staging et à la décision humaine séparée pour le Live.

@@ -262,3 +262,19 @@ ADB a détecté un AVD API 37. Installation de l’APK Debug réussie; processus
 - Aucun build Android/Windows Release n’a été créé; les artefacts antérieurs ne sont pas attribués au commit final.
 
 Une requête de diagnostic initiale a utilisé par erreur le nom de colonne `archived` au lieu de `archived_at`; elle a été corrigée en lecture seule. Aucun changement distant n’a eu lieu.
+
+## Préparation PayDunya Live et console — 4 novembre 2026
+
+### Tests exécutés après les changements
+
+- Backend complet : `gluck_one_backend\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider` — **149 passés, 0 échec**, 24,84 s. La suite inclut les contrôles de filtres/détail admin, la non-divulgation de secrets, le rejet des IPN invalides, l’audit des IPN signés et l’idempotence des notifications répétées.
+- Admin : `pnpm run build -- --configLoader runner --outDir <répertoire-temporaire>` — **réussi**, `tsc --noEmit`, Vite 7.3.7, 71 modules. Sorties : JavaScript 506,16 kB (144,40 kB gzip), CSS 8,23 kB (2,43 kB gzip). Vite signale que le chunk JavaScript dépasse sa limite indicative de 500 kB.
+- Le build Vite par défaut n’a pas pu écrire son fichier temporaire de configuration dans `node_modules/.vite-temp` (EPERM). Le même build a réussi avec le chargeur `runner` documenté par l’aide CLI; l’output a été écrit dans un dossier temporaire hors du dépôt.
+- Aucun paiement fournisseur, mode Live, migration distante, build de distribution ou déploiement n’a été exécuté.
+
+### À ne pas confondre avec une preuve externe
+
+- Les tests PayDunya sont automatisés et simulés : ils valident le contrat et les cas négatifs, mais ne prouvent pas qu’un compte marchand Sandbox et son IPN public fonctionnent.
+- Les indicateurs de configuration affichés en admin ne sont pas un test réseau neutre PayDunya. L’endpoint n’est pas appelé automatiquement.
+- L’historique d’événements IPN commence au déploiement de la nouvelle journalisation; il n’est pas rétroactif. L’API montre les seuls statuts existants (`pending`, `verified`, `rejected`); un statut de remboursement n’est pas implémenté.
+- La CI GitHub post-push doit être inspectée sur le SHA final; aucun résultat de workflow n’est inféré du build local.

@@ -164,6 +164,9 @@ def test_payment_provider_settings_are_super_admin_only_and_never_return_secrets
     monkeypatch.setenv("PAYDUNYA_TOKEN", "sandbox-token-test-only")
     monkeypatch.setenv("PAYDUNYA_MODE", "test")
     monkeypatch.setenv("PAYDUNYA_CURRENCY", "XOF")
+    monkeypatch.setenv("PAYDUNYA_CALLBACK_URL", "https://payments.example.test/api/v1/webhooks/paydunya")
+    monkeypatch.setenv("PAYDUNYA_RETURN_URL", "https://app.example.test/payment/return")
+    monkeypatch.setenv("PAYDUNYA_CANCEL_URL", "https://app.example.test/payment/cancel")
     settings.cache_clear()
     try:
         before = client.get("/api/v1/admin/payment-provider")
@@ -174,7 +177,19 @@ def test_payment_provider_settings_are_super_admin_only_and_never_return_secrets
         assert before.json()["environment"] == "sandbox"
         assert before.json()["credentials_configured"] is True
         assert before.json()["connection_status"] == "not_checked"
+        assert before.json()["live_mode_supported"] is False
+        assert before.json()["live_mode_enabled"] is False
+        assert before.json()["live_credentials_configured"] is False
+        assert before.json()["callback_configuration"] == {
+            "ipn_https_configured": True,
+            "return_https_configured": True,
+            "cancel_https_configured": True,
+            "public_reachability_verified": False,
+        }
+        assert before.json()["payment_counts"] == {
+            "total": 0, "pending": 0, "verified": 0, "rejected": 0}
         assert before.json()["last_checked_at"] is None
+        assert "example.test" not in before.text
         assert "sandbox-master-test-only" not in before.text
         assert "sandbox-private-test-only" not in before.text
         assert "sandbox-token-test-only" not in before.text
@@ -218,7 +233,9 @@ def test_payment_provider_settings_are_super_admin_only_and_never_return_secrets
 
 def test_ordinary_user_cannot_use_admin_supervision_routes(client):
     for path in ("/api/v1/admin/health", "/api/v1/admin/integrations",
-                 "/api/v1/admin/subscriptions", "/api/v1/admin/audit-log"):
+                 "/api/v1/admin/subscriptions", "/api/v1/admin/audit-log",
+                 "/api/v1/admin/payments",
+                 f"/api/v1/admin/payments/{uuid.uuid4()}"):
         response = client.get(path)
         assert response.status_code == 403, path
     response = client.post("/api/v1/admin/integrations/supabase/check")
@@ -238,6 +255,39 @@ def test_ordinary_user_cannot_use_admin_supervision_routes(client):
     body = {"justification": "test d’accès administrateur refusé"}
     assert client.post(f"/api/v1/admin/payments/{payment_id}/approve", json=body).status_code == 403
     assert client.post(f"/api/v1/admin/payments/{payment_id}/reject", json=body).status_code == 403
+
+
+def test_admin_payment_search_filters_and_detail_use_persisted_records(client, database):
+    admin, customer = _admin_and_customer(client, database)
+    db = database()
+    paydunya = SubscriptionPayment(user_id=customer.id, amount=3000,
+        payment_method="paydunya", reference="GLUCK-PAY-ALPHA", months=1,
+        provider_payment_id="invoice-token-test", status=PaymentStatus.pending)
+    yenga = SubscriptionPayment(user_id=customer.id, amount=2500,
+        payment_method="yengapay", reference="YENGA-PAY-BETA", months=1,
+        status=PaymentStatus.rejected)
+    db.add_all([paydunya, yenga])
+    db.flush()
+    db.add(AdminAuditLog(actor_id=admin.id, action="payment.test_event",
+        target_id=str(paydunya.id), justification="Événement de test."))
+    paydunya_id = paydunya.id
+    db.commit()
+    db.close()
+
+    response = client.get("/api/v1/admin/payments?status=pending&payment_method=paydunya&reference=ALPHA")
+    assert response.status_code == 200, response.text
+    assert len(response.json()) == 1
+    assert response.json()[0]["reference"] == "GLUCK-PAY-ALPHA"
+    assert response.json()[0]["workspace_id"] is None
+    assert "provider_transaction_id" not in response.json()[0]
+    assert client.get("/api/v1/admin/payments?payment_method=unknown").json() == []
+
+    detail = client.get(f"/api/v1/admin/payments/{paydunya_id}")
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["provider_transaction_id"] == "invoice-token-test"
+    assert detail.json()["ipn_event_history_complete"] is False
+    assert detail.json()["audit_events"][0]["action"] == "payment.test_event"
+    assert "checkout_url" not in detail.json()
 
 
 def test_admin_can_read_subscription_list_and_audit_log(client, database):

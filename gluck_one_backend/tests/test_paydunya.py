@@ -10,7 +10,7 @@ from pydantic import ValidationError
 from sqlalchemy import func, select
 
 from app.config import settings
-from app.models import (PaymentProviderSetting, PaymentStatus, Profile, Subscription, SubscriptionPayment,
+from app.models import (AdminAuditLog, PaymentProviderSetting, PaymentStatus, Profile, Subscription, SubscriptionPayment,
                         SubscriptionPlan, WorkspaceMember)
 from app.paydunya import (SANDBOX_API, PayDunyaError, amount_matches,
                           confirm_invoice, create_invoice, valid_checkout_url,
@@ -276,10 +276,14 @@ def test_paydunya_ipn_rejects_bad_hash_and_confirmed_amount_mismatch(
         plan_snapshot={"code": "basic", "features": {}}, status=PaymentStatus.pending))
     db.commit()
     db.close()
-    data = {"hash": "bad", "invoice": {"token": "test"},
+    data = {"hash": "bad", "status": "completed", "invoice": {"token": "test"},
         "custom_data": {"gluck_reference": reference}}
     bad = client.post("/api/v1/webhooks/paydunya", data={"data": json.dumps(data)})
     assert bad.status_code == 401
+    db = database()
+    assert db.scalar(select(func.count()).select_from(AdminAuditLog).where(
+        AdminAuditLog.action == "payment.paydunya_ipn_received")) == 0
+    db.close()
 
     good_hash = hashlib.sha512(b"sandbox-master-secret").hexdigest()
     data["hash"] = good_hash
@@ -303,5 +307,57 @@ def test_paydunya_ipn_rejects_bad_hash_and_confirmed_amount_mismatch(
     assert persisted.status is PaymentStatus.pending
     assert db.scalar(select(func.count()).select_from(Subscription).where(
         Subscription.workspace_id == workspace_id)) == 0
+    ipn_event = db.scalar(select(AdminAuditLog).where(
+        AdminAuditLog.action == "payment.paydunya_ipn_received"))
+    assert ipn_event is not None
+    assert ipn_event.target_id == str(persisted.id)
+    assert ipn_event.new_value == {"notification_status": "completed"}
+    db.close()
+    settings.cache_clear()
+
+
+def test_authenticated_repeated_paydunya_ipn_is_audited_but_activates_once(
+        client, database, monkeypatch):
+    _configure(monkeypatch)
+    db = database()
+    owner = client.current_user
+    workspace = ensure_personal_workspace(owner.id, "GLUCK Test", db)
+    workspace_id = workspace.id
+    reference = f"GLUCK-{uuid.uuid4()}"
+    db.add(_plan_row())
+    payment = SubscriptionPayment(user_id=owner.id, created_by=owner.id,
+        workspace_id=workspace_id, amount=3000, payment_method="paydunya",
+        reference=reference, plan_code="basic", months=1, provider_payment_id="test",
+        plan_snapshot={"code": "basic", "features": {}}, status=PaymentStatus.pending)
+    db.add(payment)
+    db.commit()
+    db.close()
+
+    async def completed(_token):
+        return {"response_code": "00", "status": "completed",
+            "invoice": {"token": "test", "total_amount": 3000},
+            "custom_data": {"gluck_reference": reference,
+                "gluck_workspace_id": str(workspace_id), "gluck_plan_code": "basic",
+                "gluck_months": 1, "gluck_currency": "XOF"}}
+
+    monkeypatch.setattr("app.payment_routes.confirm_invoice", completed)
+    signed_data = {"hash": hashlib.sha512(b"sandbox-master-secret").hexdigest(),
+        "status": "completed", "invoice": {"token": "test"},
+        "custom_data": {"gluck_reference": reference}}
+    encoded = urlencode({"data": json.dumps(signed_data)})
+    headers = {"content-type": "application/x-www-form-urlencoded"}
+
+    first = client.post("/api/v1/webhooks/paydunya", content=encoded, headers=headers)
+    second = client.post("/api/v1/webhooks/paydunya", content=encoded, headers=headers)
+    assert first.status_code == 200 and first.json()["processed"] is True
+    assert second.status_code == 200 and second.json()["duplicate"] is True
+
+    db = database()
+    assert db.scalar(select(func.count()).select_from(Subscription).where(
+        Subscription.workspace_id == workspace_id)) == 1
+    assert db.scalar(select(func.count()).select_from(AdminAuditLog).where(
+        AdminAuditLog.action == "payment.paydunya_ipn_received")) == 2
+    assert db.scalar(select(func.count()).select_from(AdminAuditLog).where(
+        AdminAuditLog.action == "payment.paydunya_verified")) == 1
     db.close()
     settings.cache_clear()

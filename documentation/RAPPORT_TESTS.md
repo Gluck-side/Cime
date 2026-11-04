@@ -292,3 +292,8 @@ Le workflow GitHub Actions `quality` **#23** a terminé avec succès sur `d1847e
 En local sur ce même contenu, la suite backend compte 149 succès; le build Admin `tsc --noEmit`/Vite réussit avec le chargeur runner. Vite signale un bundle JS de 506,16 kB (144,40 kB gzip), légèrement supérieur au seuil indicatif de 500 kB. Le build Vite par défaut a échoué sur un EPERM d'écriture du fichier temporaire; le build runner a réussi dans un dossier temporaire hors dépôt.
 
 Ces jobs ne testent ni le projet Supabase distant, ni Auth/RLS, ni sauvegarde/restauration, ni un paiement marchand PayDunya Sandbox, ni l'installation E2E Android/Windows. Aucun paiement réel ou déploiement n'a été fait.
+
+
+## Couverture XOF PayDunya — 4 novembre 2026
+
+Un cas négatif automatisé rejette maintenant une réponse de confirmation portant explicitement `currency=USD`. La documentation HTTP/JSON PayDunya ne garantit pas un champ devise obligatoire dans l’exemple de confirmation. Pour les réponses qui l’omettent, seul le paramètre serveur XOF est contrôlé; l’unité réellement rattachée au compte marchand doit être confirmée dans PayDunya avant tout essai commercial. Ce point reste non validé par un test fournisseur.

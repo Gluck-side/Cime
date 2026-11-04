@@ -144,6 +144,27 @@ def test_confirm_invoice_uses_provider_status_endpoint_and_checks_hash(monkeypat
   asyncio.run(run())
 
 
+def test_confirm_invoice_rejects_explicit_non_xof_currency(monkeypatch):
+  async def run():
+    _configure(monkeypatch)
+    expected_hash = hashlib.sha512(b"sandbox-master-secret").hexdigest()
+
+    class FakeClient:
+        def __init__(self, timeout): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *_args): return None
+        async def get(self, _url, headers):
+            assert headers["PAYDUNYA-MASTER-KEY"] == "sandbox-master-secret"
+            return httpx.Response(200, json={"response_code": "00", "hash": expected_hash,
+                "status": "completed", "invoice": {
+                    "token": "test", "total_amount": 3000, "currency": "USD"}})
+
+    monkeypatch.setattr("app.paydunya.httpx.AsyncClient", FakeClient)
+    with pytest.raises(PayDunyaError, match="devise"):
+        await confirm_invoice("test")
+    settings.cache_clear()
+  asyncio.run(run())
+
 def test_paydunya_payment_intent_is_workspace_scoped_and_reuses_pending_invoice(
         client, database, monkeypatch):
     _configure(monkeypatch)

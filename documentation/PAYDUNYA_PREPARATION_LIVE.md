@@ -91,3 +91,10 @@ La console n’affirme pas enregistrer les erreurs du prestataire : aucun journa
 Le code de contrôle PayDunya a été publié sur `stabilisation/preproduction` au commit `d1847ecefeb0aa064d0f236e6f0c9a0824666e4d`. Le workflow [quality #23](https://github.com/Gluck-side/GLUCK-ONE/actions/runs/41793803676) est vert : tests/audit backend, build/audit Admin, analyse/tests Flutter et Gitleaks. Les 149 tests backend locaux et le build Admin local sont également réussis.
 
 Cette preuve concerne le code et la CI uniquement. Elle ne valide pas la connexion au compte marchand, un IPN public, une transaction Sandbox, l’environnement Supabase, une sauvegarde, ni le mode Live. Le mode Live demeure non pris en charge et désactivé; la PR #1 reste ouverte et non fusionnée.
+
+
+## Limite de vérification de la devise — 4 novembre 2026
+
+La réponse de confirmation HTTP/JSON montrée dans la documentation PayDunya expose le montant, le mode et le statut, mais ne documente pas un champ devise obligatoire. Le backend impose `PAYDUNYA_CURRENCY=XOF` et rejette toute devise différente si PayDunya en renvoie une; en l’absence du champ, la réponse ne permet pas de prouver la devise transaction par transaction. La confirmation que l’application et le compte marchand PayDunya facturent bien en XOF reste donc une vérification obligatoire du représentant marchand. Un test négatif automatisé confirme qu’une devise explicitement renvoyée comme USD est rejetée; il est simulé et n’appelle pas le fournisseur.
+
+Référence : [documentation PayDunya HTTP/JSON — réponse de confirmation](https://developers.paydunya.com/doc/FR/http_json).

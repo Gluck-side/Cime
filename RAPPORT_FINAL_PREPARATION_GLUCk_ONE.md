@@ -239,3 +239,8 @@ Le commit `d1847ecefeb0aa064d0f236e6f0c9a0824666e4d` est le HEAD de `stabilisati
 Le workflow `quality` **#23** ([run 41793803676](https://github.com/Gluck-side/GLUCK-ONE/actions/runs/41793803676)) est terminé avec succès sur ce SHA. Les quatre jobs sont verts : tests/audit Python, build/audit Admin, analyse/tests Flutter et scan Gitleaks. La [PR #1](https://github.com/Gluck-side/GLUCK-ONE/pull/1) est ouverte, non fusionnée, vers `main`.
 
 La CI ne couvre pas une migration Supabase, les tests Auth/RLS sur le staging réel, une restauration, un paiement marchand PayDunya Sandbox, ni les essais E2E sur appareils. Aucun déploiement ni paiement réel n'a été fait. **Verdict maintenu : NO-GO commercial** tant que ces preuves et les validations marchandes requises manquent.
+
+
+### Réserve financière — devise de confirmation PayDunya
+
+Le test ajouté rejette une devise explicitement incompatible. Cependant, l’exemple officiel de confirmation PayDunya ne garantit pas de champ devise obligatoire; lorsque ce champ manque, le backend dépend du réglage XOF configuré et de la devise réelle du compte marchand. Le représentant habilité doit confirmer XOF dans PayDunya avant le paiement Sandbox, et cette vérification doit figurer dans le dossier de préproduction. La console ne doit pas présenter la devise comme confirmée par transaction sans champ fournisseur ou preuve équivalente.

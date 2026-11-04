@@ -244,3 +244,10 @@ La CI ne couvre pas une migration Supabase, les tests Auth/RLS sur le staging r�
 ### Réserve financière — devise de confirmation PayDunya
 
 Le test ajouté rejette une devise explicitement incompatible. Cependant, l’exemple officiel de confirmation PayDunya ne garantit pas de champ devise obligatoire; lorsque ce champ manque, le backend dépend du réglage XOF configuré et de la devise réelle du compte marchand. Le représentant habilité doit confirmer XOF dans PayDunya avant le paiement Sandbox, et cette vérification doit figurer dans le dossier de préproduction. La console ne doit pas présenter la devise comme confirmée par transaction sans champ fournisseur ou preuve équivalente.
+
+
+## Preuve CI finale après le test de devise — 4 novembre 2026
+
+Le commit de code/tests `ffb5cf0a051a4511735b01ad10e06417ad2c766e` est le HEAD vérifié de `stabilisation/preproduction`. GitHub Actions [quality #27](https://github.com/Gluck-side/GLUCK-ONE/actions/runs/41799122249) a réussi : Python/tests et sécurité, build/audit Admin, analyse/tests Flutter et Gitleaks. Il comprend le cas négatif qui rejette une devise PayDunya explicitement différente de XOF. Le checkout local est aligné et propre. La PR #1 reste ouverte, non fusionnée.
+
+Le test PayDunya ciblé local a affiché 13 réussites, mais la commande PowerShell ne s’est pas terminée normalement; seul le run CI est retenu comme validation propre de ce test. Le verdict commercial reste NO-GO : staging/Auth/RLS/restauration, paiement marchand Sandbox et confirmation XOF du compte restent requis.

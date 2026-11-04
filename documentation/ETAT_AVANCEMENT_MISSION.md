@@ -164,3 +164,8 @@ Le rapport détaillé est [PAYDUNYA_PREPARATION_LIVE.md](PAYDUNYA_PREPARATION_LI
 Le commit `d1847ecefeb0aa064d0f236e6f0c9a0824666e4d` est vérifié comme HEAD distant et local de `stabilisation/preproduction`; index et arbre de travail propres. Le workflow quality [#23](https://github.com/Gluck-side/GLUCK-ONE/actions/runs/41793803676) a réussi sur ce SHA avec les quatre jobs Python, Admin, Flutter et Gitleaks. La PR #1 reste ouverte et non fusionnée. Git Credential Manager local est toujours bloqué; le contrôle distant et l'alignement de la référence locale ont été effectués via le connecteur GitHub sans force-push.
 
 Cette validation clôt le contrôle CI du commit. Elle ne remplace pas les essais Supabase Auth/RLS/restauration, le parcours PayDunya Sandbox réel, ni les tests E2E sur Android/Windows. Le verdict reste **NO-GO commercial**.
+
+
+## Dernière validation du code PayDunya — 4 novembre 2026
+
+Sur `ffb5cf0a051a4511735b01ad10e06417ad2c766e`, le run GitHub Actions [quality #27](https://github.com/Gluck-side/GLUCK-ONE/actions/runs/41799122249) a réussi pour Python, Admin, Flutter et Gitleaks. Il valide également le nouveau test de refus d’une devise PayDunya incompatible avec XOF. La PR #1 reste ouverte et non fusionnée. Les validations staging, marchandes et E2E restent ouvertes; verdict **NO-GO commercial**.

@@ -235,3 +235,8 @@ Il n’est pas possible de garantir que toutes les futures interventions seront 
 ## Mise à jour après vérification CI — 4 novembre 2026
 
 Le contrôle CI ne nécessite plus d'action humaine : le run `quality` [#23](https://github.com/Gluck-side/GLUCK-ONE/actions/runs/41793803676) a réussi sur le HEAD `d1847ecefeb0aa064d0f236e6f0c9a0824666e4d`; les quatre jobs Python, Admin, Flutter et Gitleaks sont verts. La PR #1 reste à examiner par le propriétaire et n'a pas été fusionnée. Les actions Supabase, marchand PayDunya, appareils et quota DISCOVERY listées ci-dessus restent ouvertes; elles ne peuvent pas toutes être remplacées par une action dans la Salle de Supercontrôle.
+
+
+## État CI final — 4 novembre 2026
+
+Aucune action humaine ne reste requise pour la CI du code/test candidat : le run [quality #27](https://github.com/Gluck-side/GLUCK-ONE/actions/runs/41799122249) est vert sur `ffb5cf0a051a4511735b01ad10e06417ad2c766e`. La revue et la fusion éventuelle de la PR #1 restent une décision du propriétaire. Les accès Supabase staging, les formalités et l’essai Sandbox PayDunya, les tests sur appareils et les validations commerciales exigent toujours des actions hors de la Salle de Supercontrôle.

@@ -297,3 +297,8 @@ Ces jobs ne testent ni le projet Supabase distant, ni Auth/RLS, ni sauvegarde/re
 ## Couverture XOF PayDunya — 4 novembre 2026
 
 Un cas négatif automatisé rejette maintenant une réponse de confirmation portant explicitement `currency=USD`. La documentation HTTP/JSON PayDunya ne garantit pas un champ devise obligatoire dans l’exemple de confirmation. Pour les réponses qui l’omettent, seul le paramètre serveur XOF est contrôlé; l’unité réellement rattachée au compte marchand doit être confirmée dans PayDunya avant tout essai commercial. Ce point reste non validé par un test fournisseur.
+
+
+## Vérification finale du test de devise et CI — 4 novembre 2026
+
+Le test `test_confirm_invoice_rejects_explicit_non_xof_currency` est inclus dans le commit `ffb5cf0a051a4511735b01ad10e06417ad2c766e`. GitHub Actions [quality #27](https://github.com/Gluck-side/GLUCK-ONE/actions/runs/41799122249) a terminé avec succès sur ce commit : tests/audit Python, audit/build Admin, analyse/tests Flutter et Gitleaks sont verts. L’exécution locale ciblée a affiché `13 passed`, mais le processus PowerShell ne s’est pas fermé normalement; elle n’est pas retenue comme validation propre. Le run CI complet est la preuve retenue. Il ne réalise aucun paiement Sandbox et ne confirme pas la devise du compte marchand.

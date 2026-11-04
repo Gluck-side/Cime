@@ -98,3 +98,8 @@ Cette preuve concerne le code et la CI uniquement. Elle ne valide pas la connexi
 La réponse de confirmation HTTP/JSON montrée dans la documentation PayDunya expose le montant, le mode et le statut, mais ne documente pas un champ devise obligatoire. Le backend impose `PAYDUNYA_CURRENCY=XOF` et rejette toute devise différente si PayDunya en renvoie une; en l’absence du champ, la réponse ne permet pas de prouver la devise transaction par transaction. La confirmation que l’application et le compte marchand PayDunya facturent bien en XOF reste donc une vérification obligatoire du représentant marchand. Un test négatif automatisé confirme qu’une devise explicitement renvoyée comme USD est rejetée; il est simulé et n’appelle pas le fournisseur.
 
 Référence : [documentation PayDunya HTTP/JSON — réponse de confirmation](https://developers.paydunya.com/doc/FR/http_json).
+
+
+## Test devise et CI finale — 4 novembre 2026
+
+Le test négatif de devise explicite incompatible (`USD`) est présent dans `tests/test_paydunya.py` et vérifié par le run [GitHub Actions quality #27](https://github.com/Gluck-side/GLUCK-ONE/actions/runs/41799122249), réussi sur `ffb5cf0a051a4511735b01ad10e06417ad2c766e`. Les jobs Python/sécurité, Admin, Flutter et Gitleaks sont verts. Ceci reste un test simulé : l’exemple officiel de réponse HTTP/JSON ne garantit pas un champ devise obligatoire, donc le représentant marchand doit confirmer XOF dans le compte PayDunya. Aucun essai réel Sandbox ou Live n’a été réalisé.

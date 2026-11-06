@@ -464,24 +464,35 @@ def list_users(admin: AdminProfile, db: Session = Depends(get_db), limit: int = 
 @router.get("/admin/workspaces")
 def list_workspaces_admin(admin: AdminProfile, db: Session = Depends(get_db), limit: int = 200):
     limit = max(1, min(limit, 500))
-    rows = db.scalars(select(Workspace).order_by(Workspace.created_at.desc()).limit(limit)).all()
+    rows = db.execute(select(Workspace, Profile)
+        .join(Profile, Profile.id == Workspace.owner_user_id)
+        .order_by(Workspace.created_at.desc(), Workspace.id.desc())
+        .limit(limit)).all()
     result = []
     now = datetime.now(timezone.utc)
-    for workspace in rows:
+    workspace_ids = [workspace.id for workspace, _owner in rows]
+    active_members_by_workspace = {}
+    pending_invitations_by_workspace = {}
+    if workspace_ids:
+        active_members_by_workspace = dict(db.execute(
+            select(WorkspaceMember.workspace_id, func.count())
+            .where(WorkspaceMember.workspace_id.in_(workspace_ids),
+                   WorkspaceMember.status == "active")
+            .group_by(WorkspaceMember.workspace_id)).all())
+        pending_invitations_by_workspace = dict(db.execute(
+            select(WorkspaceInvitation.workspace_id, func.count())
+            .where(WorkspaceInvitation.workspace_id.in_(workspace_ids),
+                   WorkspaceInvitation.status == "pending",
+                   WorkspaceInvitation.expires_at > now)
+            .group_by(WorkspaceInvitation.workspace_id)).all())
+    for workspace, owner in rows:
         state = state_for_workspace(workspace.id, db)
-        owner = db.get(Profile, workspace.owner_user_id)
-        active_members = db.scalar(select(func.count()).select_from(WorkspaceMember).where(
-            WorkspaceMember.workspace_id == workspace.id,
-            WorkspaceMember.status == "active")) or 0
-        pending_invitations = db.scalar(select(func.count()).select_from(WorkspaceInvitation).where(
-            WorkspaceInvitation.workspace_id == workspace.id,
-            WorkspaceInvitation.status == "pending",
-            WorkspaceInvitation.expires_at > now)) or 0
         result.append({"id": str(workspace.id), "name": workspace.name,
             "type": workspace.workspace_type, "owner_user_id": str(workspace.owner_user_id),
-            "owner_name": owner.full_name if owner else None,
-            "owner_phone": owner.phone_number if owner else None,
-            "active_members": active_members, "pending_invitations": pending_invitations,
+            "owner_name": owner.full_name,
+            "owner_phone": owner.phone_number,
+            "active_members": active_members_by_workspace.get(workspace.id, 0),
+            "pending_invitations": pending_invitations_by_workspace.get(workspace.id, 0),
             "plan_code": state.plan.code, "subscription_status": state.status,
             "max_members": state.plan.max_members,
             "owner_counts_toward_member_limit": state.plan.owner_counts_toward_member_limit})
@@ -513,7 +524,8 @@ def list_subscription_payments(admin: AdminProfile, db: Session = Depends(get_db
         statement = statement.where(SubscriptionPayment.created_at >= created_from)
     if created_to is not None:
         statement = statement.where(SubscriptionPayment.created_at <= created_to)
-    rows = db.execute(statement.order_by(SubscriptionPayment.created_at.desc())
+    rows = db.execute(statement.order_by(SubscriptionPayment.created_at.desc(),
+        SubscriptionPayment.id.desc())
         .offset(offset).limit(limit)).all()
     return [{"id": str(payment.id), "user_id": str(user.id),
         "full_name": user.full_name, "phone_number": user.phone_number,

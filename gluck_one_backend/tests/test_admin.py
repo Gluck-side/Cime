@@ -50,8 +50,8 @@ def test_admin_workspace_supervision_is_role_protected(client, database):
     row = next(item for item in response.json() if item["id"] == created.json()["id"])
     assert row["active_members"] == 1
     assert row["pending_invitations"] == 0
-    assert row["max_members"] == 2
-    assert row["owner_counts_toward_member_limit"] is True
+    assert row["max_members"] is None
+    assert row["owner_counts_toward_member_limit"] is None
 
 
 def test_admin_can_update_plan_activate_customer_and_audit(client, database):

@@ -2,13 +2,41 @@ import hashlib
 import uuid
 from datetime import datetime, timedelta, timezone
 
+import pytest
+from fastapi import HTTPException
 from app.auth import current_profile
 from app.main import app
 from app.models import (Product, Profile, Workspace, WorkspaceMember,
                         WorkspaceRolePermission, WorkspaceSettings, WorkspaceType,
                         Subscription, SubscriptionPlan, SubscriptionStatus, Role,
                         WorkspaceInvitation, AdminAuditLog)
-from app.workspace_routes import ROLE_PERMISSIONS
+from app.workspace_routes import (ROLE_PERMISSIONS, WorkspaceCreate,
+                                  create_workspace, ensure_personal_workspace)
+
+
+def _enable_basic_multi_workspace(client, database):
+    user = client.app.dependency_overrides[current_profile]()
+    workspaces = client.get("/api/v1/workspaces").json()
+    personal = next(row for row in workspaces if row["type"] == "personal")
+    db = database()
+    workspace_id = uuid.UUID(personal["id"])
+    existing = db.query(Subscription).filter_by(workspace_id=workspace_id).first()
+    if existing is None:
+        db.add(Subscription(user_id=user.id, workspace_id=workspace_id,
+            plan_code="basic", status=SubscriptionStatus.active,
+            started_at=datetime.now(timezone.utc)-timedelta(days=1),
+            expires_at=datetime.now(timezone.utc)+timedelta(days=30), grace_days=0))
+        db.commit()
+    db.close()
+
+
+def _create_workspace(client, database, name, workspace_type="business"):
+    _enable_basic_multi_workspace(client, database)
+    response = client.post("/api/v1/workspaces", json={
+        "name": name, "workspace_type": workspace_type,
+    })
+    assert response.status_code == 201, response.text
+    return response.json()
 
 
 def _set_workspace_seats(database, client, workspace_id: str, *, limit: int,
@@ -32,10 +60,14 @@ def _set_workspace_seats(database, client, workspace_id: str, *, limit: int,
     db.close()
 
 
-def test_new_user_gets_a_private_workspace_and_can_create_another(client):
+def test_new_user_gets_a_private_workspace_and_can_create_another(client, database):
     response = client.get("/api/v1/workspaces")
     assert response.status_code == 200
     personal = next(row for row in response.json() if row["type"] == "personal")
+    denied = client.post("/api/v1/workspaces", json={"name": "Boutique A"})
+    assert denied.status_code == 403
+    assert denied.json()["detail"]["feature"] == "multi_workspace"
+    _enable_basic_multi_workspace(client, database)
     created = client.post("/api/v1/workspaces", json={"name": "Boutique A"})
     assert created.status_code == 201, created.text
     assert created.json()["type"] == "business"
@@ -43,8 +75,103 @@ def test_new_user_gets_a_private_workspace_and_can_create_another(client):
     assert {row["id"] for row in listed} == {personal["id"], created.json()["id"]}
 
 
+@pytest.mark.parametrize(
+    ("workspace_type", "name"),
+    [
+        ("business", "Commerce test"),
+        ("family", "Famille test"),
+        ("agriculture", "Ferme test"),
+        ("livestock", "Élevage test"),
+    ],
+)
+def test_user_can_create_supported_workspace_types(client, database, workspace_type, name):
+    _enable_basic_multi_workspace(client, database)
+    response = client.post(
+        "/api/v1/workspaces",
+        json={"name": name, "workspace_type": workspace_type},
+    )
+
+    assert response.status_code == 201, response.text
+    assert response.json()["type"] == workspace_type
+    listed = client.get("/api/v1/workspaces")
+    assert any(row["id"] == response.json()["id"] for row in listed.json())
+
+
+def test_multi_workspace_creation_requires_basic_entitlement_and_respects_admin_toggle(database):
+    db = database()
+    user = Profile(id=uuid.uuid4(), full_name="Compte multi-espace")
+    db.add(user)
+    db.commit()
+    personal = ensure_personal_workspace(user.id, user.full_name, db)
+    with pytest.raises(HTTPException) as discovery_denied:
+        create_workspace(WorkspaceCreate(name="Ferme découverte", workspace_type="agriculture"),
+                         user, db)
+    assert discovery_denied.value.status_code == 403
+    assert discovery_denied.value.detail["feature"] == "multi_workspace"
+
+    basic = SubscriptionPlan(code="basic", label="Basique", monthly_price=3000,
+        max_products=25, max_operations_month=150, max_open_credits=15,
+        history_days=3650, voice_minutes=60, max_members=2,
+        owner_counts_toward_member_limit=True, features={
+            "multi_workspace": True, "workspace_restaurant": True,
+            "workspace_hospitality": True, "workspace_import_export": True}, active=True)
+    db.add(basic)
+    db.flush()
+    db.add(Subscription(workspace_id=personal.id, user_id=user.id, plan_code="basic",
+        status=SubscriptionStatus.active, started_at=datetime.now(timezone.utc)-timedelta(days=1),
+        expires_at=datetime.now(timezone.utc)+timedelta(days=30), grace_days=0))
+    db.commit()
+
+    for workspace_type in ("business", "family", "agriculture", "livestock"):
+        created = create_workspace(WorkspaceCreate(
+            name=f"Espace {workspace_type}", workspace_type=workspace_type), user, db)
+        assert created["type"] == workspace_type
+    for workspace_type, feature in (
+            ("restaurant", "workspace_restaurant"),
+            ("hospitality", "workspace_hospitality"),
+            ("import_export", "workspace_import_export")):
+        with pytest.raises(HTTPException) as basic_denied:
+            create_workspace(WorkspaceCreate(name=f"Espace {workspace_type}",
+                workspace_type=workspace_type), user, db)
+        assert basic_denied.value.status_code == 403
+        assert basic_denied.value.detail["feature"] == feature
+
+    standard = SubscriptionPlan(code="standard", label="Standard", description="",
+        monthly_price=7500, billing_period="monthly", period_months=1, sort_order=20,
+        max_products=60, max_operations_month=500, max_open_credits=25,
+        history_days=3650, voice_minutes=160, max_members=5,
+        owner_counts_toward_member_limit=True,
+        features={"multi_workspace": True, "workspace_restaurant": True,
+            "workspace_hospitality": True, "workspace_import_export": True}, active=True)
+    db.add(standard)
+    db.flush()
+    standard_started = datetime.now(timezone.utc)
+    db.add(Subscription(workspace_id=personal.id, user_id=user.id, plan_code="standard",
+        status=SubscriptionStatus.active, started_at=standard_started,
+        expires_at=standard_started+timedelta(days=30), grace_days=0))
+    db.commit()
+    for workspace_type in ("restaurant", "hospitality", "import_export"):
+        created = create_workspace(WorkspaceCreate(
+            name=f"Espace {workspace_type}", workspace_type=workspace_type), user, db)
+        assert created["type"] == workspace_type
+
+    standard.features = {**standard.features, "workspace_hospitality": False}
+    db.commit()
+    with pytest.raises(HTTPException) as hospitality_denied:
+        create_workspace(WorkspaceCreate(name="Hôtel bloqué", workspace_type="hospitality"),
+                         user, db)
+    assert hospitality_denied.value.detail["feature"] == "workspace_hospitality"
+    standard.features = {**standard.features, "multi_workspace": False}
+    db.commit()
+    with pytest.raises(HTTPException) as multi_denied:
+        create_workspace(WorkspaceCreate(name="Commerce bloqué", workspace_type="business"),
+                         user, db)
+    assert multi_denied.value.detail["feature"] == "multi_workspace"
+    db.close()
+
+
 def test_workspace_data_is_shared_only_with_active_authorized_members(client, database):
-    workspace_id = client.post("/api/v1/workspaces", json={"name": "Boutique partagée"}).json()["id"]
+    workspace_id = _create_workspace(client, database, "Boutique partagée")["id"]
     headers = {"X-Workspace-ID": workspace_id}
     created = client.post("/api/v1/products", headers=headers, json={
         "name": "Riz", "unit": "sac", "purchase_price": 100,
@@ -73,7 +200,7 @@ def test_workspace_data_is_shared_only_with_active_authorized_members(client, da
 
 
 def test_cashier_can_record_shared_sale_without_broad_product_read(client, database):
-    workspace_id = client.post("/api/v1/workspaces", json={"name": "Boutique ventes"}).json()["id"]
+    workspace_id = _create_workspace(client, database, "Boutique ventes")["id"]
     headers = {"X-Workspace-ID": workspace_id}
     product = client.post("/api/v1/products", headers=headers, json={
         "name": "Huile", "unit": "bouteille", "purchase_price": 200,
@@ -113,7 +240,7 @@ def test_cashier_can_record_shared_sale_without_broad_product_read(client, datab
 
 
 def test_removed_membership_is_revoked_on_next_request(client, database):
-    workspace_id = client.post("/api/v1/workspaces", json={"name": "Espace révocable"}).json()["id"]
+    workspace_id = _create_workspace(client, database, "Espace révocable")["id"]
     member = Profile(id=uuid.uuid4())
     db = database()
     db.add(member)
@@ -133,7 +260,7 @@ def test_removed_membership_is_revoked_on_next_request(client, database):
 
 
 def test_sync_push_and_pull_are_scoped_to_selected_workspace(client, database):
-    workspace_id = client.post("/api/v1/workspaces", json={"name": "Espace synchronisé"}).json()["id"]
+    workspace_id = _create_workspace(client, database, "Espace synchronisé")["id"]
     manager = Profile(id=uuid.uuid4())
     db = database()
     db.add(manager)
@@ -162,7 +289,7 @@ def test_sync_push_and_pull_are_scoped_to_selected_workspace(client, database):
 
 
 def test_manual_subscription_request_and_approval_are_bound_to_workspace(client, database):
-    workspace_id = client.post("/api/v1/workspaces", json={"name": "Entreprise abonnée"}).json()["id"]
+    workspace_id = _create_workspace(client, database, "Entreprise abonnée")["id"]
     headers = {"X-Workspace-ID": workspace_id}
     request = client.post("/api/v1/subscription/payment-requests", headers=headers, json={
         "plan_code": "basic", "months": 1, "amount": 3000,
@@ -188,7 +315,7 @@ def test_manual_subscription_request_and_approval_are_bound_to_workspace(client,
 
 
 def test_non_member_and_suspended_member_cannot_select_workspace(client, database):
-    workspace_id = client.post("/api/v1/workspaces", json={"name": "Espace privé"}).json()["id"]
+    workspace_id = _create_workspace(client, database, "Espace privé")["id"]
     headers = {"X-Workspace-ID": workspace_id}
     outsider = Profile(id=uuid.uuid4())
     db = database()
@@ -213,9 +340,9 @@ def test_non_member_and_suspended_member_cannot_select_workspace(client, databas
         app.dependency_overrides[current_profile] = lambda: client.current_user
 
 
-def test_workspace_header_cannot_move_product_between_tenants(client):
-    first = client.post("/api/v1/workspaces", json={"name": "Espace A"}).json()["id"]
-    second = client.post("/api/v1/workspaces", json={"name": "Espace B"}).json()["id"]
+def test_workspace_header_cannot_move_product_between_tenants(client, database):
+    first = _create_workspace(client, database, "Espace A")["id"]
+    second = _create_workspace(client, database, "Espace B")["id"]
     product = client.post("/api/v1/products", headers={"X-Workspace-ID": first}, json={
         "name": "Produit A", "unit": "pièce", "purchase_price": 1,
         "retail_price": 2, "stock_quantity": "3"}).json()
@@ -240,8 +367,8 @@ def test_workspace_role_permissions_match_seeded_rls_contract(client, database):
     db.close()
 
 
-def test_member_seat_quota_fails_closed_until_plan_and_owner_rule_are_configured(client):
-    workspace_id = client.post("/api/v1/workspaces", json={"name": "Invitations verrouillées"}).json()["id"]
+def test_member_seat_quota_fails_closed_until_plan_and_owner_rule_are_configured(client, database):
+    workspace_id = _create_workspace(client, database, "Invitations verrouillées")["id"]
     response = client.post(f"/api/v1/workspaces/{workspace_id}/invitations", json={
         "phone_number": "+22670000001", "role": "seller"})
     assert response.status_code == 409
@@ -254,7 +381,7 @@ def test_member_seat_quota_fails_closed_until_plan_and_owner_rule_are_configured
 
 
 def test_pending_invitations_reserve_seats_and_limit_is_checked_on_server(client, database):
-    workspace_id = client.post("/api/v1/workspaces", json={"name": "Quota d’équipe"}).json()["id"]
+    workspace_id = _create_workspace(client, database, "Quota d’équipe")["id"]
     _set_workspace_seats(database, client, workspace_id, limit=2, owner_included=True)
     created = client.post(f"/api/v1/workspaces/{workspace_id}/invitations", json={
         "phone_number": "+22670000001", "role": "seller"})
@@ -279,7 +406,7 @@ def test_pending_invitations_reserve_seats_and_limit_is_checked_on_server(client
 
 
 def test_invitation_acceptance_revocation_and_leaving_preserve_personal_account(client, database):
-    workspace_id = client.post("/api/v1/workspaces", json={"name": "Entreprise invitation"}).json()["id"]
+    workspace_id = _create_workspace(client, database, "Entreprise invitation")["id"]
     _set_workspace_seats(database, client, workspace_id, limit=2, owner_included=True)
     invited = Profile(id=uuid.uuid4(), phone_number="+22670112233", full_name="Membre invité")
     db = database(); db.add(invited); db.commit(); db.close()
@@ -319,7 +446,7 @@ def test_invitation_acceptance_revocation_and_leaving_preserve_personal_account(
 
 
 def test_invitation_rejection_expiry_renewal_and_revocation(client, database):
-    workspace_id = client.post("/api/v1/workspaces", json={"name": "Cycle des invitations"}).json()["id"]
+    workspace_id = _create_workspace(client, database, "Cycle des invitations")["id"]
     _set_workspace_seats(database, client, workspace_id, limit=5, owner_included=False)
 
     def create(phone):
@@ -364,8 +491,8 @@ def test_invitation_rejection_expiry_renewal_and_revocation(client, database):
 
 
 def test_user_has_independent_roles_in_two_workspaces_and_revocation_is_local(client, database):
-    first = client.post("/api/v1/workspaces", json={"name": "Rôle vendeur"}).json()["id"]
-    second = client.post("/api/v1/workspaces", json={"name": "Rôle consultation"}).json()["id"]
+    first = _create_workspace(client, database, "Rôle vendeur")["id"]
+    second = _create_workspace(client, database, "Rôle consultation")["id"]
     _set_workspace_seats(database, client, first, limit=3)
     _set_workspace_seats(database, client, second, limit=3)
     person = Profile(id=uuid.uuid4(), phone_number="+22670223344")
@@ -396,7 +523,7 @@ def test_user_has_independent_roles_in_two_workspaces_and_revocation_is_local(cl
 
 
 def test_invitation_identity_permissions_and_owner_protection(client, database):
-    workspace_id = client.post("/api/v1/workspaces", json={"name": "Sécurité invitations"}).json()["id"]
+    workspace_id = _create_workspace(client, database, "Sécurité invitations")["id"]
     _set_workspace_seats(database, client, workspace_id, limit=3)
     owner_members = client.get(f"/api/v1/workspaces/{workspace_id}/members").json()
     owner_row = next(row for row in owner_members if row["is_owner"])
@@ -431,7 +558,7 @@ def test_invitation_identity_permissions_and_owner_protection(client, database):
 
 
 def test_owner_exclusion_seat_policy_reserves_only_invited_members(client, database):
-    workspace_id = client.post("/api/v1/workspaces", json={"name": "Siège sans propriétaire"}).json()["id"]
+    workspace_id = _create_workspace(client, database, "Siège sans propriétaire")["id"]
     _set_workspace_seats(database, client, workspace_id, limit=1, owner_included=False)
     target = Profile(id=uuid.uuid4(), phone_number="+22670445566")
     db = database(); db.add(target); db.commit(); db.close()
@@ -451,7 +578,7 @@ def test_owner_exclusion_seat_policy_reserves_only_invited_members(client, datab
 
 
 def test_seat_quota_changes_apply_immediately_without_removing_existing_members(client, database):
-    workspace_id = client.post("/api/v1/workspaces", json={"name": "Baisse du quota"}).json()["id"]
+    workspace_id = _create_workspace(client, database, "Baisse du quota")["id"]
     _set_workspace_seats(database, client, workspace_id, limit=3, owner_included=True)
     existing = Profile(id=uuid.uuid4(), phone_number="+22670445568")
     db = database()
@@ -474,3 +601,4 @@ def test_seat_quota_changes_apply_immediately_without_removing_existing_members(
         "phone_number": "+22670445569", "role": "viewer"})
     assert blocked.status_code == 409
     assert blocked.json()["detail"]["code"] == "member_limit_reached"
+

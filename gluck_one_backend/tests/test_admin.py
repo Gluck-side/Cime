@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func, select
 
@@ -24,9 +24,25 @@ def _admin_and_customer(client, database):
     return admin, customer
 
 
+def _enable_basic_multi_workspace(client, database):
+    user = client.app.dependency_overrides[current_profile]()
+    personal = next(row for row in client.get("/api/v1/workspaces").json()
+                    if row["type"] == "personal")
+    db = database()
+    workspace_id = uuid.UUID(personal["id"])
+    if db.query(Subscription).filter_by(workspace_id=workspace_id).first() is None:
+        db.add(Subscription(user_id=user.id, workspace_id=workspace_id,
+            plan_code="basic", status=SubscriptionStatus.active,
+            started_at=datetime.now(timezone.utc)-timedelta(days=1),
+            expires_at=datetime.now(timezone.utc)+timedelta(days=30), grace_days=0))
+        db.commit()
+    db.close()
+
+
 def test_admin_workspace_supervision_is_role_protected(client, database):
     assert client.get("/api/v1/admin/workspaces").status_code == 403
     _admin_and_customer(client, database)
+    _enable_basic_multi_workspace(client, database)
     created = client.post("/api/v1/workspaces", json={"name": "Espace supervisé"})
     assert created.status_code == 201
     response = client.get("/api/v1/admin/workspaces")
@@ -34,8 +50,8 @@ def test_admin_workspace_supervision_is_role_protected(client, database):
     row = next(item for item in response.json() if item["id"] == created.json()["id"])
     assert row["active_members"] == 1
     assert row["pending_invitations"] == 0
-    assert row["max_members"] is None
-    assert row["owner_counts_toward_member_limit"] is None
+    assert row["max_members"] == 2
+    assert row["owner_counts_toward_member_limit"] is True
 
 
 def test_admin_can_update_plan_activate_customer_and_audit(client, database):

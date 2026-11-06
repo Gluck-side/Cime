@@ -3,6 +3,7 @@
 **/.venv/
 /.runtime-temp/
 **/.runtime-temp/
+gluck_one_app/codex_test_tmp/
 /.pnpm-store/
 **/.pnpm-store/
 **/node_modules/

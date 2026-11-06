@@ -73,22 +73,24 @@ jobs:
       - run: flutter test --no-pub
 
   secrets:
-    name: Gitleaks source scan
+    name: Gitleaks history scan
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
       - uses: actions/setup-go@v6
         with:
           go-version: "1.25.x"
           cache: false
       - name: Install pinned Gitleaks CLI
         run: go install github.com/zricethezav/gitleaks/v8@v8.30.1
-      - name: Scan source tree
+      - name: Scan full Git history
         shell: bash
         run: |
           report="${RUNNER_TEMP}/gitleaks-redacted.json"
           set +e
-          "$(go env GOPATH)/bin/gitleaks" dir --no-banner --redact=100 --report-format json --report-path "$report" .
+          "$(go env GOPATH)/bin/gitleaks" git --no-banner --redact=100 --report-format json --report-path "$report" .
           scan_status=$?
           python - "$report" <<'PY'
           import json

@@ -377,3 +377,40 @@ class SyncConflict(Base):
     server_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     status: Mapped[str] = mapped_column(String(24), default="needs_review", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class WorkspaceDomainRecord(Base):
+    """Typed, validated operational data scoped to exactly one workspace."""
+    __tablename__ = "workspace_domain_records"
+    __table_args__ = (
+        CheckConstraint(
+            "domain IN ('family','business','agriculture','livestock','restaurant','hospitality','import_export')",
+            name="workspace_domain_records_domain_check"),
+        CheckConstraint("revision >= 1", name="workspace_domain_records_revision_check"),
+        UniqueConstraint("workspace_id", "idempotency_key",
+                         name="uq_workspace_domain_record_idempotency"),
+        Index("ix_workspace_domain_records_scope", "workspace_id", "domain",
+              "record_type", "archived", "created_at"),
+        Index("ix_workspace_domain_records_workspace_occurred",
+              "workspace_id", "occurred_at"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=new_id)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("workspaces.id"), nullable=False, index=True)
+    created_by: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("profiles.id"), nullable=False, index=True)
+    domain: Mapped[str] = mapped_column(String(24), nullable=False)
+    record_type: Mapped[str] = mapped_column(String(48), nullable=False)
+    title: Mapped[str] = mapped_column(String(160), nullable=False)
+    occurred_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    data: Mapped[dict] = mapped_column(JSON, default=dict,
+        server_default=text("'{}'"), nullable=False)
+    idempotency_key: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True))
+    revision: Mapped[int] = mapped_column(Integer, default=1,
+        server_default=text("1"), nullable=False)
+    archived: Mapped[bool] = mapped_column(Boolean, default=False,
+        server_default=text("false"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)

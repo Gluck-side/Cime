@@ -8,7 +8,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models import (Expense, Product, Profile, Purchase, Sale, Subscription,
-                        SubscriptionPlan, SubscriptionStatus, Workspace)
+                        SubscriptionPlan, SubscriptionStatus, Workspace,
+                        WorkspaceDomainRecord)
 
 _quota_bypass = ContextVar("quota_bypass", default=False)
 
@@ -49,17 +50,28 @@ DEFAULT_PLANS = {
     "discovery": Plan("discovery", "Découverte", 0, 5, 15, 5, 3, 10,
         {"offline": True, "daily_summary": True, "weekly_chart": True, "voice_input": True}),
     "basic": Plan("basic", "Basique", 3000, 25, 150, 15, 3650, 60,
-        {"offline": True, "daily_summary": True, "weekly_chart": True, "voice_input": True, "rankings": True, "basic_pdf": True, "image_export": True},
+        {"multi_workspace": True, "offline": True, "daily_summary": True, "weekly_chart": True, "voice_input": True, "rankings": True, "basic_pdf": True, "image_export": True},
         max_members=2, owner_counts_toward_member_limit=True),
     "standard": Plan("standard", "Standard", 7500, 60, 500, 25, 3650, 160,
-        {"offline": True, "daily_summary": True, "weekly_chart": True, "voice_input": True, "rankings": True, "basic_pdf": True, "image_export": True, "alerts": True, "full_debts": True, "detailed_pdf": True, "csv_export": True, "analytics": True},
+        {"multi_workspace": True, "workspace_restaurant": True, "workspace_hospitality": True, "workspace_import_export": True, "offline": True, "daily_summary": True, "weekly_chart": True, "voice_input": True, "rankings": True, "basic_pdf": True, "image_export": True, "alerts": True, "full_debts": True, "detailed_pdf": True, "csv_export": True, "analytics": True},
         max_members=5, owner_counts_toward_member_limit=True),
     "complete": Plan("complete", "Complet", 15000, 150, 1500, 50, 3650, 300,
-        {"offline": True, "daily_summary": True, "weekly_chart": True, "voice_input": True, "rankings": True, "basic_pdf": True, "image_export": True, "alerts": True, "full_debts": True, "detailed_pdf": True, "csv_export": True, "analytics": True, "assistant_advanced": True, "forecasts": True, "anomalies": True},
+        {"multi_workspace": True, "workspace_restaurant": True, "workspace_hospitality": True, "workspace_import_export": True, "offline": True, "daily_summary": True, "weekly_chart": True, "voice_input": True, "rankings": True, "basic_pdf": True, "image_export": True, "alerts": True, "full_debts": True, "detailed_pdf": True, "csv_export": True, "analytics": True, "assistant_advanced": True, "forecasts": True, "anomalies": True},
         max_members=10, owner_counts_toward_member_limit=True),
 }
 
 FEATURE_REGISTRY = {
+    "multi_workspace": {"description": "Créer plusieurs espaces personnels, famille, commerce, agriculture, élevage, restauration, hôtellerie ou import-export",
+        "technical_status": "available", "status_message": "Chaque espace possède son propre identifiant et ses propres données locales et serveur; l’accès supplémentaire est réservé aux forfaits qui activent ce droit."},
+    "workspace_restaurant": {"description": "Espace restauration",
+        "minimum_plan": "standard",
+        "technical_status": "partial", "status_message": "API backend disponible pour menus, recettes, commandes liées aux ventes et relevés d’hygiène; les écrans Flutter spécialisés et l’automatisation complète des stocks restent à livrer."},
+    "workspace_hospitality": {"description": "Espace hôtellerie",
+        "minimum_plan": "standard",
+        "technical_status": "partial", "status_message": "API backend disponible pour chambres, réservations sans chevauchement et maintenance; les écrans Flutter, paiements et parcours complets de séjour restent à livrer."},
+    "workspace_import_export": {"description": "Espace import-export",
+        "minimum_plan": "standard",
+        "technical_status": "partial", "status_message": "API backend disponible pour expéditions, coûts et références documentaires; les écrans Flutter et les contrôles réglementaires douaniers ne sont pas fournis."},
     "offline": {"description": "Saisie hors connexion et synchronisation des opérations locales",
         "technical_status": "partial", "status_message": "La file d’envoi fonctionne; la récupération descendante et la résolution dans l’app restent incomplètes."},
     "daily_summary": {"description": "Résumé de gestion du jour",
@@ -92,6 +104,17 @@ FEATURE_REGISTRY = {
         "technical_status": "not_implemented", "status_message": "Aucune détection d’anomalies n’est livrée."},
 }
 
+DEFAULTED_PLAN_FEATURES = {
+    "multi_workspace", "workspace_restaurant", "workspace_hospitality",
+    "workspace_import_export",
+}
+MINIMUM_PLAN_FEATURES = {
+    "workspace_restaurant": "standard",
+    "workspace_hospitality": "standard",
+    "workspace_import_export": "standard",
+}
+STANDARD_OR_HIGHER_PLAN_CODES = {"standard", "complete"}
+
 QUOTA_REGISTRY = {
     "products": {"label": "Produits actifs", "limit_field": "max_products"},
     "operations_month": {"label": "Opérations du mois", "limit_field": "max_operations_month"},
@@ -118,6 +141,12 @@ def _as_plan(row: SubscriptionPlan) -> Plan:
     defaults = DEFAULT_PLANS.get(row.code)
     feature_rights = (dict(row.features) if row.features is not None
         else dict(defaults.features) if defaults else {})
+    # Add newly introduced entitlements to legacy plan rows only when they
+    # have never been explicitly configured; explicit False remains authoritative.
+    if defaults:
+        for feature_id in DEFAULTED_PLAN_FEATURES:
+            if feature_id not in feature_rights:
+                feature_rights[feature_id] = defaults.features.get(feature_id, False)
     return Plan(row.code, row.label, row.monthly_price, row.max_products,
         row.max_operations_month, row.max_open_credits, row.history_days,
         row.voice_minutes, feature_rights, row.max_members,
@@ -142,7 +171,13 @@ def plan_from_snapshot(snapshot: dict) -> Plan:
     for key in ("promo_starts_at", "promo_ends_at"):
         if isinstance(values.get(key), str):
             values[key] = datetime.fromisoformat(values[key])
-    values.setdefault("features", {})
+    features = dict(values.get("features") or {})
+    defaults = DEFAULT_PLANS.get(values.get("code"))
+    if defaults:
+        for feature_id in DEFAULTED_PLAN_FEATURES:
+            if feature_id not in features:
+                features[feature_id] = defaults.features.get(feature_id, False)
+    values["features"] = features
     return Plan(**values)
 
 
@@ -306,9 +341,12 @@ def assert_limit(profile, db: Session, resource: str, workspace_id=None) -> Plan
     else:
         now = datetime.now(timezone.utc)
         month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        operation_models = [Sale, Purchase, Expense]
+        if workspace_id is not None:
+            operation_models.append(WorkspaceDomainRecord)
         actual = sum(db.scalar(select(func.count()).select_from(model).where(
             getattr(model, scope_column) == scope_id, model.occurred_at >= month_start)) or 0
-            for model in (Sale, Purchase, Expense))
+            for model in operation_models)
         limit = state.plan.max_operations_month
     if limit > 0 and actual >= limit:
         noun = ("produits" if resource == "products" else
@@ -324,9 +362,12 @@ def quota_usage(profile, db: Session, state: PlanState, workspace_id=None) -> di
     scope = lambda model: getattr(model, "workspace_id") == workspace_id if workspace_id else getattr(model, "user_id") == profile.id
     products_used = db.scalar(select(func.count()).select_from(Product).where(
         scope(Product), Product.archived.is_(False))) or 0
+    operation_models = [Sale, Purchase, Expense]
+    if workspace_id is not None:
+        operation_models.append(WorkspaceDomainRecord)
     operations_used = sum(db.scalar(select(func.count()).select_from(model).where(
         scope(model), model.occurred_at >= month_start)) or 0
-        for model in (Sale, Purchase, Expense))
+        for model in operation_models)
     credits_used = db.scalar(select(func.count()).select_from(Sale).where(
         scope(Sale), Sale.amount_paid < Sale.total_amount)) or 0
 

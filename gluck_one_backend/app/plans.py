@@ -198,7 +198,11 @@ def effective_price(plan: Plan, now: datetime | None = None) -> int:
 def price_for_duration(plan: Plan, months: int, now: datetime | None = None) -> int:
     if months % plan.period_months:
         raise ValueError("La durée doit être un multiple de la période de facturation.")
-    return effective_price(plan, now) * (months // plan.period_months)
+    period_price = effective_price(plan, now)
+    if plan.period_months == 1:
+        annual_periods, remaining_months = divmod(months, 12)
+        return period_price * (annual_periods * 10 + remaining_months)
+    return period_price * (months // plan.period_months)
 
 
 def effective_plan(code: str, db: Session) -> Plan | None:

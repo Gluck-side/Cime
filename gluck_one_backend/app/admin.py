@@ -741,18 +741,27 @@ def approve_subscription_payment(payment_id: uuid.UUID, payload: AdminPaymentDec
         raise HTTPException(409, "La formule de la demande n’existe plus.")
     quoted_plan = (plan_snapshot(plan) if payment.plan_snapshot is None
                    else payment.plan_snapshot)
-    quoted = payment.unit_price
-    if quoted is None:
-        snapshot_plan = plan
-        if payment.plan_snapshot is not None:
-            from app.plans import plan_from_snapshot
-            snapshot_plan = plan_from_snapshot(payment.plan_snapshot)
-        try:
-            quoted = price_for_duration(snapshot_plan, payment.months)
-        except ValueError as exc:
-            raise HTTPException(409, "La durée enregistrée ne correspond plus à la période de la formule.") from exc
-    period_months = int(quoted_plan.get("period_months", 1))
-    if payment.months % period_months or payment.amount != quoted * (payment.months // period_months):
+    from app.plans import plan_from_snapshot
+    snapshot_plan = plan_from_snapshot(quoted_plan)
+    period_months = snapshot_plan.period_months
+    if payment.months % period_months:
+        raise HTTPException(409, "La durée enregistrée ne correspond plus à la période de la formule.")
+    periods = payment.months // period_months
+    try:
+        snapshot_total = price_for_duration(snapshot_plan, payment.months,
+                                            now=payment.created_at)
+    except ValueError as exc:
+        raise HTTPException(409, "La durée enregistrée ne correspond plus à la période de la formule.") from exc
+    # Accept the legacy undiscounted quote for pending payments created before
+    # annual discounts were introduced. New amounts are always checked against
+    # the frozen plan snapshot, which also handles rounded annual averages.
+    legacy_total = effective_price(snapshot_plan, payment.created_at) * periods
+    frozen_unit_total = (payment.unit_price * periods
+                         if payment.unit_price is not None else None)
+    accepted_totals = {snapshot_total, legacy_total}
+    if frozen_unit_total is not None:
+        accepted_totals.add(frozen_unit_total)
+    if payment.amount not in accepted_totals:
         raise HTTPException(409, {"code": "payment_amount_mismatch",
             "message": "Le montant enregistré ne correspond pas au tarif convenu au moment de la demande."})
     now = datetime.now(timezone.utc)

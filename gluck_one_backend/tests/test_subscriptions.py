@@ -6,7 +6,7 @@ from sqlalchemy import select
 from app.auth import current_profile
 from app.models import (AdminAuditLog, PaymentStatus, Profile, Role, Subscription,
                         SubscriptionPayment, SubscriptionStatus)
-from app.plans import Plan, effective_price
+from app.plans import Plan, effective_price, price_for_duration
 
 
 def _customer(client, database):
@@ -38,6 +38,17 @@ def test_public_catalog_matches_presentation_prices_and_quotas(client):
         row = plans[code]
         assert (row["monthly_price"], row["max_products"], row["max_operations_month"],
                 row["max_open_credits"], row["history_days"], row["voice_minutes"]) == values
+
+
+def test_monthly_plan_annual_price_is_ten_months():
+    from app.plans import DEFAULT_PLANS
+
+    plan = DEFAULT_PLANS["basic"]
+    assert price_for_duration(plan, 1) == 3000
+    assert price_for_duration(plan, 12) == 30000
+    assert price_for_duration(plan, 24) == 60000
+    assert price_for_duration(
+        Plan(**{**plan.__dict__, "monthly_price": 3001}), 12) == 30010
 
 
 def test_customer_can_request_manual_subscription_payment_and_admin_approves_with_audit(
@@ -261,6 +272,40 @@ def test_annual_custom_plan_uses_period_price_and_promotion_quote(client, databa
         SubscriptionPayment.reference == "ANNUAL-PROMO-001"))
     assert payment is not None
     assert payment.unit_price == 20000 and payment.plan_snapshot["period_months"] == 12
+    db.close()
+
+
+def test_monthly_plan_accepts_discounted_annual_request_and_admin_approval(client, database):
+    admin, customer = _customer(client, database)
+    undiscounted = client.post("/api/v1/subscription/payment-requests", json={
+        "plan_code": "basic", "months": 12, "amount": 36000,
+        "payment_method": "orange_money", "reference": "ANNUAL-FULL-PRICE",
+    })
+    assert undiscounted.status_code == 422
+    assert undiscounted.json()["detail"]["code"] == "payment_amount_mismatch"
+
+    requested = client.post("/api/v1/subscription/payment-requests", json={
+        "plan_code": "basic", "months": 12, "amount": 30000,
+        "payment_method": "orange_money", "reference": "ANNUAL-DISCOUNTED-001",
+    })
+    assert requested.status_code == 201, requested.text
+    db = database()
+    payment = db.scalar(select(SubscriptionPayment).where(
+        SubscriptionPayment.reference == "ANNUAL-DISCOUNTED-001"))
+    assert payment is not None
+    assert payment.amount == 30000 and payment.months == 12
+    db.close()
+
+    client.app.dependency_overrides[current_profile] = lambda: admin
+    approved = client.post(f"/api/v1/admin/payments/{requested.json()['id']}/approve", json={
+        "justification": "Paiement annuel confirmé au tarif réduit",
+    })
+    assert approved.status_code == 200, approved.text
+    db = database()
+    subscription = db.scalar(select(Subscription).where(
+        Subscription.user_id == customer.id))
+    assert subscription is not None and subscription.plan_code == "basic"
+    assert subscription.expires_at - subscription.started_at > timedelta(days=360)
     db.close()
 
 

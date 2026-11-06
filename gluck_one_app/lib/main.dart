@@ -2632,10 +2632,16 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
             (results[1] as Map<String, dynamic>)['plans'] as List<dynamic>? ??
                 [];
         _payments = results[2] as List<dynamic>;
-        _planCode ??= (_plans
-            .cast<Map<String, dynamic>>()
-            .where((p) => p['code'] != 'discovery')
-            .firstOrNull?['code'] as String?);
+        if (_planCode == null) {
+          final initialPlan = _plans
+              .cast<Map<String, dynamic>>()
+              .where((p) => p['code'] != 'discovery')
+              .firstOrNull;
+          _planCode = initialPlan?['code'] as String?;
+          final periodMonths =
+              (initialPlan?['period_months'] as num?)?.toInt() ?? 1;
+          _months = periodMonths == 12 ? 12 : 1;
+        }
       });
     } catch (error) {
       if (mounted) setState(() => _error = error.toString());
@@ -2940,21 +2946,24 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
                           .firstOrNull;
                       final periodMonths =
                           (plan?['period_months'] as num?)?.toInt() ?? 1;
-                      if (_months % periodMonths != 0) _months = periodMonths;
+                      _months = periodMonths == 12 ? 12 : 1;
                     })),
           DropdownButtonFormField<int>(
+              key: ValueKey('subscription-billing-$_planCode'),
               initialValue: _months,
-              decoration: const InputDecoration(labelText: 'Durée'),
-              items: List.generate(12, (i) => i + 1)
-                  .where((m) {
-                    final periodMonths =
-                        (selectedPlan?['period_months'] as num?)?.toInt() ?? 1;
-                    return m % periodMonths == 0;
-                  })
-                  .map(
-                      (m) => DropdownMenuItem(value: m, child: Text('$m mois')))
+              decoration: const InputDecoration(labelText: 'Périodicité'),
+              items: subscriptionBillingOptions(selectedPlan ?? {})
+                  .map((months) => DropdownMenuItem(
+                      value: months,
+                      child: Text(subscriptionBillingOptionLabel(
+                          selectedPlan ?? {}, months))))
                   .toList(),
               onChanged: (value) => setState(() => _months = value ?? 1)),
+          if (selectedPlan != null &&
+              _months == 12 &&
+              (selectedPlan['period_months'] as num? ?? 1) == 1)
+            Text(
+                'Paiement annuel : 10 × le tarif mensuel, soit 2 mois offerts. Le montant final est calculé par le backend.'),
           DropdownButtonFormField<String>(
               initialValue: _method,
               decoration: const InputDecoration(labelText: 'Moyen utilisé'),

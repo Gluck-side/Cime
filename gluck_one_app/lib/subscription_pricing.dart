@@ -15,8 +15,23 @@ int subscriptionAmount(Map<String, dynamic> plan, int months, {DateTime? now}) {
       (startsAt == null || !instant.isBefore(startsAt)) &&
       (endsAt == null || instant.isBefore(endsAt));
   final periodPrice = promotionActive ? (promotion as num).toInt() : basePrice;
+  if (periodMonths == 1) {
+    final annualPeriods = months ~/ 12;
+    final remainingMonths = months % 12;
+    return periodPrice * (annualPeriods * 10 + remainingMonths);
+  }
   return periodPrice * (months ~/ periodMonths);
 }
 
 String subscriptionPeriodLabel(Map<String, dynamic> plan) =>
     (plan['period_months'] as num?)?.toInt() == 12 ? '12 mois' : 'mois';
+
+List<int> subscriptionBillingOptions(Map<String, dynamic> plan) =>
+    (plan['period_months'] as num?)?.toInt() == 12 ? const [12] : const [1, 12];
+
+String subscriptionBillingOptionLabel(Map<String, dynamic> plan, int months) {
+  if (months != 12) return 'Mensuel · 1 mensualité';
+  return (plan['period_months'] as num?)?.toInt() == 12
+      ? 'Annuel · tarif configuré'
+      : 'Annuel · 10 mensualités (2 offertes)';
+}

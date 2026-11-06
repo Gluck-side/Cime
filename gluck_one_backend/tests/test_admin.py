@@ -135,18 +135,25 @@ def test_admin_can_read_payment_history_for_customer_only(client, database):
     db = database()
     customer = db.scalar(select(Profile).where(Profile.phone_number == "+22670000001"))
     assert customer is not None
-    db.add(SubscriptionPayment(user_id=customer.id, amount=3000,
-        payment_method="manual", reference="TEST-PAYMENT-001",
-        status=PaymentStatus.pending))
+    now = datetime.now(timezone.utc)
+    db.add_all([SubscriptionPayment(user_id=customer.id, amount=3000,
+        payment_method="manual", reference=f"TEST-PAYMENT-{index:03d}",
+        created_at=now-timedelta(days=index), status=PaymentStatus.pending)
+        for index in range(1, 4)])
     db.commit()
     db.close()
 
     response = client.get("/api/v1/admin/payments")
     assert response.status_code == 200
     rows = response.json()
-    assert len(rows) == 1
+    assert len(rows) == 3
     assert rows[0]["reference"] == "TEST-PAYMENT-001"
     assert rows[0]["status"] == "pending"
+    page_one = client.get("/api/v1/admin/payments?limit=2&offset=0")
+    page_two = client.get("/api/v1/admin/payments?limit=2&offset=2")
+    assert [row["reference"] for row in page_one.json()] == [
+        "TEST-PAYMENT-001", "TEST-PAYMENT-002"]
+    assert [row["reference"] for row in page_two.json()] == ["TEST-PAYMENT-003"]
 
 
 def test_admin_health_checks_database_and_does_not_return_secrets(client):

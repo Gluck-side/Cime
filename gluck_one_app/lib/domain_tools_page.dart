@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
+import 'responsive_dialog_body.dart';
 
 class DomainToolsPage extends StatefulWidget {
   const DomainToolsPage({
@@ -931,15 +932,14 @@ class _DomainRecordFormDialogState extends State<_DomainRecordFormDialog> {
       title: Text(
         widget.initialTitle.isEmpty ? 'Nouvelle fiche' : 'Modifier la fiche',
       ),
-      content: SizedBox(
-        width: 560,
+      content: ResponsiveDialogBody(
+        maxWidth: 560,
         child: Form(
           key: _formKey,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
                 Text(title, style: Theme.of(context).textTheme.titleMedium),
                 const SizedBox(height: 12),
                 TextFormField(
@@ -965,8 +965,7 @@ class _DomainRecordFormDialogState extends State<_DomainRecordFormDialog> {
                       ),
                     ),
                   ),
-              ],
-            ),
+            ],
           ),
         ),
       ),

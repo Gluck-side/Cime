@@ -10,6 +10,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
+import 'domain_tools_page.dart';
 import 'subscription_pricing.dart';
 import 'support_page.dart';
 
@@ -937,6 +938,26 @@ class _HomePageState extends State<HomePage> {
             )));
   }
 
+  void _openDomainTools() {
+    final workspace = _workspace;
+    final accessToken =
+        Supabase.instance.client.auth.currentSession?.accessToken;
+    if (workspace == null || accessToken == null || accessToken.isEmpty) {
+      setState(() => _notice = 'Les outils métier nécessitent une session active.');
+      return;
+    }
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => DomainToolsPage(
+        apiBase: _apiBase,
+        workspaceId: workspace['id'] as String,
+        accessToken: accessToken,
+        canWrite: (_workspace?['permissions'] as List<dynamic>? ?? [])
+            .cast<String>()
+            .contains('workspace.settings.manage'),
+      ),
+    ));
+  }
+
   void _showProfile() {
     final user = widget.demo ? null : Supabase.instance.client.auth.currentUser;
     final profileName = user?.userMetadata?['full_name']?.toString();
@@ -1212,6 +1233,19 @@ class _HomePageState extends State<HomePage> {
           }
         : Set<String>.from((_workspace?['permissions'] as List<dynamic>? ?? [])
             .cast<String>());
+    const domainLabels = <String, String>{
+      'family': 'Famille',
+      'business': 'Entreprise',
+      'agriculture': 'Agriculture',
+      'livestock': 'Élevage',
+      'restaurant': 'Restauration',
+      'hospitality': 'Hôtellerie',
+      'import_export': 'Import-export',
+    };
+    final workspaceType = _workspace?['type']?.toString();
+    final domainLabel = workspaceType == null ? null : domainLabels[workspaceType];
+    final canOpenDomainTools = !widget.demo &&
+        permissions.contains('workspace.read') && domainLabel != null;
     final destinations =
         <({String key, String label, IconData icon, Widget page})>[];
     final canReadFinancialSummary = permissions
@@ -1307,6 +1341,16 @@ class _HomePageState extends State<HomePage> {
             onTap: () {
               setState(() => _tab = index);
               Navigator.pop(context);
+            },
+          ),
+        if (canOpenDomainTools)
+          ListTile(
+            leading: const Icon(Icons.auto_awesome_mosaic_outlined),
+            title: const Text('Outils métier'),
+            subtitle: Text(domainLabel),
+            onTap: () {
+              Navigator.pop(context);
+              _openDomainTools();
             },
           ),
         const Divider(),

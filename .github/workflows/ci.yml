@@ -92,6 +92,8 @@ jobs:
       - run: flutter pub get
       - name: Compile Android release APK
         run: flutter build apk --release
+      - name: Compile Android release App Bundle
+        run: flutter build appbundle --release
 
   windows-release-compile:
     name: Windows release compile

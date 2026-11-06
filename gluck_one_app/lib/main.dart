@@ -11,6 +11,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
 import 'domain_tools_page.dart';
+import 'responsive_dialog_body.dart';
 import 'subscription_pricing.dart';
 import 'support_page.dart';
 
@@ -157,56 +158,78 @@ class _LoginPageState extends State<LoginPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        body: Center(
-            child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 460),
-          child: Card(
-              margin: const EdgeInsets.all(20),
-              child: Padding(
-                padding: const EdgeInsets.all(26),
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  Image.asset('assets/logo.png', height: 130),
-                  const SizedBox(height: 8),
-                  const Text('Gérez simplement votre commerce',
-                      style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                          color: _brandGreen)),
-                  const SizedBox(height: 22),
-                  TextField(
-                      controller: _phone,
-                      keyboardType: TextInputType.phone,
-                      decoration: const InputDecoration(
-                          labelText: 'Téléphone burkinabè',
-                          prefixText: '+226 ',
-                          border: OutlineInputBorder())),
-                  const SizedBox(height: 12),
-                  TextField(
-                      controller: _pin,
-                      obscureText: true,
-                      keyboardType: TextInputType.number,
-                      maxLength: 6,
-                      decoration: const InputDecoration(
-                          labelText: 'Code PIN à 6 chiffres',
-                          border: OutlineInputBorder())),
-                  if (_error != null)
-                    Text(_error!, style: const TextStyle(color: Colors.red)),
-                  const SizedBox(height: 10),
-                  SizedBox(
-                      width: double.infinity,
-                      child: FilledButton(
-                          onPressed:
-                              _busy ? null : () => _submit(create: false),
-                          child: Text(_busy ? 'Connexion…' : 'Se connecter'))),
-                  TextButton(
-                      onPressed: _busy ? null : () => _submit(create: true),
-                      child: const Text('Créer mon compte')),
-                  TextButton(
-                      onPressed: widget.onDemo,
-                      child: const Text('Essayer en mode démonstration')),
-                ]),
-              )),
-        )),
+        body: SafeArea(
+          child: LayoutBuilder(
+            builder: (context, constraints) => SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 460),
+                    child: Card(
+                      margin: const EdgeInsets.all(20),
+                      child: Padding(
+                        padding: const EdgeInsets.all(26),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Image.asset('assets/logo.png', height: 130),
+                            const SizedBox(height: 8),
+                            const Text('Gérez simplement votre commerce',
+                                style: TextStyle(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.w700,
+                                    color: _brandGreen)),
+                            const SizedBox(height: 22),
+                            TextField(
+                                controller: _phone,
+                                keyboardType: TextInputType.phone,
+                                decoration: const InputDecoration(
+                                    labelText: 'Téléphone burkinabè',
+                                    prefixText: '+226 ',
+                                    border: OutlineInputBorder())),
+                            const SizedBox(height: 12),
+                            TextField(
+                                controller: _pin,
+                                obscureText: true,
+                                keyboardType: TextInputType.number,
+                                maxLength: 6,
+                                decoration: const InputDecoration(
+                                    labelText: 'Code PIN à 6 chiffres',
+                                    border: OutlineInputBorder())),
+                            if (_error != null)
+                              Text(_error!,
+                                  style: const TextStyle(color: Colors.red)),
+                            const SizedBox(height: 10),
+                            SizedBox(
+                                width: double.infinity,
+                                child: FilledButton(
+                                    onPressed: _busy
+                                        ? null
+                                        : () => _submit(create: false),
+                                    child: Text(_busy
+                                        ? 'Connexion…'
+                                        : 'Se connecter'))),
+                            TextButton(
+                                onPressed: _busy
+                                    ? null
+                                    : () => _submit(create: true),
+                                child: const Text('Créer mon compte')),
+                            TextButton(
+                                onPressed: widget.onDemo,
+                                child: const Text(
+                                    'Essayer en mode démonstration')),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
       );
 }
 
@@ -1528,8 +1551,8 @@ class _HomePageState extends State<HomePage> {
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, refresh) => AlertDialog(
           title: const Text('Enregistrer un achat'),
-          content: SizedBox(
-            width: 420,
+          content: ResponsiveDialogBody(
+            maxWidth: 420,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -1640,8 +1663,8 @@ class _HomePageState extends State<HomePage> {
         builder: (dialogContext) => StatefulBuilder(
             builder: (context, refresh) => AlertDialog(
                     title: const Text('Enregistrer une vente'),
-                    content: SizedBox(
-                        width: 420,
+                    content: ResponsiveDialogBody(
+                        maxWidth: 420,
                         child: Form(
                             key: form,
                             child: Column(
@@ -1833,8 +1856,8 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
         builder: (dialogContext) => StatefulBuilder(
             builder: (context, refresh) => AlertDialog(
                   title: const Text('Inviter un membre'),
-                  content: SizedBox(
-                      width: 420,
+                  content: ResponsiveDialogBody(
+                      maxWidth: 420,
                       child: Form(
                           key: form,
                           child:
@@ -1902,7 +1925,8 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
           builder: (dialogContext) => AlertDialog(
                 title:
                     const Text('Code d’invitation à partager une seule fois'),
-                content: SizedBox(width: 480, child: SelectableText(message)),
+                content: ResponsiveDialogBody(
+                    maxWidth: 480, child: SelectableText(message)),
                 actions: [
                   TextButton(
                       onPressed: () => Navigator.pop(dialogContext),
@@ -2251,8 +2275,8 @@ class _ProductsPageState extends State<ProductsPage> {
         context: context,
         builder: (context) => AlertDialog(
                 title: const Text('Ajouter un produit'),
-                content: SizedBox(
-                    width: 400,
+                content: ResponsiveDialogBody(
+                    maxWidth: 400,
                     child: Form(
                         key: key,
                         child:

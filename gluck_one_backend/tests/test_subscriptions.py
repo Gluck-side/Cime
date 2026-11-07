@@ -40,6 +40,17 @@ def test_public_catalog_matches_presentation_prices_and_quotas(client):
                 row["max_open_credits"], row["history_days"], row["voice_minutes"]) == values
 
 
+def test_public_feature_catalog_reports_pdf_export_as_available(client):
+    response = client.get("/api/v1/subscription/plans")
+    assert response.status_code == 200
+    features = {row["id"]: row for row in response.json()["features"]}
+
+    assert features["basic_pdf"]["technical_status"] == "available"
+    assert "PDF" in features["basic_pdf"]["status_message"]
+    assert features["detailed_pdf"]["technical_status"] == "not_implemented"
+    assert features["csv_export"]["technical_status"] == "not_implemented"
+
+
 def test_monthly_plan_annual_price_is_ten_months():
     from app.plans import DEFAULT_PLANS
 

@@ -83,7 +83,7 @@ FEATURE_REGISTRY = {
     "rankings": {"description": "Classements des produits",
         "technical_status": "not_implemented", "status_message": "Aucun écran de classement n’est livré."},
     "basic_pdf": {"description": "Rapports PDF de base",
-        "technical_status": "not_implemented", "status_message": "Aucune exportation PDF n’est livrée."},
+        "technical_status": "available", "status_message": "Résumé journalier exportable et partageable au format PDF dans l’application Android et Windows."},
     "image_export": {"description": "Export des rapports en image",
         "technical_status": "not_implemented", "status_message": "Aucune exportation image n’est livrée."},
     "alerts": {"description": "Alertes de stock et d’échéance",

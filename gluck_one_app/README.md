@@ -2,6 +2,8 @@
 
 Application Flutter pour Android et Windows. Les opérations sont enregistrées localement en premier, puis synchronisées lorsque l’API est configurée et joignable.
 
+Le résumé journalier peut être partagé ou ouvert dans l’aperçu d’impression au format PDF. Le rapport est généré sur l’appareil à partir des opérations locales; l’export ne propose pas de format CSV ou image.
+
 ## Configuration
 
 Fournir au build les valeurs `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `AUTH_EMAIL_DOMAIN` et `API_BASE_URL` avec `--dart-define`. Sans ces paramètres, l’application reste en mode démonstration et n’envoie aucune donnée.

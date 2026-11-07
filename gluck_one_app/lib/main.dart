@@ -6,11 +6,13 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:printing/printing.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
 import 'domain_tools_page.dart';
+import 'report_pdf.dart';
 import 'responsive_dialog_body.dart';
 import 'subscription_pricing.dart';
 import 'support_page.dart';
@@ -715,11 +717,10 @@ class LocalStore {
     });
   }
 
-  Future<Map<String, int>> dailySummary() async {
-    final now = DateTime.now().toUtc();
-    final start = DateTime.utc(now.year, now.month, now.day).toIso8601String();
-    final end =
-        DateTime.utc(now.year, now.month, now.day + 1).toIso8601String();
+  Future<Map<String, int>> dailySummary({DateTime? now}) async {
+    final date = (now ?? DateTime.now()).toUtc();
+    final start = DateTime.utc(date.year, date.month, date.day).toIso8601String();
+    final end = DateTime.utc(date.year, date.month, date.day + 1).toIso8601String();
     final sales = await db.query('sales',
         where: 'occurred_at >= ? AND occurred_at < ?', whereArgs: [start, end]);
     final expenses = await db.query('expenses',
@@ -2538,39 +2539,112 @@ class _ExpensesPageState extends State<ExpensesPage> {
           }));
 }
 
-class ReportsPage extends StatelessWidget {
-  const ReportsPage({super.key});
+class ReportsPage extends StatefulWidget {
+  const ReportsPage({this.summary, super.key});
+  final Future<Map<String, int>>? summary;
+
+  @override
+  State<ReportsPage> createState() => _ReportsPageState();
+}
+
+class _ReportsPageState extends State<ReportsPage> {
+  late DateTime _reportDate;
+  late Future<Map<String, int>> _dailySummary;
+  bool _exporting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSummary();
+  }
+
+  void _loadSummary() {
+    _reportDate = DateTime.now().toUtc();
+    _dailySummary = widget.summary ??
+        LocalStore.instance.dailySummary(now: _reportDate);
+  }
+
+  @override
+  void didUpdateWidget(covariant ReportsPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.summary != oldWidget.summary) _loadSummary();
+  }
+
+  Future<void> _exportPdf(Map<String, int> data, {required bool share}) async {
+    if (_exporting) return;
+    setState(() => _exporting = true);
+    final messenger = ScaffoldMessenger.of(context);
+    final filename = dailySummaryPdfFileName(_reportDate);
+    try {
+      final bytes = await buildDailySummaryPdf(data, generatedAt: _reportDate);
+      if (share) {
+        await Printing.sharePdf(bytes: bytes, filename: filename);
+      } else {
+        await Printing.layoutPdf(name: filename, onLayout: (_) async => bytes);
+      }
+      if (!mounted) return;
+      messenger.showSnackBar(SnackBar(content: Text(share
+          ? 'Le rapport PDF est prêt à être partagé.'
+          : 'L’aperçu du rapport PDF est ouvert.')));
+    } catch (_) {
+      if (!mounted) return;
+      messenger.showSnackBar(const SnackBar(
+          content: Text('Impossible de préparer le rapport PDF.')));
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => FutureBuilder<Map<String, int>>(
-      future: LocalStore.instance.dailySummary(),
+      future: _dailySummary,
       builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (snapshot.hasError) {
+          return ListView(padding: const EdgeInsets.all(20), children: [
+            Text('Rapports', style: Theme.of(context).textTheme.headlineSmall),
+            const SizedBox(height: 12),
+            const Text('Le résumé journalier est indisponible.'),
+            TextButton.icon(onPressed: () => setState(_loadSummary),
+                icon: const Icon(Icons.refresh), label: const Text('Réessayer')),
+          ]);
+        }
         final data = snapshot.data ?? {};
         return ListView(padding: const EdgeInsets.all(20), children: [
           Text('Résumé du jour',
               style: Theme.of(context).textTheme.headlineSmall),
+          const SizedBox(height: 4),
+          Text('Journée du ${_reportDate.day.toString().padLeft(2, '0')}/'
+              '${_reportDate.month.toString().padLeft(2, '0')}/'
+              '${_reportDate.year} UTC'),
           const SizedBox(height: 12),
-          _ReportLine(
-              label: 'Ventes (chiffre d’affaires)',
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            FilledButton.icon(onPressed: _exporting ? null : () => _exportPdf(data, share: true),
+                icon: const Icon(Icons.share_outlined),
+                label: Text(_exporting ? 'Préparation…' : 'Partager le PDF')),
+            OutlinedButton.icon(onPressed: _exporting ? null : () => _exportPdf(data, share: false),
+                icon: const Icon(Icons.print_outlined),
+                label: const Text('Imprimer / enregistrer PDF')),
+          ]),
+          const SizedBox(height: 8),
+          const Text('Export disponible uniquement au format PDF.'),
+          const SizedBox(height: 8),
+          _ReportLine(label: 'Ventes (chiffre d’affaires)',
               value: _money(data['revenue'] ?? 0)),
-          _ReportLine(
-              label: 'Argent effectivement reçu',
+          _ReportLine(label: 'Argent effectivement reçu',
               value: _money(data['cash_received'] ?? 0)),
-          _ReportLine(
-              label: 'Coût des produits vendus',
-              value:
-                  _money((data['revenue'] ?? 0) - (data['gross_profit'] ?? 0))),
-          _ReportLine(
-              label: 'Marge brute estimée',
+          _ReportLine(label: 'Coût des produits vendus',
+              value: _money((data['revenue'] ?? 0) - (data['gross_profit'] ?? 0))),
+          _ReportLine(label: 'Marge brute estimée',
               value: _money(data['gross_profit'] ?? 0)),
-          _ReportLine(
-              label: 'Dépenses courantes',
+          _ReportLine(label: 'Dépenses courantes',
               value: _money(data['expenses'] ?? 0)),
-          _ReportLine(
-              label: 'Bénéfice estimé',
+          _ReportLine(label: 'Bénéfice estimé',
               value: _money(data['estimated_profit'] ?? 0)),
           const SizedBox(height: 12),
-          const Text(
-              'Rapport local simple. Les PDF/CSV et périodes détaillées sont à connecter aux routes Standard/Basique du backend.')
+          const Text('Résumé local de gestion. Les montants de marge et de bénéfice sont estimatifs; ce document ne remplace pas une comptabilité réglementaire.')
         ]);
       });
 }

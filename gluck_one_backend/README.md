@@ -5,11 +5,12 @@ Serveur métier FastAPI. Montants en entiers FCFA, quantités décimales exactes
 ## Installation locale
 
 ```powershell
-py -3.14 -m venv .venv
+py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
-pip install -r ..\requirements.txt
+pip install -r requirements.txt
 Copy-Item ..\.env.example ..\.env
 uvicorn app.main:app --reload
 ```
 
 SQLite est seulement destiné à la démo/tests; le déploiement utilise PostgreSQL/Supabase et ses migrations. Aucune clé réelle n’est incluse. Routes principales actuelles: `/health`, `/api/v1/me`, `/api/v1/products`, `/api/v1/sales`, `/api/v1/expenses`, `/api/v1/summary/daily`.
+

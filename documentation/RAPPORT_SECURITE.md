@@ -1,3 +1,14 @@
+# Mise à jour de sécurité — staging — 7 novembre 2026
+
+- CI [quality #52](https://github.com/Gluck-side/GLUCK-ONE/actions/runs/42372376648) réussie pour Flutter, backend, Admin, Android, Windows et Gitleaks sur le commit de code `aace77c710c209cf0ee44dcc956f594e2baff7e7`.
+- Migration `20261107122223_rls_policy_cleanup` appliquée au projet isolé `GLUCK-ONE-STAGING` (`sytvjinzmrjrrmztufsd`) seulement. Les dix politiques deny-all visées sont conservées mais ne s’appliquent plus au rôle `authenticated`; trois politiques utilisateur évaluent `auth.uid()` via un initplan.
+- Les advisories ne signalent plus les politiques permissives redondantes ni les filtres RLS auth initplan. Les alertes « RLS activé, sans politique » concernent quatre tables d’administration/configuration et sont informatives. Advisories santé vides.
+- Restent 35 clés étrangères sans index couvrant et 15 index signalés inutilisés. Pas de changement d’index effectué sur une base staging vide.
+- Comptes Auth, profils, espaces, produits, ventes, abonnements et paiements staging : zéro. La connexion Render à PostgreSQL staging, les tests Auth/RLS sous JWT et l’isolation avec deux utilisateurs restent à faire.
+- Production Supabase `ajdjswrdgcorthyedljo` n’a reçu aucune migration ou modification de configuration pendant cette campagne. Les paiements réels restent désactivés.
+
+Les résultats sont ciblés sur le staging et les contrôles automatisés; ils ne constituent pas une certification générale de sécurité. Les limites documentées plus bas restent pertinentes jusqu’à leur vérification.
+
 # Rapport de sécurité — GLUCK ONE
 
 **Statut : TERMINÉ PARTIELLEMENT — inspection locale réalisée, validation d'infrastructure bloquée par configuration humaine.**

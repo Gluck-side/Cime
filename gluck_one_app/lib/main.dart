@@ -14,6 +14,7 @@ import 'package:uuid/uuid.dart';
 import 'domain_tools_page.dart';
 import 'report_pdf.dart';
 import 'responsive_dialog_body.dart';
+import 'subscription_feature_status.dart';
 import 'subscription_pricing.dart';
 import 'support_page.dart';
 
@@ -2994,19 +2995,22 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
                 style: Theme.of(context).textTheme.titleLarge),
             ...features.map((raw) {
               final item = raw as Map<String, dynamic>;
-              final implemented = item['technical_status'] == 'available';
               final entitled = item['plan_entitled'] == true;
+              final featureStatus = subscriptionFeatureStatusLabel(
+                  entitled: entitled,
+                  technicalStatus: item['technical_status']?.toString() ?? '');
               return ListTile(
                   dense: true,
                   leading: Icon(
-                      implemented && entitled
+                      featureStatus == 'Disponible · incluse'
                           ? Icons.check_circle
                           : Icons.info_outline,
-                      color:
-                          implemented && entitled ? _growthGreen : Colors.grey),
+                      color: featureStatus == 'Disponible · incluse'
+                          ? _growthGreen
+                          : Colors.grey),
                   title: Text(item['description'] as String),
                   subtitle: Text(
-                      '${entitled ? 'Incluse' : 'Non incluse'} · ${item['status_message']}'));
+                      '$featureStatus · ${item['status_message']}'));
             }),
           ],
           const Divider(height: 32),

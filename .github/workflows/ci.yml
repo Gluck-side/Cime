@@ -23,11 +23,11 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: requirements.txt
+          cache-dependency-path: gluck_one_backend/requirements.txt
       - name: Install backend dependencies and audit tools
-        run: python -m pip install -r ../requirements.txt bandit pip-audit
+        run: python -m pip install -r requirements.txt bandit pip-audit
       - name: Audit Python dependencies
-        run: pip-audit -r ../requirements.txt
+        run: pip-audit -r requirements.txt
       - name: Scan Python source
         run: bandit -q -ll -r app
       - name: Run backend tests
@@ -150,3 +150,4 @@ jobs:
                   )
           PY
           exit "$scan_status"
+

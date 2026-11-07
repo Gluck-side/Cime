@@ -2,7 +2,7 @@
 
 ## Backend local
 
-Prérequis : Python 3.12 ou supérieur, PostgreSQL/Supabase pour les données partagées. Depuis `gluck_one_backend`, créer un environnement virtuel, installer `../requirements.txt`, puis copier le `.env.example` racine en `.env` et renseigner les valeurs. Pour une base SQLite de test seulement, initialiser le schéma avec :
+Prérequis : Python 3.12, PostgreSQL/Supabase pour les données partagées. Depuis `gluck_one_backend`, créer un environnement virtuel, installer `requirements.txt`, puis copier le `.env.example` racine en `.env` et renseigner les valeurs. Pour une base SQLite de test seulement, initialiser le schéma avec :
 
 ```powershell
 python -c "from app.db import Base, engine; import app.models; Base.metadata.create_all(engine)"
@@ -30,3 +30,4 @@ La connexion de l’application utilise le numéro comme identifiant et le conve
 ## YengaPay
 
 Configurer côté serveur l’API key, l’identifiant de groupe, l’identifiant projet et le secret webhook à partir du compte marchand. Garder l’URL sandbox jusqu’à la validation des callbacks réels. L’activation serveur exige la confirmation du montant, de la devise, de la référence et de la signature; tester le format exact du webhook fourni par le compte YengaPay avant production.
+

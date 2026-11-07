@@ -1,6 +1,6 @@
 # Outils métier spécialisés — API backend
 
-État (6 novembre 2026) : API backend développée et tests métier ciblés réussis. La migration Supabase `20261106002031_workspace_domain_tools` a été appliquée au projet staging GLUCK-ONE (`ajdjswrdgcorthyedljo`) et vérifiée. Les écrans Flutter dédiés ne sont pas encore développés ; la connexion fonctionnelle de l’API déployée reste à valider après publication/déploiement.
+État (7 novembre 2026) : l’API backend et l’écran Flutter générique d’outils métier sont développés; les fiches peuvent être créées, modifiées et archivées selon les droits du workspace. La migration `20261106002031_workspace_domain_tools` est appliquée au projet staging isolé `GLUCK-ONE-STAGING` (`sytvjinzmrjrrmztufsd`, région `eu-central-1`); le décompte vérifié des fiches métier est nul. Le ref `ajdjswrdgcorthyedljo`, cité à tort comme staging dans une version antérieure de ce document, est la production et n’a pas été utilisé dans cette campagne. La PR #3 est ouverte; le déploiement Render et la connexion PostgreSQL staging restent à valider.
 
 ## Accès
 
@@ -61,5 +61,5 @@ Les schémas détaillés sont renvoyés par `/catalog` et publiés dans OpenAPI.
 
 ## Base de données
 
-La migration Supabase `20261106002031_workspace_domain_tools.sql` crée `public.workspace_domain_records`, ses contraintes et index, active et force RLS, puis définit les politiques de lecture/écriture par permission de workspace. Elle a été appliquée uniquement au staging `ajdjswrdgcorthyedljo` : l’historique Supabase confirme la migration, la table existe avec RLS activé/forcé et ne contient aucune fiche à ce jour. La production n’a pas été touchée. La migration Alembic locale est également préparée, mais son application à une base PostgreSQL externe n’a pas été réalisée. L’API `/ready` attend cette table ; les environnements non migrés restent incomplets.
+La migration Supabase `20261106002031_workspace_domain_tools.sql` crée `public.workspace_domain_records`, ses contraintes et index, active et force RLS, puis définit les politiques de lecture/écriture par permission de workspace. Elle est inscrite dans le ledger distant de `GLUCK-ONE-STAGING` (`sytvjinzmrjrrmztufsd`); RLS est activé et forcé. La production n’a pas été touchée. La migration Alembic locale est également préparée, mais son application à une base PostgreSQL externe n’a pas été réalisée. L’API `/ready` attend cette table; le service Render ne pointe pas encore vers PostgreSQL staging.
 

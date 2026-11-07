@@ -1,6 +1,16 @@
 # Préproduction GLUCK ONE — procédure isolée
 
-## État
+## État courant — 7 novembre 2026
+
+- Projet staging isolé : `GLUCK-ONE-STAGING`, ref `sytvjinzmrjrrmztufsd`, région `eu-central-1`, PostgreSQL 17.11, `ACTIVE_HEALTHY`. Il a été créé vide, sans copie de production.
+- Les 11 migrations Supabase du dépôt sont inscrites au ledger de ce projet. Vérification SQL : 0 utilisateur Auth, 0 profil, 0 espace, 0 fiche métier, 0 abonnement et 0 paiement.
+- Le ref `ajdjswrdgcorthyedljo` appartient au projet de production. Les désignations antérieures de ce ref comme staging dans ce fichier sont remplacées par cette clarification; aucune migration ni modification de configuration n’y a été faite durant cette campagne.
+- Le service Render `GLUCK-ONE` suit la branche `stabilisation/preproduction`. `DATABASE_URL` n’est pas configurée; le backend n’est donc pas relié au PostgreSQL staging. Les tests `/health` et `/ready` après connexion restent à faire. La sonde Render `healthCheckPath` est aussi vide.
+- L’API SQL Supabase refuse `ALTER ROLE postgres` (rôle non superuser). L’accès navigateur local reste désactivé dans Work settings. En outre, le skill `computer-use` impose que le propriétaire saisisse et valide lui-même le nouveau mot de passe. Ne jamais publier le secret dans ce dépôt ou le chat.
+- Pour terminer, réinitialiser le mot de passe dans les paramètres du projet staging, puis enregistrer directement dans Render `GLUCK-ONE` la connexion Supavisor **session** en IPv4, avec SSL. Modèle : `postgresql+psycopg://postgres.sytvjinzmrjrrmztufsd:<mot-de-passe>@aws-0-eu-central-1.pooler.supabase.com:5432/postgres?sslmode=require`.
+- Les paiements réels restent désactivés; PayDunya est limité au Sandbox dans cette version. Aucun service de production n’a été modifié.
+
+## État au 3 novembre 2026 — historique
 
 Aucun projet Supabase staging n’est identifié ou connecté dans cet environnement. Le dépôt contient les migrations locales dans l’ordre; `supabase/config.toml` cible PostgreSQL 17 et possède un `project_id` local générique, qui ne prouve pas l’existence d’un projet hébergé. Supabase CLI n’est pas installé ici. Aucune commande distante, création de projet, migration, sauvegarde ou restauration n’a été exécutée.
 
@@ -52,7 +62,9 @@ Seul projet accessible : `GLUCK-ONE`, ref `ajdjswrdgcorthyedljo`, région `eu-ce
 
 `rls_auto_enable()` et le trigger `ensure_rls` existent; l’advisor signale 0028/0029 et EXECUTE est accordé à anon/authenticated/service_role. La migration locale `20261102160921_harden_rls_auto_enable.sql` n’est pas appliquée. Confirmer d’abord le staging; tester backup/restore; demander une autorisation séparée avant migration.
 
-## Mission Super Administrateur — état staging — 3 novembre 2026
+## Mission Super Administrateur — interprétation initiale — 3 novembre 2026
+
+Cette désignation historique concernait le ref `ajdjswrdgcorthyedljo`. Les vérifications ultérieures et la création du projet distinct montrent que ce ref est la production; ne pas utiliser les instructions historiques ci-dessous pour le cibler. Le staging actuel est `sytvjinzmrjrrmztufsd`.
 
 Le propriétaire a désigné ce projet comme staging dans la mission jointe. Contrôle en lecture seule actualisé : ACTIVE_HEALTHY, PostgreSQL 17.11, 0 table publique, 0 migration, 0 utilisateur Auth, 0 bucket et 0 objet Storage. Avis sécurité 0028 et 0029 toujours présents pour `rls_auto_enable()`; le déclencheur `ensure_rls` est actif et sert à activer RLS lors de créations DDL dans `public`. La fonction est détenue par `postgres`, SECURITY DEFINER avec `search_path=pg_catalog`; son ACL par défaut laisse EXECUTE à PUBLIC. Son corps limite l’action à ENABLE RLS et capture les erreurs. La révocation locale est prête, mais non appliquée.
 

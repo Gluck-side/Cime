@@ -57,7 +57,8 @@ Les schémas détaillés sont renvoyés par `/catalog` et publiés dans OpenAPI.
 - Les contrôles d’hygiène en restauration sont des journaux de gestion, pas une certification sanitaire.
 - Les documents import-export sont des références de stockage, pas un service de stockage de fichiers ni un moteur de conformité douanière.
 - Les recettes et commandes n’automatisent pas encore la décrémentation de stock. Les réservations ne couvrent pas encore le paiement ou l’ensemble du séjour.
-- Aucun formulaire spécialisé Flutter n’est encore connecté à ces routes ; ces outils sont actuellement accessibles via l’API/OpenAPI.
+- L’écran Flutter des outils métier est connecté à ces routes et génère les formulaires depuis les schémas JSON de `/catalog` : champs requis, listes de choix, nombres, booléens, objets et listes d’objets. Le test Flutter couvre le parcours de création d’un budget familial; les formulaires de chaque fiche ne font pas encore l’objet d’une recette dédiée.
+- Il s’agit de fiches génériques consultables, créables, modifiables et archivables, pas encore de parcours métier complets : les écritures sont réservées aux rôles disposant de `workspace.settings.manage` (admin/manager); les rôles opérationnels peuvent consulter. Les recettes et commandes n’automatisent pas encore la décrémentation de stock, les réservations n’incluent pas le cycle complet du séjour ou du paiement, et aucun flux multi-étape propre à chaque secteur n’est implémenté.
 
 ## Base de données
 

@@ -1,10 +1,10 @@
 # PayDunya — intégration GLUCK ONE
 
-**Rôle :** passerelle des nouvelles demandes de paiement d’abonnement, en mode Sandbox uniquement. Les transactions YengaPay antérieures restent dans l’historique et leur webhook de compatibilité reste disponible pendant le rapprochement; aucun nouveau checkout YengaPay n’est créé.
+**Rôle :** passerelle des nouvelles demandes d’abonnement. Le code local accepte Sandbox en staging et inclut un mode Live protégé; la configuration actuelle reste en Sandbox et les paiements Live ne sont pas activés. Les transactions YengaPay antérieures restent dans l’historique et leur webhook de compatibilité reste disponible pendant le rapprochement; aucun nouveau checkout YengaPay n’est créé.
 
 ## API utilisée
 
-Le backend utilise l’API officielle HTTP/JSON PayDunya, sans SDK fournisseur : création `POST https://app.paydunya.com/sandbox-api/v1/checkout-invoice/create`, puis statut `GET https://app.paydunya.com/sandbox-api/v1/checkout-invoice/confirm/{invoice_token}`. Les trois entêtes `PAYDUNYA-MASTER-KEY`, `PAYDUNYA-PRIVATE-KEY` et `PAYDUNYA-TOKEN` sont lus par FastAPI et restent côté serveur. La page de checkout retournée est acceptée uniquement sur HTTPS et l’hôte officiel `app.paydunya.com` sous le chemin Sandbox attendu.
+Le backend utilise l’API officielle HTTP/JSON PayDunya, sans SDK fournisseur. En `test`, création `POST https://app.paydunya.com/sandbox-api/v1/checkout-invoice/create` et confirmation `GET https://app.paydunya.com/sandbox-api/v1/checkout-invoice/confirm/{invoice_token}`. En `live`, mêmes routes sous `https://app.paydunya.com/api/v1/`. Les trois entêtes `PAYDUNYA-MASTER-KEY`, `PAYDUNYA-PRIVATE-KEY` et `PAYDUNYA-TOKEN` sont lus par FastAPI et restent côté serveur. Les URL de checkout sont limitées à HTTPS, l’hôte officiel et le chemin correspondant au mode; le token retourné doit correspondre exactement à celui du lien.
 
 Chaque facture inclut une référence GLUCK unique et les identifiants du workspace, de la formule, du nombre de mois et la devise attendue dans `custom_data`. Le backend conserve le token de facture comme identifiant fournisseur. Une répétition de la demande réutilise la facture pendante plutôt que de créer une deuxième facture; une réponse réseau ambiguë laisse la demande en attente avec sa référence pour rapprochement.
 
@@ -20,13 +20,14 @@ Renseigner ces valeurs dans le gestionnaire de secrets du backend ou dans `gluck
 
 | Variable | Usage |
 |---|---|
-| `PAYDUNYA_MODE` | `test` uniquement dans cette livraison; tout autre mode est refusé. |
-| `PAYDUNYA_CURRENCY` | `XOF`, après confirmation dans l’application PayDunya Sandbox. |
+| `PAYDUNYA_MODE` | `test` par défaut; `live` uniquement dans `APP_ENV=production`. |
+| `PAYDUNYA_LIVE_ENABLED` | `false` par défaut; `true` requis pour charger le mode Live. |
+| `PAYDUNYA_CURRENCY` | `XOF`, après confirmation dans l’application PayDunya correspondant à l’environnement. |
 | `PAYDUNYA_MASTER_KEY` | Secret utilisé pour l’empreinte IPN. |
-| `PAYDUNYA_PRIVATE_KEY` | Secret API Sandbox. |
-| `PAYDUNYA_TOKEN` | Secret d’identification AppDunya Sandbox. |
+| `PAYDUNYA_PRIVATE_KEY` | Secret API propre au Sandbox ou à Live. |
+| `PAYDUNYA_TOKEN` | Secret d’identification propre à l’environnement PayDunya. |
 | `PAYDUNYA_STORE_NAME` | Nom marchand présenté sur la facture. |
-| `PAYDUNYA_CALLBACK_URL` | URL HTTPS publique de `/api/v1/webhooks/paydunya`; laisser vide tant que le backend staging n’est pas publié en HTTPS. |
+| `PAYDUNYA_CALLBACK_URL` | URL HTTPS publique de `/api/v1/webhooks/paydunya`; obligatoire si le garde-fou Live est activé. |
 | `PAYDUNYA_RETURN_URL` | URL HTTPS de retour facultative; elle n’active pas l’abonnement. |
 | `PAYDUNYA_CANCEL_URL` | URL HTTPS d’annulation facultative. |
 
@@ -34,9 +35,9 @@ Ne jamais placer ces secrets dans Flutter, React, les variables `VITE_*`, un rap
 
 ## Tests et état réel
 
-Les tests unitaires et API utilisent des réponses synthétiques : payload de création, validation de l’hôte checkout, empreinte, token, permissions workspace, montant, idempotence et refus d’une devise/métadonnée incohérente. Ils ne prouvent pas l’accès au Sandbox. Aucun appel PayDunya externe ni paiement Sandbox n’a été exécuté faute de variables Sandbox accessibles à l’environnement Codex.
+Les tests unitaires et API utilisent des réponses synthétiques : endpoints Sandbox et Live, garde-fous de configuration, correspondance stricte du token checkout, empreinte, permissions workspace, montant, idempotence et refus d’une devise/métadonnée incohérente. Ils ne prouvent pas l’accès fournisseur. Aucun appel PayDunya externe, paiement Sandbox ou paiement Live n’a été exécuté faute de variables marchandes accessibles à l’environnement Codex. Le Live ne peut accepter une demande en production qu’avec les clés configurées, le flag serveur et une activation Super Admin explicite.
 
-Pour le test marchand ultérieur : renseigner localement les clés Sandbox, confirmer XOF dans le tableau de bord PayDunya, démarrer l’API sur un environnement staging à base de données dédiée, puis créer et payer une facture avec le client fictif officiel. Vérifier l’IPN seulement après disponibilité d’une URL HTTPS staging; tester refus, attente, annulation, doublon et montant incorrect. Aucun mode Production ou paiement réel ne doit être activé dans cette branche.
+Pour le test marchand ultérieur : renseigner les clés Sandbox dans un environnement staging à base de données dédiée, confirmer XOF, puis créer et payer une facture de test. Vérifier l’IPN après disponibilité d’une URL HTTPS; tester refus, attente, annulation, doublon et montant incorrect. Garder `PAYDUNYA_LIVE_ENABLED=false` et ne pas activer Live avant la validation complète de staging et le Go/No-Go commercial.
 
 ## Références officielles
 

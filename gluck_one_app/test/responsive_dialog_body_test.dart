@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gluck_one_app/display_settings.dart';
 import 'package:gluck_one_app/main.dart';
 import 'package:gluck_one_app/responsive_dialog_body.dart';
 
@@ -14,7 +15,18 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetViewInsets);
 
-    await tester.pumpWidget(MaterialApp(home: LoginPage(onDemo: () {})));
+    final displaySettings = DisplaySettingsController.memory();
+    addTearDown(displaySettings.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: LoginPage(
+          onDemo: () {},
+          displaySettings: displaySettings,
+          onPhoneRecoveryPending: (_) {},
+          onPhoneRecoveryAuthenticated: () {},
+        ),
+      ),
+    );
 
     expect(tester.takeException(), isNull);
     await tester.ensureVisible(find.byType(TextField).first);

@@ -1,0 +1,37 @@
+# GLUCK ONE isolated staging service.
+# Create this Blueprint as a NEW service and provide only GLUCK-ONE-STAGING values.
+# This file intentionally does not run database migrations or enable auto-deploys.
+services:
+  - type: web
+    name: gluck-one-staging
+    runtime: python
+    region: frankfurt
+    plan: free
+    rootDir: gluck_one_backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    autoDeployTrigger: "off"
+    envVars:
+      - key: APP_ENV
+        value: staging
+      - key: PYTHON_VERSION
+        value: 3.14.10
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_JWT_ISSUER
+        sync: false
+      - key: SUPABASE_JWT_AUDIENCE
+        value: authenticated
+      - key: SUPABASE_JWT_MODE
+        value: jwks
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: YENGAPAY_BASE_URL
+        value: https://api.sandbox.yengapay.com/api/v1
+      - key: PAYDUNYA_MODE
+        value: test

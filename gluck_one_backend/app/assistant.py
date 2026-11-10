@@ -1,6 +1,6 @@
 import re
 import unicodedata
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from difflib import SequenceMatcher
 
 
@@ -12,8 +12,12 @@ UNITS = {"zero": 0, "un": 1, "une": 1, "deux": 2, "trois": 3, "quatre": 4,
 NUMBER_WORDS = set(UNITS) | {"cent", "cents", "mille", "million", "millions", "et"}
 IGNORED_PRODUCT_WORDS = {"je", "j'ai", "ai", "vendu", "vends", "vente", "achete", "achat",
     "depense", "depense", "pour", "a", "au", "total", "franc", "francs", "fcfa", "de", "du",
-    "des", "la", "le", "les", "un", "une", "l'un", "piece", "pieces", "carton", "cartons",
-    "sac", "sacs", "kg", "kilo", "kilos", "boite", "boites", "il", "me", "doit", "credit"}
+    "des", "la", "le", "les", "un", "une", "l'un", "l'unite", "unite", "unites",
+    "piece", "pieces", "carton", "cartons", "sac", "sacs", "bidon", "bidons",
+    "bouteille", "bouteilles", "litre", "litres", "litre(s)", "kg", "kilo", "kilos",
+    "boite", "boites", "d", "chacun", "chacune", "environ", "approvisionne",
+    "stock", "mettre", "mis", "en", "ou", "tout", "simplement", "u", "il", "me",
+    "doit", "credit"}
 
 
 def normalize(text: str) -> str:
@@ -59,7 +63,7 @@ def extract_numbers(text: str) -> list[tuple[int, int, Decimal]]:
             compact = compact.replace(".", "")
         try:
             spans.append((match.start(), match.end(), Decimal(compact)))
-        except Exception:
+        except InvalidOperation:
             continue
     occupied = [(start, end) for start, end, _ in spans]
     tokens = list(re.finditer(r"[a-z]+(?:'[a-z]+)?", normalized))
@@ -105,6 +109,7 @@ def parse_operation(text: str, products: list[object]) -> dict:
     raw_candidate = ""
     if kind in {"sale", "purchase"}:
         residual = re.sub(r"\d[\d\s.,]*", " ", normalized)
+        residual = re.sub(r"\b[dl]'", " ", residual)
         residual = " ".join(word for word in residual.split() if word not in IGNORED_PRODUCT_WORDS and word not in NUMBER_WORDS)
         raw_candidate = residual.strip()
         candidates = []
@@ -141,7 +146,8 @@ def parse_operation(text: str, products: list[object]) -> dict:
         quantity, amount_numbers = Decimal("1"), numbers
     amount = int(amount_numbers[-1][2]) if amount_numbers else None
     unit_match = re.search(r"\b(sacs?|cartons?|kg|kilos?|unites?|pieces?|boites?)\b", normalized)
-    unit = unit_match.group(1) if unit_match else (matched.unit if matched else None)
+    unit = (matched.unit if matched and matched.unit
+            else unit_match.group(1) if unit_match else None)
     total_form = any(term in normalized for term in ("au total", "total de", "pour le tout"))
     unit_form = any(term in normalized for term in ("l'un", "par piece", "chacun", "unite"))
     unit_price = None

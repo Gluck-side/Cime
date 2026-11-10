@@ -54,8 +54,13 @@ def test_admin_workspace_supervision_is_role_protected(client, database):
     assert row["owner_counts_toward_member_limit"] is None
 
 
-def test_admin_can_update_plan_activate_customer_and_audit(client, database):
+def test_super_admin_can_update_plan_activate_customer_and_audit(client, database):
     admin, customer = _admin_and_customer(client, database)
+    admin.role = Role.super_admin
+    db = database()
+    db.get(Profile, admin.id).role = Role.super_admin
+    db.commit()
+    db.close()
     response = client.put("/api/v1/admin/plans/basic", json={
         "label": "Basique", "monthly_price": 3000, "max_products": 25,
         "max_operations_month": 150, "max_open_credits": 15,
@@ -109,6 +114,19 @@ def test_global_member_quotas_have_approved_defaults_and_only_super_admin_can_ch
         "max_members": 1, "owner_counts_toward_member_limit": True,
     })
     assert denied.status_code == 403
+
+    denied_without_seat_fields = client.put("/api/v1/admin/plans/basic", json={
+        "label": "Basique", "monthly_price": 3000, "max_products": 10,
+        "max_operations_month": 50, "max_open_credits": 5,
+        "history_days": 3650, "voice_minutes": 60,
+        "features": {"daily_summary": False}, "active": True,
+    })
+    assert denied_without_seat_fields.status_code == 403
+    assert client.post("/api/v1/admin/plans", json={
+        "code": "admin-created", "label": "Offre admin", "monthly_price": 1000,
+        "max_products": 1, "max_operations_month": 1, "max_open_credits": 1,
+        "history_days": 1, "voice_minutes": 0, "features": {},
+    }).status_code == 403
 
     admin.role = Role.super_admin
     db = database(); db.get(Profile, admin.id).role = Role.super_admin; db.commit(); db.close()
@@ -185,7 +203,9 @@ def test_payment_provider_settings_are_super_admin_only_and_never_return_secrets
     monkeypatch.setenv("PAYDUNYA_MASTER_KEY", "sandbox-master-test-only")
     monkeypatch.setenv("PAYDUNYA_PRIVATE_KEY", "sandbox-private-test-only")
     monkeypatch.setenv("PAYDUNYA_TOKEN", "sandbox-token-test-only")
+    monkeypatch.setenv("APP_ENV", "development")
     monkeypatch.setenv("PAYDUNYA_MODE", "test")
+    monkeypatch.setenv("PAYDUNYA_LIVE_ENABLED", "false")
     monkeypatch.setenv("PAYDUNYA_CURRENCY", "XOF")
     monkeypatch.setenv("PAYDUNYA_CALLBACK_URL", "https://payments.example.test/api/v1/webhooks/paydunya")
     monkeypatch.setenv("PAYDUNYA_RETURN_URL", "https://app.example.test/payment/return")
@@ -200,9 +220,10 @@ def test_payment_provider_settings_are_super_admin_only_and_never_return_secrets
         assert before.json()["environment"] == "sandbox"
         assert before.json()["credentials_configured"] is True
         assert before.json()["connection_status"] == "not_checked"
-        assert before.json()["live_mode_supported"] is False
+        assert before.json()["live_mode_supported"] is True
         assert before.json()["live_mode_enabled"] is False
         assert before.json()["live_credentials_configured"] is False
+        assert "PAYDUNYA_LIVE_ENABLED=true" in before.json()["live_mode_block_reason"]
         assert before.json()["callback_configuration"] == {
             "ipn_https_configured": True,
             "return_https_configured": True,
@@ -249,6 +270,65 @@ def test_payment_provider_settings_are_super_admin_only_and_never_return_secrets
         db = database()
         row = db.get(PaymentProviderSetting, 1)
         assert row is not None and row.enabled is False
+        db.close()
+    finally:
+        settings.cache_clear()
+
+
+def test_live_requires_a_new_live_environment_toggle_even_if_sandbox_was_enabled(
+        client, database, monkeypatch):
+    admin, _ = _admin_and_customer(client, database)
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://db.example/gluck")
+    monkeypatch.setenv("SUPABASE_URL", "https://project-ref.supabase.co")
+    monkeypatch.setenv("SUPABASE_JWT_ISSUER", "https://project-ref.supabase.co/auth/v1")
+    monkeypatch.setenv("CORS_ORIGINS", '["https://admin.example.com"]')
+    monkeypatch.setenv("YENGAPAY_BASE_URL", "https://api.yengapay.com/api/v1")
+    monkeypatch.setenv("PAYDUNYA_MODE", "live")
+    monkeypatch.setenv("PAYDUNYA_LIVE_ENABLED", "true")
+    monkeypatch.setenv("PAYDUNYA_CURRENCY", "XOF")
+    monkeypatch.setenv("PAYDUNYA_MASTER_KEY", "live-master-test-only")
+    monkeypatch.setenv("PAYDUNYA_PRIVATE_KEY", "live-private-test-only")
+    monkeypatch.setenv("PAYDUNYA_TOKEN", "live-token-test-only")
+    monkeypatch.setenv("PAYDUNYA_CALLBACK_URL", "https://api.example.com/api/v1/webhooks/paydunya")
+    settings.cache_clear()
+    try:
+        db = database()
+        db.add(PaymentProviderSetting(id=1, provider="paydunya", enabled=True))
+        db.add(AdminAuditLog(actor_id=admin.id,
+            action="payment_provider.new_payments_toggled", target_id="paydunya",
+            justification="Activation Sandbox historique.",
+            old_value={"enabled_for_new_payments": False},
+            new_value={"enabled_for_new_payments": True, "environment": "sandbox"},
+            created_at=datetime.now(timezone.utc) - timedelta(seconds=10)))
+        db.commit()
+        db.close()
+
+        before = client.get("/api/v1/admin/payment-provider")
+        assert before.status_code == 200, before.text
+        assert before.json()["environment"] == "live"
+        assert before.json()["credentials_configured"] is True
+        assert before.json()["live_credentials_configured"] is True
+        assert before.json()["enabled_for_new_payments"] is False
+        assert before.json()["live_mode_enabled"] is False
+        assert "live-master-test-only" not in before.text
+
+        client.current_user.role = Role.super_admin
+        db = database()
+        db.get(Profile, admin.id).role = Role.super_admin
+        db.commit()
+        db.close()
+        activated = client.put("/api/v1/admin/payment-provider", json={"enabled": True})
+        assert activated.status_code == 200, activated.text
+        assert activated.json()["enabled_for_new_payments"] is True
+        assert activated.json()["live_mode_enabled"] is True
+        db = database()
+        last_toggle = db.scalar(select(AdminAuditLog).where(
+            AdminAuditLog.action == "payment_provider.new_payments_toggled"
+        ).order_by(AdminAuditLog.created_at.desc()).limit(1))
+        assert last_toggle is not None
+        assert last_toggle.new_value == {
+            "enabled_for_new_payments": True, "environment": "live"}
         db.close()
     finally:
         settings.cache_clear()

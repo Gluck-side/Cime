@@ -16,6 +16,10 @@
 	<string>6.0</string>
 	<key>CFBundleName</key>
 	<string>GLUCK ONE</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Le microphone sert à dicter les opérations de votre commerce.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>La reconnaissance vocale transforme votre dictée en texte à vérifier avant enregistrement.</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>

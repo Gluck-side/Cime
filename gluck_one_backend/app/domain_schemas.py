@@ -106,6 +106,157 @@ class BusinessQuote(DomainPayload):
     notes: str | None = Field(default=None, max_length=2000)
 
 
+class AssociationParticipant(DomainPayload):
+    display_name: str = Field(min_length=2, max_length=160)
+    phone_number: str | None = Field(default=None, max_length=32)
+    joined_on: date | None = None
+    status: Literal["active", "inactive"] = "active"
+    notes: str | None = Field(default=None, max_length=1000)
+
+    @field_validator("display_name")
+    @classmethod
+    def normalize_participant_name(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Le nom du participant ne peut pas être vide.")
+        return value
+
+
+class AssociationContribution(DomainPayload):
+    participant_name: str = Field(min_length=2, max_length=160)
+    category: Literal["membership_fee", "regular", "special", "tontine"]
+    amount: int = Field(gt=0, le=1_000_000_000_000)
+    currency_code: str = Field(default="XOF", pattern="^[A-Z]{3}$")
+    paid_on: date
+    period_start: date | None = None
+    period_end: date | None = None
+    cycle_code: str | None = Field(default=None, min_length=2, max_length=40)
+    period_number: int | None = Field(default=None, ge=1, le=120)
+    note: str | None = Field(default=None, max_length=1000)
+
+    @field_validator("participant_name")
+    @classmethod
+    def normalize_contributor_name(cls, value: str) -> str:
+        return value.strip()
+
+    @model_validator(mode="after")
+    def coherent_contribution(self):
+        if self.period_start and self.period_end and self.period_end < self.period_start:
+            raise ValueError("La fin de période doit suivre son début.")
+        if self.category == "tontine":
+            if not self.cycle_code or self.period_number is None:
+                raise ValueError("Une cotisation de tontine exige un cycle et un numéro de période.")
+        elif self.cycle_code is not None or self.period_number is not None:
+            raise ValueError("Le cycle et la période ne s’utilisent que pour une cotisation de tontine.")
+        return self
+
+
+class TontineCycle(DomainPayload):
+    cycle_code: str = Field(min_length=2, max_length=40,
+                            pattern="^[A-Za-z0-9][A-Za-z0-9_-]*$")
+    mode: Literal["fixed_order", "choose_each_period"]
+    contribution_amount: int = Field(gt=0, le=1_000_000_000_000)
+    currency_code: str = Field(default="XOF", pattern="^[A-Z]{3}$")
+    frequency: Literal["weekly", "monthly", "other"] = "monthly"
+    starts_on: date
+    total_periods: int = Field(ge=2, le=120)
+    members: list[str] = Field(min_length=2, max_length=100)
+    beneficiary_order: list[str] = Field(default_factory=list, max_length=100)
+    status: Literal["active", "completed", "cancelled"] = "active"
+    notes: str | None = Field(default=None, max_length=1000)
+
+    @model_validator(mode="after")
+    def coherent_tontine_order(self):
+        self.members = [name.strip() for name in self.members]
+        self.beneficiary_order = [name.strip() for name in self.beneficiary_order]
+        names = [name.strip().casefold() for name in self.members]
+        if any(not name for name in names) or len(set(names)) != len(names):
+            raise ValueError("La liste des participants doit contenir des noms distincts.")
+        order = [name.strip().casefold() for name in self.beneficiary_order]
+        if self.mode == "fixed_order" and (len(order) != len(names) or set(order) != set(names)):
+            raise ValueError("L’ordre fixe doit contenir chaque participant exactement une fois.")
+        if self.mode == "choose_each_period" and self.beneficiary_order:
+            raise ValueError("Laissez l’ordre vide si le bénéficiaire est choisi à chaque période.")
+        if self.total_periods < len(names):
+            raise ValueError("Le cycle doit prévoir au moins une période par participant.")
+        return self
+
+
+class TontinePeriod(DomainPayload):
+    model_config = ConfigDict(extra="allow")
+    cycle_code: str = Field(min_length=2, max_length=40)
+    period_number: int = Field(ge=1, le=120)
+    recipient_name: str = Field(min_length=2, max_length=160)
+    payout_amount: int = Field(default=0, ge=0, le=100_000_000_000_000,
+                               description="Calculé depuis les cotisations enregistrées pour la période.")
+    paid_out_on: date | None = None
+    status: Literal["planned", "paid", "cancelled"] = "planned"
+    note: str | None = Field(default=None, max_length=1000)
+
+    @field_validator("recipient_name")
+    @classmethod
+    def normalize_recipient_name(cls, value: str) -> str:
+        return value.strip()
+
+
+class ProfitShare(DomainPayload):
+    participant_name: str = Field(min_length=2, max_length=160)
+    percentage: Decimal = Field(gt=0, le=100, max_digits=5, decimal_places=2)
+
+    @field_validator("participant_name")
+    @classmethod
+    def normalize_share_name(cls, value: str) -> str:
+        return value.strip()
+
+
+class AssociationProfitRule(DomainPayload):
+    rule_name: str = Field(min_length=2, max_length=80)
+    method: Literal["equal", "contribution_weighted", "custom_percentages"]
+    reserve_percentage: Decimal = Field(default=Decimal("0"), ge=0, le=100,
+                                        max_digits=5, decimal_places=2)
+    custom_shares: list[ProfitShare] = Field(default_factory=list, max_length=100)
+    notes: str | None = Field(default=None, max_length=1000)
+
+    @field_validator("rule_name")
+    @classmethod
+    def normalize_rule_name(cls, value: str) -> str:
+        return value.strip()
+
+    @model_validator(mode="after")
+    def coherent_shares(self):
+        if self.method == "custom_percentages":
+            names = [share.participant_name.casefold() for share in self.custom_shares]
+            total = sum((share.percentage for share in self.custom_shares), Decimal("0"))
+            if not self.custom_shares or len(set(names)) != len(names):
+                raise ValueError("Indiquez une part personnalisée unique pour chaque participant.")
+            if total != Decimal("100"):
+                raise ValueError("Les pourcentages personnalisés doivent totaliser 100 %.")
+        elif self.custom_shares:
+            raise ValueError("Les parts personnalisées ne s’utilisent qu’avec cette formule.")
+        return self
+
+
+class AssociationProfitDistribution(DomainPayload):
+    # Allocations and reserve are server-computed and accepted only so existing
+    # records can be resaved by the generic revision-aware editor.
+    model_config = ConfigDict(extra="allow")
+    rule_name: str = Field(min_length=2, max_length=80)
+    profit_amount: int = Field(gt=0, le=1_000_000_000_000)
+    currency_code: str = Field(default="XOF", pattern="^[A-Z]{3}$")
+    occurred_at: datetime
+    period_start: date | None = None
+    period_end: date | None = None
+    notes: str | None = Field(default=None, max_length=1000)
+
+    @model_validator(mode="after")
+    def coherent_period(self):
+        if self.period_start and self.period_end and self.period_end < self.period_start:
+            raise ValueError("La fin de période doit suivre son début.")
+        if (self.period_start is None) != (self.period_end is None):
+            raise ValueError("Indiquez les deux dates de période ou aucune.")
+        return self
+
+
 class AgriculturePlot(DomainPayload):
     area: Decimal = Field(gt=0, max_digits=14, decimal_places=4)
     area_unit: Literal["ha", "acre", "m2"] = "ha"
@@ -445,9 +596,33 @@ class TradeDocument(DomainPayload):
     notes: str | None = Field(default=None, max_length=1000)
 
 
+class DeliveryOrder(DomainPayload):
+    customer_name: str = Field(min_length=2, max_length=160)
+    customer_phone: str = Field(min_length=6, max_length=32)
+    pickup_address: str = Field(min_length=3, max_length=500)
+    delivery_address: str = Field(min_length=3, max_length=500)
+    package_description: str = Field(min_length=2, max_length=500)
+    delivery_fee: int = Field(ge=0)
+    currency_code: str = Field(default="XOF", pattern="^[A-Z]{3}$")
+    status: Literal["pending", "assigned", "picked_up", "in_transit", "delivered", "cancelled"] = "pending"
+    scheduled_for: date | None = None
+    delivered_at: date | None = None
+    courier_name: str | None = Field(default=None, max_length=160)
+    courier_phone: str | None = Field(default=None, max_length=32)
+    notes: str | None = Field(default=None, max_length=1000)
+
+
 RECORD_MODELS: dict[str, dict[str, type[DomainPayload]]] = {
     "family": {"budget": FamilyBudget, "task": FamilyTask},
     "business": {"contact": BusinessContact, "quote": BusinessQuote},
+    "association": {
+        "participant": AssociationParticipant,
+        "contribution": AssociationContribution,
+        "tontine_cycle": TontineCycle,
+        "tontine_period": TontinePeriod,
+        "profit_rule": AssociationProfitRule,
+        "profit_distribution": AssociationProfitDistribution,
+    },
     "agriculture": {"plot": AgriculturePlot, "crop_cycle": CropCycle,
                     "activity": FarmActivity, "harvest": Harvest},
     "livestock": {"animal": LivestockAnimal, "livestock_group": LivestockGroup,
@@ -461,12 +636,21 @@ RECORD_MODELS: dict[str, dict[str, type[DomainPayload]]] = {
                      "maintenance": HospitalityMaintenance},
     "import_export": {"shipment": TradeShipment, "shipment_cost": ShipmentCost,
                        "trade_document": TradeDocument},
+    "delivery": {"delivery_order": DeliveryOrder},
 }
 
 
 RECORD_LABELS = {
     "family": {"budget": "Budget familial", "task": "Tâche familiale"},
     "business": {"contact": "Contact commercial", "quote": "Devis"},
+    "association": {
+        "participant": "Participant",
+        "contribution": "Cotisation / revenu du groupe",
+        "tontine_cycle": "Cycle de tontine",
+        "tontine_period": "Période et bénéficiaire",
+        "profit_rule": "Formule de partage du bénéfice",
+        "profit_distribution": "Bénéfice à répartir",
+    },
     "agriculture": {"plot": "Parcelle", "crop_cycle": "Cycle de culture",
                     "activity": "Activité agricole", "harvest": "Récolte"},
     "livestock": {"animal": "Animal", "livestock_group": "Lot d’élevage (toutes espèces)",
@@ -481,10 +665,13 @@ RECORD_LABELS = {
                      "maintenance": "Intervention de maintenance"},
     "import_export": {"shipment": "Expédition", "shipment_cost": "Coût d’expédition",
                        "trade_document": "Document commercial"},
+    "delivery": {"delivery_order": "Course de livraison"},
 }
 
 DOMAIN_LABELS = {
     "family": "Famille", "business": "Entreprise", "agriculture": "Agriculture",
+    "association": "Association / tontine",
     "livestock": "Élevage", "restaurant": "Restauration",
     "hospitality": "Hôtellerie", "import_export": "Import-export",
+    "delivery": "Livraison",
 }

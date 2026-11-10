@@ -8,12 +8,26 @@ val releaseKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
 val releaseKeyAlias = System.getenv("ANDROID_KEY_ALIAS")
 val releaseKeystorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
 val releaseKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")
-val hasReleaseSigning = listOf(
+val releaseSigningValues = listOf(
     releaseKeystorePath,
     releaseKeyAlias,
     releaseKeystorePassword,
     releaseKeyPassword,
-).all { !it.isNullOrBlank() }
+)
+val configuredReleaseSigningValues = releaseSigningValues.count { !it.isNullOrBlank() }
+val hasReleaseSigning = configuredReleaseSigningValues == releaseSigningValues.size
+
+if (configuredReleaseSigningValues != 0 && !hasReleaseSigning) {
+    throw GradleException(
+        "Android release signing is incomplete. Set all four ANDROID_KEYSTORE_PATH, " +
+            "ANDROID_KEY_ALIAS, ANDROID_KEYSTORE_PASSWORD and ANDROID_KEY_PASSWORD values, " +
+            "or leave all four unset for an unsigned local validation build."
+    )
+}
+
+if (hasReleaseSigning && !file(releaseKeystorePath!!).isFile) {
+    throw GradleException("ANDROID_KEYSTORE_PATH does not point to an existing keystore file.")
+}
 
 android {
     namespace = "com.gluckone.gluck_one_app"

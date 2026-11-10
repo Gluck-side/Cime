@@ -66,6 +66,45 @@ def test_stock_conflict_is_logged_and_not_acknowledged(client, database):
     db.close()
 
 
+def test_sync_product_update_edits_and_archives_without_changing_stock(client):
+    product = client.post("/api/v1/products", json={"name": "Savon", "unit": "carton",
+        "purchase_price": 500, "retail_price": 800, "stock_quantity": "4",
+        "alert_threshold": "1"}).json()
+    operation_id = uuid.uuid4()
+    operation = event(operation_id, "product.update", datetime.now(timezone.utc), {
+        "product_id": product["id"], "name": "Savon doux", "unit": "boîte",
+        "purchase_price": 550, "retail_price": 900, "alert_threshold": "2",
+        "archived": True})
+
+    response = client.post("/api/v1/sync/push", json={"operations": [operation]})
+
+    assert response.status_code == 200
+    assert response.json()["results"][0]["status"] == "accepted"
+    updated = client.get("/api/v1/sync/pull").json()["products"][0]
+    assert updated["name"] == "Savon doux"
+    assert updated["unit"] == "boîte"
+    assert updated["purchase_price"] == 550
+    assert updated["retail_price"] == 900
+    assert updated["alert_threshold"] == "2.000"
+    assert updated["stock_quantity"] == "4.000"
+    assert updated["archived"] is True
+    assert client.get("/api/v1/products").json() == []
+
+
+def test_sync_stock_adjustment_accepts_decimal_point_from_mobile_client(client):
+    product = client.post("/api/v1/products", json={"name": "Riz", "unit": "sac",
+        "purchase_price": 1000, "retail_price": 1400, "stock_quantity": "2"}).json()
+    operation = event(uuid.uuid4(), "stock.adjust", datetime.now(timezone.utc), {
+        "product_id": product["id"], "quantity_delta": "-0.5",
+        "note": "Inventaire physique"})
+
+    response = client.post("/api/v1/sync/push", json={"operations": [operation]})
+
+    assert response.status_code == 200
+    assert response.json()["results"][0]["status"] == "accepted"
+    assert client.get("/api/v1/products").json()[0]["stock_quantity"] == "1.500"
+
+
 def test_discovery_sync_pull_hides_sales_older_than_visible_history(client):
     product = client.post("/api/v1/products", json={"name": "Huile", "unit": "bidon",
         "purchase_price": 1000, "retail_price": 1500, "stock_quantity": "5"}).json()

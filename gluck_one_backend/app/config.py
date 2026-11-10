@@ -1,4 +1,5 @@
 from functools import lru_cache
+from urllib.parse import urlparse
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -24,6 +25,7 @@ class Settings(BaseSettings):
     paydunya_private_key: SecretStr | None = None
     paydunya_token: SecretStr | None = None
     paydunya_mode: str = "test"
+    paydunya_live_enabled: bool = False
     paydunya_currency: str | None = None
     paydunya_store_name: str = "GLUCK ONE"
     paydunya_callback_url: str | None = None
@@ -48,8 +50,8 @@ class Settings(BaseSettings):
     @classmethod
     def validate_paydunya_mode(cls, value: str) -> str:
         normalized = value.strip().lower()
-        if normalized != "test":
-            raise ValueError("PAYDUNYA_MODE doit rester `test`; le mode production nécessite une autorisation distincte.")
+        if normalized not in {"test", "live"}:
+            raise ValueError("PAYDUNYA_MODE doit être `test` ou `live`.")
         return normalized
 
     @field_validator("paydunya_currency")
@@ -62,6 +64,32 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_production_settings(self):
+        if self.paydunya_live_enabled and (
+                self.paydunya_mode != "live" or self.app_env.lower() != "production"):
+            raise ValueError(
+                "PAYDUNYA_LIVE_ENABLED ne peut être activé qu’avec "
+                "PAYDUNYA_MODE=live et APP_ENV=production.")
+        if self.paydunya_mode == "live" and not self.paydunya_live_enabled:
+            raise ValueError(
+                "Le mode PayDunya Live exige PAYDUNYA_LIVE_ENABLED=true; "
+                "les paiements réels restent désactivés par défaut.")
+        if self.paydunya_live_enabled:
+            if not all((self.paydunya_master_key and self.paydunya_master_key.get_secret_value().strip(),
+                        self.paydunya_private_key and self.paydunya_private_key.get_secret_value().strip(),
+                        self.paydunya_token and self.paydunya_token.get_secret_value().strip())):
+                raise ValueError("Les trois clés PayDunya Live sont requises avant d’autoriser le mode Live.")
+            if self.paydunya_currency != "XOF":
+                raise ValueError("PAYDUNYA_CURRENCY=XOF doit être confirmé avant d’autoriser le mode Live.")
+            try:
+                callback = urlparse(self.paydunya_callback_url or "")
+                callback_port = callback.port
+            except ValueError as exc:
+                raise ValueError("PAYDUNYA_CALLBACK_URL doit être une URL HTTPS valide.") from exc
+            if (callback.scheme != "https" or not callback.hostname
+                    or callback_port not in (None, 443) or callback.username
+                    or callback.password or callback.query or callback.fragment):
+                raise ValueError(
+                    "PAYDUNYA_CALLBACK_URL HTTPS public doit être configurée avant le mode Live.")
         if self.app_env.lower() != "production":
             return self
         issues = []

@@ -1,3 +1,15 @@
+# État des validations — 7 novembre 2026
+
+Run GitHub Actions [quality #52](https://github.com/Gluck-side/GLUCK-ONE/actions/runs/42372376648), commit de code `aace77c710c209cf0ee44dcc956f594e2baff7e7` : **6/6 jobs réussis** — analyse/tests Flutter, tests et audit Python, build/audit Admin, compilation Android Release APK/AAB, compilation Windows Release, scan Gitleaks sur l’historique Git.
+
+Le contrôle PDF Flutter valide les octets d’un PDF et les actions de partage/impression. Le générateur actuel a aussi été appelé localement à partir du même code Dart; le fichier PDF rendu en PNG tient sur une page, sans chevauchement ni texte coupé. Les rapports exportables restent limités au résumé journalier; le rapport détaillé par période n’est pas implémenté.
+
+Le build Android de CI reste non signé en l’absence de keystore protégé; la CI prouve la compilation, pas l’installation sur téléphone. Le Windows Release compile sans installateur signé. Aucun essai récent sur téléphone physique n’est attesté.
+
+La migration RLS `20261107122223_rls_policy_cleanup` est vérifiée séparément sur Supabase staging seulement. Cette étape ne prouve pas encore Auth réel, RLS par JWT, isolation multi-espace, sauvegarde/restauration, tests de charge ni paiements PayDunya Sandbox. `/health` et `/ready` n’ont pas été joignables depuis ce réseau.
+
+Aucune production n’a été modifiée et aucun paiement réel n’a été exécuté. Les sections ci-dessous conservent les rapports des campagnes antérieures; leurs dates font foi.
+
 # Rapport de tests et compilations — GLUCK ONE
 
 ## Vérifications locales récentes — 10 novembre 2026

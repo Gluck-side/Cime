@@ -3,6 +3,7 @@
 **/.venv/
 /.runtime-temp/
 **/.runtime-temp/
+**/.codex-tmp/
 gluck_one_app/codex_test_tmp/
 /.pnpm-store/
 **/.pnpm-store/
@@ -13,6 +14,7 @@ gluck_one_app/codex_test_tmp/
 **/.pytest_cache/
 **/__pycache__/
 **/.gradle/
+**/.kotlin/
 **/ephemeral/
 **/local.properties
 **/.flutter-plugins

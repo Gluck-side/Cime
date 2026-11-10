@@ -2,7 +2,7 @@ import calendar
 import secrets
 import string
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Annotated
 
 import httpx
@@ -104,7 +104,9 @@ def admin_integrations(admin: AdminProfile):
                                _secret_is_set(cfg.paydunya_private_key),
                                _secret_is_set(cfg.paydunya_token),
                                cfg.paydunya_currency == "XOF",
-                               cfg.paydunya_mode == "test"))
+                               cfg.paydunya_mode in {"test", "live"},
+                               cfg.paydunya_mode != "live" or cfg.paydunya_live_enabled))
+    paydunya_environment = "sandbox" if cfg.paydunya_mode == "test" else "live"
     return {"checked_at": datetime.now(timezone.utc).isoformat(), "services": [
         {"id": "supabase", "name": "Supabase Auth", "configured": supabase_configured,
          "status": "configured_not_checked" if supabase_configured else "missing_configuration",
@@ -113,9 +115,10 @@ def admin_integrations(admin: AdminProfile):
          "details": "Test public JWKS sans clé privée; ne vérifie pas la base ni les règles RLS."},
         {"id": "paydunya", "name": "PayDunya", "configured": bool(paydunya_configured),
          "status": "configured_not_checked" if paydunya_configured else "missing_configuration",
-         "environment": "sandbox", "configuration_source": "variables d’environnement du backend",
+         "environment": paydunya_environment,
+         "configuration_source": "variables d’environnement du backend",
          "test_available": False,
-         "details": "Passerelle des nouveaux paiements. Le compte doit être confirmé en XOF; la vérification nécessite une facture Sandbox, aucun test de connexion sans transaction documenté n’est appelé automatiquement."},
+         "details": "Passerelle des abonnements; l’environnement et les clés sont gérés côté serveur. Le compte marchand et la devise XOF doivent être confirmés; aucun appel fournisseur n’est lancé automatiquement."},
         {"id": "yengapay", "name": "YengaPay (historique)", "configured": bool(yenga_configured),
          "status": "configured_not_checked" if yenga_configured else "missing_configuration",
          "environment": "sandbox" if yenga_sandbox else "production_or_custom",
@@ -264,14 +267,40 @@ def _paydunya_credentials_configured(cfg) -> bool:
     return all((_secret_is_set(cfg.paydunya_master_key),
                 _secret_is_set(cfg.paydunya_private_key),
                 _secret_is_set(cfg.paydunya_token),
-                cfg.paydunya_mode == "test", cfg.paydunya_currency == "XOF"))
+                cfg.paydunya_mode in {"test", "live"},
+                cfg.paydunya_mode != "live" or cfg.paydunya_live_enabled,
+                cfg.paydunya_currency == "XOF"))
+
+
+def _last_payment_provider_toggle(db: Session) -> AdminAuditLog | None:
+    return db.scalar(select(AdminAuditLog).where(
+        AdminAuditLog.action == "payment_provider.new_payments_toggled",
+        AdminAuditLog.target_id == "paydunya",
+    ).order_by(AdminAuditLog.created_at.desc(), AdminAuditLog.id.desc()).limit(1))
+
+
+def _payment_provider_enabled_for_environment(row, cfg,
+        last_toggle: AdminAuditLog | None) -> bool:
+    if cfg is None:
+        return False
+    if cfg.app_env.lower() == "production" and cfg.paydunya_mode != "live":
+        return False
+    stored_enabled = row.enabled if row is not None else (
+        cfg.paydunya_mode == "test" and cfg.app_env.lower() != "production")
+    if not stored_enabled:
+        return False
+    if cfg.paydunya_mode == "live":
+        value = last_toggle.new_value if last_toggle is not None else None
+        return bool(isinstance(value, dict)
+            and value.get("environment") == "live"
+            and value.get("enabled_for_new_payments") is True)
+    return True
 
 
 @router.get("/admin/payment-provider")
 def admin_payment_provider(admin: AdminProfile, db: Session = Depends(get_db)):
     """Expose safe operational status only; provider secrets never leave the backend."""
     row = db.get(PaymentProviderSetting, 1)
-    enabled = row.enabled if row is not None else True
     provider = row.provider if row is not None else "paydunya"
     try:
         cfg = settings()
@@ -279,6 +308,25 @@ def admin_payment_provider(admin: AdminProfile, db: Session = Depends(get_db)):
     except ValidationError:
         cfg = None
         configured = False
+    last_toggle = _last_payment_provider_toggle(db)
+    enabled = _payment_provider_enabled_for_environment(row, cfg, last_toggle)
+    environment = ("sandbox" if cfg.paydunya_mode == "test" else "live") if cfg else "unknown"
+    live_credentials_configured = bool(
+        cfg and cfg.paydunya_mode == "live" and configured)
+    live_mode_enabled = bool(
+        cfg and cfg.paydunya_mode == "live" and cfg.paydunya_live_enabled and enabled)
+    if not cfg or not configured:
+        live_block_reason = "La configuration de l’environnement et des identifiants doit être validée côté serveur."
+    elif cfg.paydunya_mode != "live":
+        live_block_reason = (
+            "Le mode Live reste inactif par défaut; il exige PAYDUNYA_MODE=live, "
+            "PAYDUNYA_LIVE_ENABLED=true et une activation distincte dans la console.")
+    elif not enabled:
+        live_block_reason = (
+            "Le mode Live est configuré côté serveur, mais les nouvelles demandes "
+            "restent désactivées dans la console Super Administrateur.")
+    else:
+        live_block_reason = None
     payment_counts = {status.value: 0 for status in PaymentStatus}
     for status, count in db.execute(select(
             SubscriptionPayment.status, func.count(SubscriptionPayment.id))
@@ -293,13 +341,13 @@ def admin_payment_provider(admin: AdminProfile, db: Session = Depends(get_db)):
         "provider": provider,
         "active_provider": provider if enabled else None,
         "enabled_for_new_payments": enabled,
-        "environment": "sandbox",
+        "environment": environment,
         "currency": "XOF",
         "credentials_configured": configured,
-        "live_mode_supported": False,
-        "live_mode_enabled": False,
-        "live_credentials_configured": False,
-        "live_mode_block_reason": "Le backend ne prend en charge que le Sandbox dans cette version.",
+        "live_mode_supported": True,
+        "live_mode_enabled": live_mode_enabled,
+        "live_credentials_configured": live_credentials_configured,
+        "live_mode_block_reason": live_block_reason,
         "callback_configuration": {
             "ipn_https_configured": _https_url_is_configured(
                 cfg.paydunya_callback_url if cfg else None),
@@ -327,18 +375,31 @@ def admin_payment_provider(admin: AdminProfile, db: Session = Depends(get_db)):
 @router.put("/admin/payment-provider")
 def update_admin_payment_provider(payload: PaymentProviderSettingUpdate,
         admin: SuperAdminProfile, db: Session = Depends(get_db)):
-    if payload.enabled:
-        try:
-            cfg = settings()
-        except ValidationError as exc:
+    cfg = None
+    try:
+        cfg = settings()
+    except ValidationError as exc:
+        if payload.enabled:
             raise HTTPException(409, {"code": "payment_provider_not_configured",
-                "message": "PayDunya Sandbox n’est pas configuré côté serveur; aucune activation n’a été enregistrée."}) from exc
+                "message": "La configuration PayDunya n’est pas valide côté serveur; aucune activation n’a été enregistrée."}) from exc
+    if payload.enabled:
+        if cfg is None:
+            raise HTTPException(409, {"code": "payment_provider_not_configured",
+                "message": "La configuration PayDunya n’est pas valide côté serveur; aucune activation n’a été enregistrée."})
         if not _paydunya_credentials_configured(cfg):
             raise HTTPException(409, {"code": "payment_provider_not_configured",
-                "message": "PayDunya Sandbox ou la devise XOF n’est pas configuré côté serveur; aucune activation n’a été enregistrée."})
+                "message": "Les identifiants PayDunya ou la devise XOF ne sont pas configurés; aucune activation n’a été enregistrée."})
+        if cfg.app_env.lower() == "production" and cfg.paydunya_mode != "live":
+            raise HTTPException(409, {"code": "live_payments_not_configured",
+                "message": "En production, configurez et validez PayDunya Live côté serveur avant l’activation."})
+        if cfg.app_env.lower() != "production" and cfg.paydunya_mode != "test":
+            raise HTTPException(409, {"code": "live_payments_production_only",
+                "message": "PayDunya Live ne peut pas être activé hors de la production."})
     row = db.scalar(select(PaymentProviderSetting).where(
         PaymentProviderSetting.id == 1).with_for_update())
-    old_enabled = row.enabled if row is not None else True
+    last_toggle = _last_payment_provider_toggle(db)
+    old_enabled = _payment_provider_enabled_for_environment(row, cfg, last_toggle)
+    toggle_at = datetime.now(timezone.utc)
     if row is None:
         row = PaymentProviderSetting(id=1, provider="paydunya", enabled=payload.enabled,
                                      updated_by=admin.id)
@@ -346,13 +407,15 @@ def update_admin_payment_provider(payload: PaymentProviderSettingUpdate,
     else:
         row.enabled = payload.enabled
         row.updated_by = admin.id
-        row.updated_at = datetime.now(timezone.utc)
+        row.updated_at = toggle_at
     db.add(AdminAuditLog(actor_id=admin.id,
         action="payment_provider.new_payments_toggled", target_id="paydunya",
         justification="Activation/désactivation du prestataire pour les nouvelles demandes uniquement.",
         old_value={"enabled_for_new_payments": old_enabled},
         new_value={"enabled_for_new_payments": payload.enabled,
-                   "environment": "sandbox"}))
+                   "environment": ("sandbox" if cfg and cfg.paydunya_mode == "test"
+                                   else "live" if cfg else "unknown")},
+        created_at=toggle_at))
     db.commit()
     db.refresh(row)
     return admin_payment_provider(admin, db)
@@ -360,7 +423,9 @@ def update_admin_payment_provider(payload: PaymentProviderSettingUpdate,
 
 @router.get("/subscription/plans")
 def subscription_plans(db: Session = Depends(get_db)):
-    return {"plans": plan_catalog(db), "features": feature_catalog(db)}
+    plans = [{key: value for key, value in plan.items() if key != "voice_minutes"}
+        for plan in plan_catalog(db)]
+    return {"plans": plans, "features": feature_catalog(db)}
 
 
 @router.get("/subscription/me", response_model=SubscriptionMe)
@@ -596,12 +661,18 @@ def _freeze_existing_terms(code: str, db: Session, now: datetime) -> None:
     if current is None:
         return
     snapshot = plan_snapshot(current)
-    active = db.scalars(select(Subscription).where(
+    active_candidates = db.scalars(select(Subscription).where(
         Subscription.plan_code == code,
         Subscription.status == SubscriptionStatus.active,
         Subscription.started_at <= now,
-        Subscription.expires_at > now,
         Subscription.plan_snapshot.is_(None)).with_for_update()).all()
+    active = []
+    for subscription in active_candidates:
+        expires_at = subscription.expires_at
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        if expires_at + timedelta(days=subscription.grace_days) >= now:
+            active.append(subscription)
     for sub in active:
         sub.plan_snapshot = snapshot
     pending = db.scalars(select(SubscriptionPayment).where(
@@ -618,11 +689,7 @@ def _freeze_existing_terms(code: str, db: Session, now: datetime) -> None:
 
 
 @router.post("/admin/plans", response_model=PlanRead, status_code=201)
-def create_plan(payload: PlanCreate, admin: AdminProfile, db: Session = Depends(get_db)):
-    if ({"max_members", "owner_counts_toward_member_limit"} & payload.model_fields_set
-            and admin.role is not Role.super_admin):
-        raise HTTPException(403, {"code": "super_admin_required",
-            "message": "Seul le Super Administrateur peut modifier les quotas globaux de membres."})
+def create_plan(payload: PlanCreate, admin: SuperAdminProfile, db: Session = Depends(get_db)):
     if db.get(SubscriptionPlan, payload.code) is not None:
         raise HTTPException(409, {"code": "plan_code_exists", "message": "Ce code de formule existe déjà."})
     unknown_features = set(payload.features) - set(FEATURE_REGISTRY)
@@ -648,11 +715,7 @@ def create_plan(payload: PlanCreate, admin: AdminProfile, db: Session = Depends(
 
 
 @router.put("/admin/plans/{code}", response_model=PlanRead)
-def update_plan(code: str, payload: PlanUpsert, admin: AdminProfile, db: Session = Depends(get_db)):
-    if ({"max_members", "owner_counts_toward_member_limit"} & payload.model_fields_set
-            and admin.role is not Role.super_admin):
-        raise HTTPException(403, {"code": "super_admin_required",
-            "message": "Seul le Super Administrateur peut modifier les quotas globaux de membres."})
+def update_plan(code: str, payload: PlanUpsert, admin: SuperAdminProfile, db: Session = Depends(get_db)):
     existing = db.scalar(select(SubscriptionPlan).where(
         SubscriptionPlan.code == code).with_for_update())
     if existing is None and code not in DEFAULT_PLANS:

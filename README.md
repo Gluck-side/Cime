@@ -4,9 +4,9 @@ Premier dépôt de l’écosystème GLUCK ONE : application Flutter utilisateur,
 
 ## État de livraison
 
-Le périmètre et les décisions sont consignés dans `ANALYSE_PROJET.md`. Vérifications de la reprise : Flutter 3.47.9, Android SDK 36, `flutter analyze` propre, 2 tests Flutter réussis, 56 tests backend réussis et build Admin TypeScript/Vite réussi. Les rapports dans `documentation/` donnent l’état précis des builds natifs.
+Le périmètre et les décisions sont consignés dans `ANALYSE_PROJET.md`. Le workflow `.github/workflows/ci.yml` valide l’analyse et les tests Flutter, les tests/audits backend, le build/audit Admin, les builds Release Android APK/AAB, le build Release Windows et Gitleaks. Les rapports dans `documentation/` donnent l’état précis des livrables et de leurs limites.
 
-La reprise du 1 novembre a produit l’APK et l’AAB Android release, ainsi que le dossier portable Windows; l’AVD API 37 a installé et lancé l’application. Consultez `documentation/RAPPORT_TESTS.md` pour les commandes, sommes de contrôle et limites de signature. Aucun compte Supabase ni identifiants marchand YengaPay n’est fourni, donc l’authentification réelle et les paiements restent à configurer.
+Les builds Android et Windows compilent en CI; aucun essai récent sur téléphone Android physique ni installateur Windows signé n’est attesté. Les builds Android Release restent non signés sans keystore protégé. Le staging Supabase isolé existe, mais le backend Render n’est pas encore relié à sa base; l’authentification réelle et les essais PayDunya Sandbox attendent cette connexion. Les paiements réels restent désactivés.
 
 ## Dossiers
 
@@ -21,12 +21,12 @@ La reprise du 1 novembre a produit l’APK et l’AAB Android release, ainsi que
 
 ## Sécurité
 
-Ne mettez pas de secret dans l’application mobile ou le frontend admin. Utilisez `.env.example` comme modèle, créez des secrets privés pour votre environnement et activez les clés asymétriques Supabase. Les APK de test sont signés avec la clé de débogage du modèle Flutter et ne conviennent pas à la distribution publique. N’utilisez pas de vrais comptes ou données commerçant avant d’avoir configuré les politiques, sauvegardes et procédures de récupération.
+Ne mettez pas de secret dans l’application mobile ou le frontend admin. Utilisez `.env.example` comme modèle, créez des secrets privés pour votre environnement et activez les clés asymétriques Supabase. Les anciens APK de validation peuvent être signés avec la clé de débogage Flutter et ne conviennent pas à la distribution publique. Les builds Release actuels restent non signés tant que les quatre variables protégées `ANDROID_KEYSTORE_PATH`, `ANDROID_KEY_ALIAS`, `ANDROID_KEYSTORE_PASSWORD` et `ANDROID_KEY_PASSWORD` ne sont pas configurées. N’utilisez pas de vrais comptes ou données commerçant avant d’avoir configuré les politiques, sauvegardes et procédures de récupération.
 
 ## Inspection et contrôles
 
 - Démarrage/arrêt local : `START_GLUCk_ONE_INSPECTION.ps1` et `STOP_GLUCk_ONE_INSPECTION.ps1` (serveurs liés à `127.0.0.1`, base de test séparée, secrets externes neutralisés).
 - Parcours d'inspection avec les limites connues : `documentation/GUIDE_PREMIERE_INSPECTION_GLUCk_ONE.md`.
 - Audits : `documentation/AUDIT_INITIAL_GLUCk_ONE.md`, `documentation/AUDIT_SECURITE_APPROFONDI.md` et `documentation/RAPPORT_SECURITE.md`.
-- GitHub Actions : workflow publié dans `.github/workflows/ci.yml`. Le run contrôlé avant cette mise à jour documentaire (3 novembre 2026, commit `d5a80d18`) a réussi pour Flutter, Admin et Gitleaks; le job Python a échoué sur `pip-audit`. Les journaux détaillés restent à examiner avant de conclure sur le risque de dépendance.
+- GitHub Actions : consulter le statut courant de la [PR de stabilisation](https://github.com/Gluck-side/GLUCK-ONE/pull/3) avant tout déploiement; un ancien résultat ne prouve pas l’état du HEAD actuel.
 - Les preuves et dépendances externes encore requises sont dans `documentation/INTERVENTIONS_HUMAINES.md`.

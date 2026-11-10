@@ -45,10 +45,10 @@ Cette checklist regroupe les interventions du propriétaire. Aucun mot de passe,
 ## 6. Propriétaire — décisions produit restantes
 
 - **Plateforme :** GLUCK ONE, toute plateforme
-- **Action :** décider si la saisie vocale/les minutes vocales sont exclues de la première offre ou financées pour être développées ; nommer le responsable du support, de l’incident sécurité et de la restauration.
-- **Informations nécessaires :** périmètre de lancement, support publié, disponibilité souhaitée et règles de conservation/restauration des données.
-- **Résultat attendu :** fiche commerciale cohérente avec les fonctions réellement disponibles et procédure humaine documentée.
-- **Étape technique suivante :** adapter les droits de vente ou finaliser les fonctions choisies, puis faire réaliser un contrôle indépendant sur préproduction.
+- **Action :** tester la dictée sur les téléphones cibles et préciser les langues prises en charge ; la saisie textuelle/vocale existe déjà, mais les minutes ne sont pas mesurées et ne constituent pas un quota commercial. Nommer le responsable du support, de l’incident sécurité et de la restauration.
+- **Informations nécessaires :** appareils et langues de lancement, support publié, disponibilité souhaitée et règles de conservation/restauration des données.
+- **Résultat attendu :** fiche commerciale cohérente avec la dictée réellement disponible et procédure humaine documentée.
+- **Étape technique suivante :** réaliser un essai de transcription sur appareils réels, puis faire réaliser un contrôle indépendant sur préproduction.
 
 ## État avant ces interventions
 

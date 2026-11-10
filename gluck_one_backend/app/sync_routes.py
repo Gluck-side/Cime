@@ -12,8 +12,8 @@ from app.models import (Expense, Product, Purchase, Sale, StockMovement, Subscri
                         SubscriptionStatus, SyncConflict, Workspace)
 from app.plans import grandfathered_sync, state_for_workspace
 from app.routers import (adjust_stock, create_expense, create_product,
-                         create_purchase, create_sale)
-from app.schemas import (ExpenseCreate, ProductCreate, PurchaseCreate, SaleCreate,
+                         create_purchase, create_sale, update_product)
+from app.schemas import (ExpenseCreate, ProductCreate, ProductUpdate, PurchaseCreate, SaleCreate,
                          StockAdjustment, SyncPushRequest)
 from app.workspace_routes import (ActiveWorkspace, require_workspace_permission)
 
@@ -119,6 +119,9 @@ def _apply(event_type: str, payload: dict[str, Any], profile, workspace, db: Ses
         if str(payload["id"]) != str(payload["operation_id"]):
             raise HTTPException(422, "Pour synchroniser un produit, son UUID doit être l’identifiant de l’opération.")
         return create_product(ProductCreate.model_validate(payload), profile, workspace, db)
+    if event_type == "product.update":
+        product_id = uuid.UUID(payload.pop("product_id"))
+        return update_product(product_id, ProductUpdate.model_validate(payload), profile, workspace, db)
     if event_type == "sale.create":
         return create_sale(SaleCreate.model_validate(payload), profile, workspace, db)
     if event_type == "purchase.create":

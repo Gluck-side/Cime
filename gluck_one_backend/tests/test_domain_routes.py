@@ -6,7 +6,7 @@ from fastapi import HTTPException
 
 from app.domain_routes import (
     _require_domain, _validate_payload, archive_domain_record,
-    create_domain_record, list_domain_records, read_domain_record,
+    create_domain_record, domain_summary, list_domain_records, read_domain_record,
     update_domain_record,
 )
 from app.domain_schemas import DomainRecordCreate, DomainRecordPatch
@@ -254,4 +254,198 @@ def test_hospitality_reservations_reject_overlaps_and_wrong_room_reference(datab
             "quoted_total": 15000,
         })
     assert wrong_workspace.value.status_code == 422
+    db.close()
+
+
+def test_association_domain_is_available_on_basic_and_gates_discovery(database):
+    db = database()
+    _, discovery_workspace, _ = _workspace(db, "association")
+    with pytest.raises(HTTPException) as discovery_denied:
+        _require_domain("association", discovery_workspace.id, db)
+    assert discovery_denied.value.status_code == 403
+    assert discovery_denied.value.detail["minimum_plan"] == "basic"
+
+    basic_user, basic_workspace, _ = _workspace(db, "association", plan_code="basic")
+    _require_domain("association", basic_workspace.id, db)
+    from app.domain_routes import domain_catalog
+    result = domain_catalog(basic_user, WorkspaceContext(
+        basic_workspace.id, basic_workspace.owner_user_id, "admin", True,
+        frozenset(ROLE_PERMISSIONS["admin"])), db)
+    assert result["label"] == "Association / tontine"
+    assert {item["code"] for item in result["modules"]} == {
+        "participant", "contribution", "tontine_cycle", "tontine_period",
+        "profit_rule", "profit_distribution"}
+    db.close()
+
+
+def test_association_tontine_fixed_turns_and_per_period_choice(database):
+    db = database()
+    user, workspace, context = _workspace(db, "association", plan_code="basic")
+    names = ["Aminata", "Boubacar", "Chantal"]
+    participants = [_create(db, user, context, "participant", name, {
+        "display_name": name, "joined_on": "2026-10-01", "status": "active",
+    }) for name in names]
+    assert len(participants) == 3
+    cycle = _create(db, user, context, "tontine_cycle", "Tontine 2026", {
+        "cycle_code": "TN-2026", "mode": "fixed_order",
+        "contribution_amount": 1000, "frequency": "monthly",
+        "starts_on": "2026-11-01", "total_periods": 3,
+        "members": names, "beneficiary_order": names,
+    })
+    assert cycle["data"]["mode"] == "fixed_order"
+    for name, amount in (("Aminata", 1000), ("Boubacar", 750)):
+        _create(db, user, context, "contribution", f"Cotisation {name}", {
+            "participant_name": name, "category": "tontine", "amount": amount,
+            "paid_on": "2026-11-05", "cycle_code": "TN-2026", "period_number": 1,
+        })
+
+    with pytest.raises(HTTPException) as fixed_order:
+        _create(db, user, context, "tontine_period", "Période 1", {
+            "cycle_code": "TN-2026", "period_number": 1,
+            "recipient_name": "Boubacar", "status": "planned",
+        })
+    assert fixed_order.value.status_code == 422
+    assert fixed_order.value.detail["code"] == "tontine_fixed_order_mismatch"
+
+    first_period = _create(db, user, context, "tontine_period", "Période 1", {
+        "cycle_code": "TN-2026", "period_number": 1,
+        "recipient_name": "Aminata", "status": "paid", "paid_out_on": "2026-11-06",
+    })
+    assert first_period["data"]["expected_amount"] == 3000
+    assert first_period["data"]["collected_amount"] == 1750
+    assert first_period["data"]["payout_amount"] == 1750
+    with pytest.raises(HTTPException) as duplicate:
+        _create(db, user, context, "tontine_period", "Période 1 bis", {
+            "cycle_code": "TN-2026", "period_number": 1,
+            "recipient_name": "Aminata", "status": "planned",
+        })
+    assert duplicate.value.status_code == 409
+
+    flexible_cycle = _create(db, user, context, "tontine_cycle", "Tontine libre", {
+        "cycle_code": "TN-LIBRE", "mode": "choose_each_period",
+        "contribution_amount": 500, "frequency": "weekly",
+        "starts_on": "2026-11-01", "total_periods": 3,
+        "members": names,
+    })
+    assert flexible_cycle["data"]["beneficiary_order"] == []
+    selected = _create(db, user, context, "tontine_period", "Période libre 1", {
+        "cycle_code": "TN-LIBRE", "period_number": 1,
+        "recipient_name": "Chantal", "status": "planned",
+    })
+    assert selected["data"]["recipient_name"] == "Chantal"
+    _create(db, user, context, "contribution", "Versement Chantal", {
+        "participant_name": "Chantal", "category": "tontine", "amount": 250,
+        "paid_on": "2026-11-07", "cycle_code": "TN-LIBRE", "period_number": 1,
+    })
+    listed = list_domain_records(user, context, db, record_type="tontine_period",
+        include_archived=False, limit=100, offset=0)
+    listed_selected = next(row for row in listed if row["id"] == selected["id"])
+    assert listed_selected["data"]["collected_amount"] == 250
+    db.close()
+
+
+def test_association_contributions_and_profit_rules_calculate_allocations(database):
+    db = database()
+    user, workspace, context = _workspace(db, "association", plan_code="basic")
+    for name in ("Awa", "Binta", "Clément"):
+        _create(db, user, context, "participant", name, {
+            "display_name": name, "status": "active",
+        })
+    _create(db, user, context, "contribution", "Cotisation Awa", {
+        "participant_name": "Awa", "category": "regular", "amount": 1000,
+        "paid_on": "2026-12-03",
+    })
+    _create(db, user, context, "contribution", "Cotisation Binta", {
+        "participant_name": "Binta", "category": "special", "amount": 3000,
+        "paid_on": "2026-12-04",
+    })
+    summary = domain_summary(user, context, db)
+    assert {item["category"]: item["amount"]
+            for item in summary["contributions_by_source"]} == {
+                "regular": 1000, "special": 3000,
+            }
+    weighted = _create(db, user, context, "profit_rule", "Selon cotisations", {
+        "rule_name": "Selon cotisations", "method": "contribution_weighted",
+        "reserve_percentage": "0",
+    })
+    distribution = _create(db, user, context, "profit_distribution", "Bénéfice décembre", {
+        "rule_name": weighted["data"]["rule_name"], "profit_amount": 8000,
+        "currency_code": "XOF", "occurred_at": "2026-12-15T12:00:00Z",
+        "period_start": "2026-12-01", "period_end": "2026-12-31",
+    })
+    assert distribution["data"]["distributed_amount"] == 8000
+    assert distribution["data"]["allocations"] == [
+        {"participant_name": "Awa", "percentage": "25.00", "amount": 2000},
+        {"participant_name": "Binta", "percentage": "75.00", "amount": 6000},
+    ]
+
+    equal = _create(db, user, context, "profit_rule", "Parts égales", {
+        "rule_name": "Parts égales", "method": "equal", "reserve_percentage": "10",
+    })
+    equal_distribution = _create(db, user, context, "profit_distribution", "Bénéfice partagé également", {
+        "rule_name": equal["data"]["rule_name"], "profit_amount": 10000,
+        "currency_code": "XOF", "occurred_at": "2026-12-16T12:00:00Z",
+    })
+    assert equal_distribution["data"]["reserve_amount"] == 1000
+    assert [row["amount"] for row in equal_distribution["data"]["allocations"]] == [3000, 3000, 3000]
+
+    custom = _create(db, user, context, "profit_rule", "Parts personnalisées", {
+        "rule_name": "Parts personnalisées", "method": "custom_percentages",
+        "reserve_percentage": "10",
+        "custom_shares": [
+            {"participant_name": "Awa", "percentage": "50"},
+            {"participant_name": "Binta", "percentage": "30"},
+            {"participant_name": "Clément", "percentage": "20"},
+        ],
+    })
+    allocated = _create(db, user, context, "profit_distribution", "Bénéfice exceptionnel", {
+        "rule_name": custom["data"]["rule_name"], "profit_amount": 10001,
+        "currency_code": "XOF", "occurred_at": "2026-12-20T12:00:00Z",
+    })
+    assert allocated["data"]["reserve_amount"] == 1000
+    assert allocated["data"]["distributed_amount"] == 9001
+    assert sum(row["amount"] for row in allocated["data"]["allocations"]) == 9001
+    assert [row["amount"] for row in allocated["data"]["allocations"]] == [4500, 2700, 1801]
+    assert allocated["data"]["allocations"][-1]["participant_name"] == "Clément"
+
+    with pytest.raises(HTTPException) as invalid_rule:
+        _create(db, user, context, "profit_rule", "Parts invalides", {
+            "rule_name": "Parts invalides", "method": "custom_percentages",
+            "custom_shares": [{"participant_name": "Awa", "percentage": "75"}],
+        })
+    assert invalid_rule.value.status_code == 422
+    db.close()
+
+
+def test_delivery_domain_is_available_on_basic_and_validates_delivery_records(database):
+    db = database()
+    user, workspace, context = _workspace(db, "delivery", plan_code="basic")
+    _require_domain("delivery", workspace.id, db)
+    from app.domain_routes import domain_catalog
+    catalog = domain_catalog(user, context, db)
+    assert catalog["label"] == "Livraison"
+    assert {item["code"] for item in catalog["modules"]} == {"delivery_order"}
+
+    delivery = _create(db, user, context, "delivery_order", "Course DLV-001", {
+        "customer_name": "Aminata Traoré",
+        "customer_phone": "+22670000001",
+        "pickup_address": "Marché central, entrée nord",
+        "delivery_address": "Secteur 15, rue 42",
+        "package_description": "Deux sacs de riz",
+        "delivery_fee": 1500,
+        "currency_code": "XOF",
+    })
+    assert delivery["data"]["status"] == "pending"
+    assert delivery["data"]["delivery_fee"] == 1500
+
+    with pytest.raises(HTTPException) as negative_fee:
+        _create(db, user, context, "delivery_order", "Course invalide", {
+            "customer_name": "Aminata Traoré",
+            "customer_phone": "+22670000001",
+            "pickup_address": "Marché central",
+            "delivery_address": "Secteur 15",
+            "package_description": "Un colis",
+            "delivery_fee": -1,
+        })
+    assert negative_fee.value.status_code == 422
     db.close()

@@ -32,12 +32,14 @@ class _DomainToolsPageState extends State<DomainToolsPage> {
   Map<String, dynamic>? _catalog;
   List<Map<String, dynamic>> _modules = [];
   List<Map<String, dynamic>> _records = [];
+  List<Map<String, dynamic>> _contributionSources = [];
   String? _recordType;
   String? _error;
   int _offset = 0;
   bool _hasMore = false;
   bool _loading = true;
   bool _loadingMore = false;
+  bool _summaryLoading = false;
 
   @override
   void initState() {
@@ -59,8 +61,9 @@ class _DomainToolsPageState extends State<DomainToolsPage> {
 
   Uri _uri(String path, [Map<String, String>? query]) {
     final base = widget.apiBase.replaceFirst(RegExp(r'/+$'), '');
-    return Uri.parse('$base/api/v1/domain$path')
-        .replace(queryParameters: query);
+    return Uri.parse(
+      '$base/api/v1/domain$path',
+    ).replace(queryParameters: query);
   }
 
   Future<void> _loadCatalog() async {
@@ -88,10 +91,32 @@ class _DomainToolsPageState extends State<DomainToolsPage> {
         _recordType = null;
       });
       await _loadRecords(reset: true);
+      if (payload['domain'] == 'association') {
+        await _loadAssociationSummary();
+      }
     } catch (error) {
       if (mounted) setState(() => _error = _friendlyError(error));
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _loadAssociationSummary() async {
+    setState(() => _summaryLoading = true);
+    try {
+      final response = await _client.get(_uri('/summary'), headers: _headers);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw _DomainRequestException(_responseMessage(response));
+      }
+      final payload = jsonDecode(response.body) as Map<String, dynamic>;
+      final rows = (payload['contributions_by_source'] as List<dynamic>? ?? [])
+          .cast<Map<String, dynamic>>();
+      if (!mounted) return;
+      setState(() => _contributionSources = rows);
+    } catch (error) {
+      if (mounted) _showError(_friendlyError(error));
+    } finally {
+      if (mounted) setState(() => _summaryLoading = false);
     }
   }
 
@@ -146,6 +171,9 @@ class _DomainToolsPageState extends State<DomainToolsPage> {
       final detail = body is Map ? body['detail'] : null;
       if (detail is Map) {
         if (detail['code'] == 'plan_required') {
+          if (detail['minimum_plan'] == 'basic') {
+            return 'Cette fonction nécessite la formule Basique ou supérieure.';
+          }
           return 'Cette fonction nécessite une formule Standard ou Complet.';
         }
         return (detail['message'] ?? detail['code'] ?? 'Requête refusée')
@@ -189,9 +217,13 @@ class _DomainToolsPageState extends State<DomainToolsPage> {
         throw _DomainRequestException(_responseMessage(response));
       }
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Fiche enregistrée.')));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Fiche enregistrée.')));
       await _loadRecords(reset: true);
+      if (_catalog?['domain'] == 'association') {
+        await _loadAssociationSummary();
+      }
     } catch (error) {
       if (mounted) _showError(_friendlyError(error));
     }
@@ -226,9 +258,13 @@ class _DomainToolsPageState extends State<DomainToolsPage> {
         throw _DomainRequestException(_responseMessage(response));
       }
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Fiche mise à jour.')));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Fiche mise à jour.')));
       await _loadRecords(reset: true);
+      if (_catalog?['domain'] == 'association') {
+        await _loadAssociationSummary();
+      }
     } catch (error) {
       if (mounted) _showError(_friendlyError(error));
     }
@@ -266,9 +302,13 @@ class _DomainToolsPageState extends State<DomainToolsPage> {
         throw _DomainRequestException(_responseMessage(response));
       }
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Fiche archivée.')));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Fiche archivée.')));
       await _loadRecords(reset: true);
+      if (_catalog?['domain'] == 'association') {
+        await _loadAssociationSummary();
+      }
     } catch (error) {
       if (mounted) _showError(_friendlyError(error));
     }
@@ -286,6 +326,22 @@ class _DomainToolsPageState extends State<DomainToolsPage> {
   }
 
   String _summary(Map<String, dynamic> data) {
+    final allocations = data['allocations'];
+    if (allocations is List && allocations.isNotEmpty) {
+      final currency = data['currency_code']?.toString() ?? 'XOF';
+      return allocations
+          .whereType<Map>()
+          .map(
+            (item) =>
+                '${item['participant_name']}: ${item['amount']} $currency (${item['percentage']} % )',
+          )
+          .join(' · ');
+    }
+    if (data.containsKey('collected_amount')) {
+      final currency = data['currency_code']?.toString() ?? 'XOF';
+      return 'Bénéficiaire : ${data['recipient_name']} · '
+          'Collecté : ${data['collected_amount']} / ${data['expected_amount']} $currency';
+    }
     final entries = data.entries
         .where(
           (entry) => entry.value != null && entry.value.toString().isNotEmpty,
@@ -303,8 +359,9 @@ class _DomainToolsPageState extends State<DomainToolsPage> {
     final selectedModules = _modules.where(
       (module) => module['code'] == _recordType,
     );
-    final selectedModule =
-        selectedModules.isEmpty ? null : selectedModules.first;
+    final selectedModule = selectedModules.isEmpty
+        ? null
+        : selectedModules.first;
     return Scaffold(
       appBar: AppBar(
         title: Text(label),
@@ -327,6 +384,46 @@ class _DomainToolsPageState extends State<DomainToolsPage> {
                     Text(
                       description,
                       style: Theme.of(context).textTheme.bodyMedium,
+                    ),
+                  if (_catalog?['domain'] == 'association')
+                    Card(
+                      margin: const EdgeInsets.only(top: 12),
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              'Cotisations et revenus par source',
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                            if (_summaryLoading)
+                              const LinearProgressIndicator(),
+                            if (!_summaryLoading &&
+                                _contributionSources.isEmpty)
+                              const Padding(
+                                padding: EdgeInsets.only(top: 8),
+                                child: Text('Aucune cotisation enregistrée.'),
+                              ),
+                            for (final source in _contributionSources)
+                              ListTile(
+                                contentPadding: EdgeInsets.zero,
+                                title: Text(
+                                  _enumLabel(
+                                    source['category']?.toString() ?? 'other',
+                                  ),
+                                ),
+                                subtitle: Text(
+                                  '${source['entries']} enregistrement(s)',
+                                ),
+                                trailing: Text(
+                                  '${source['amount']} ${source['currency_code']}',
+                                  style: Theme.of(context).textTheme.titleSmall,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
                     ),
                   if (_modules.isNotEmpty)
                     Padding(
@@ -441,8 +538,9 @@ class _DomainToolsPageState extends State<DomainToolsPage> {
                                     (item) =>
                                         item['code'] == record['record_type'],
                                   );
-                                  final module =
-                                      matches.isEmpty ? null : matches.first;
+                                  final module = matches.isEmpty
+                                      ? null
+                                      : matches.first;
                                   if (action == 'edit' && module != null) {
                                     _editRecord(record, module);
                                   } else if (action == 'archive') {
@@ -620,8 +718,8 @@ class _DomainRecordFormDialogState extends State<_DomainRecordFormDialog> {
       final properties = Map<String, dynamic>.from(
         resolved['properties'] as Map,
       );
-      final required =
-          (resolved['required'] as List<dynamic>? ?? []).cast<String>();
+      final required = (resolved['required'] as List<dynamic>? ?? [])
+          .cast<String>();
       final object = value is Map ? value : const <String, dynamic>{};
       for (final entry in properties.entries) {
         final name = entry.key;
@@ -667,8 +765,8 @@ class _DomainRecordFormDialogState extends State<_DomainRecordFormDialog> {
     final resolved = _resolve(schema);
     final properties = resolved['properties'];
     if (properties is! Map) return const SizedBox.shrink();
-    final required =
-        (resolved['required'] as List<dynamic>? ?? []).cast<String>();
+    final required = (resolved['required'] as List<dynamic>? ?? [])
+        .cast<String>();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: properties.entries.map((entry) {
@@ -872,7 +970,8 @@ class _DomainRecordFormDialogState extends State<_DomainRecordFormDialog> {
             : 1,
         decoration: InputDecoration(
           labelText: required ? '$label *' : label,
-          helperText: description ??
+          helperText:
+              description ??
               (format == 'date'
                   ? 'Format AAAA-MM-JJ'
                   : format == 'date-time'
@@ -993,15 +1092,46 @@ class _DomainRequestException implements Exception {
 
 String _fieldLabel(String key) =>
     const {
+      'display_name': 'Nom / dénomination',
+      'participant_name': 'Participant',
+      'phone_number': 'Téléphone',
+      'joined_on': 'Date d’adhésion',
+      'category': 'Catégorie / source',
+      'amount': 'Montant',
+      'paid_on': 'Payé le',
       'period_start': 'Début de période',
       'period_end': 'Fin de période',
+      'cycle_code': 'Code du cycle',
+      'period_number': 'Numéro de période',
+      'mode': 'Mode de désignation',
+      'contribution_amount': 'Cotisation par participant',
+      'frequency': 'Fréquence',
+      'starts_on': 'Début du cycle',
+      'total_periods': 'Nombre de périodes',
+      'members': 'Participants du cycle',
+      'beneficiary_order': 'Ordre des bénéficiaires',
+      'recipient_name': 'Bénéficiaire',
+      'payout_amount': 'Montant du versement',
+      'expected_amount': 'Pot attendu',
+      'collected_amount': 'Cotisations reçues',
+      'rule_name': 'Nom de la formule',
+      'method': 'Formule de partage',
+      'reserve_percentage': 'Part mise en réserve (%)',
+      'custom_shares': 'Parts personnalisées',
+      'percentage': 'Pourcentage',
+      'profit_amount': 'Bénéfice à répartir',
+      'occurred_at': 'Date du bénéfice',
+      'allocations': 'Parts calculées',
+      'distributed_amount': 'Montant distribué',
+      'reserve_amount': 'Montant en réserve',
+      'status': 'Statut',
+      'notes': 'Notes',
+      'note': 'Note',
       'planned_amount': 'Montant prévu',
       'currency_code': 'Devise',
       'assigned_member_id': 'Membre assigné',
       'due_at': 'Échéance',
-      'display_name': 'Nom affiché',
       'company_name': 'Entreprise',
-      'phone_number': 'Téléphone',
       'email': 'E-mail',
       'plot_id': 'Parcelle',
       'crop_cycle_id': 'Cycle de culture',
@@ -1023,6 +1153,16 @@ String _fieldLabel(String key) =>
       'departure_date': 'Date de départ',
       'guest_name': 'Nom du client',
       'nightly_rate': 'Tarif par nuit',
+      'customer_name': 'Nom du client',
+      'customer_phone': 'Téléphone du client',
+      'pickup_address': 'Adresse de prise en charge',
+      'delivery_address': 'Adresse de livraison',
+      'package_description': 'Contenu ou description du colis',
+      'delivery_fee': 'Frais de livraison',
+      'scheduled_for': 'Livraison prévue le',
+      'delivered_at': 'Livrée le',
+      'courier_name': 'Nom du livreur',
+      'courier_phone': 'Téléphone du livreur',
       'shipping_method': 'Mode de transport',
       'origin_country': 'Pays de départ (code ISO)',
       'destination_country': 'Pays de destination (code ISO)',
@@ -1030,23 +1170,38 @@ String _fieldLabel(String key) =>
       'exchange_rate_to_xof': 'Taux vers XOF saisi',
       'incurred_at': 'Date du coût',
       'storage_reference': 'Référence du document stocké',
-      'notes': 'Notes',
-      'status': 'Statut',
       'quantity': 'Quantité',
       'unit': 'Unité',
-      'amount': 'Montant',
       'price': 'Prix',
-      'category': 'Catégorie',
       'title': 'Titre',
       'reference': 'Référence',
     }[key] ??
-    key.replaceAll('_', ' ').replaceFirstMapped(
+    key
+        .replaceAll('_', ' ')
+        .replaceFirstMapped(
           RegExp(r'^[a-z]'),
           (match) => match.group(0)!.toUpperCase(),
         );
 
 String _enumLabel(String value) =>
     const {
+      'membership_fee': 'Droit d’adhésion',
+      'regular': 'Cotisation régulière',
+      'special': 'Cotisation spéciale',
+      'tontine': 'Cotisation de tontine',
+      'fixed_order': 'Ordre fixe',
+      'choose_each_period': 'Choix à chaque période',
+      'weekly': 'Hebdomadaire',
+      'monthly': 'Mensuelle',
+      'equal': 'Part égale',
+      'contribution_weighted': 'Selon les cotisations',
+      'custom_percentages': 'Pourcentages personnalisés',
+      'inactive': 'Inactif',
+      'active': 'Actif',
+      'planned': 'Prévu',
+      'paid': 'Versé',
+      'completed': 'Terminé',
+      'cancelled': 'Annulé',
       'chores': 'Tâches ménagères',
       'shopping': 'Courses',
       'maintenance': 'Entretien',
@@ -1055,9 +1210,6 @@ String _enumLabel(String value) =>
       'open': 'Ouvert',
       'in_progress': 'En cours',
       'done': 'Terminé',
-      'cancelled': 'Annulé',
-      'planned': 'Planifié',
-      'active': 'Actif',
       'harvested': 'Récolté',
       'female': 'Femelle',
       'male': 'Mâle',
@@ -1075,6 +1227,9 @@ String _enumLabel(String value) =>
       'sea': 'Maritime',
       'rail': 'Ferroviaire',
       'confirmed': 'Confirmé',
+      'pending': 'À préparer',
+      'assigned': 'Affectée',
+      'picked_up': 'Récupérée',
       'in_transit': 'En transit',
       'delivered': 'Livré',
     }[value] ??

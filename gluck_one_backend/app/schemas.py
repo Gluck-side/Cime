@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 
 from app.models import PaymentMethod
 
@@ -162,6 +162,12 @@ class PlanRead(BaseModel):
     active: bool = True
 
 
+class SubscriberPlanRead(PlanRead):
+    # Retain the legacy field internally for admin compatibility, but do not
+    # serialize an unmeasured, non-commercial voice-minute quota to subscribers.
+    voice_minutes: int = Field(exclude=True)
+
+
 class PlanUpsert(BaseModel):
     label: str = Field(min_length=2, max_length=60)
     description: str = Field(default="", max_length=500)
@@ -218,6 +224,18 @@ class SupportContactRead(BaseModel):
     whatsapp_number: str | None
 
 
+class TemporaryPasswordChange(BaseModel):
+    new_password: SecretStr
+
+    @field_validator("new_password")
+    @classmethod
+    def validate_new_password(cls, value: SecretStr) -> SecretStr:
+        password = value.get_secret_value()
+        if len(password) < 8 or len(password) > 128 or not password.strip():
+            raise ValueError("Le nouveau mot de passe doit contenir de 8 à 128 caractères.")
+        return value
+
+
 class AdminActivation(BaseModel):
     user_id: uuid.UUID
     workspace_id: uuid.UUID | None = None
@@ -247,7 +265,7 @@ class PaymentIntentRequest(BaseModel):
 
 
 class SubscriptionMe(BaseModel):
-    plan: PlanRead
+    plan: SubscriberPlanRead
     status: str
     started_at: datetime | None
     expires_at: datetime | None
@@ -283,7 +301,7 @@ class AssistantConfirmRequest(BaseModel):
 
 class SyncOperation(BaseModel):
     operation_id: uuid.UUID
-    type: str = Field(pattern="^(product.create|sale.create|purchase.create|expense.create|stock.adjust)$")
+    type: str = Field(pattern="^(product.create|product.update|sale.create|purchase.create|expense.create|stock.adjust)$")
     created_at: datetime
     payload: dict
 

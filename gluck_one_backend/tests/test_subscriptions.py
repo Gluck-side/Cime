@@ -11,12 +11,12 @@ from app.plans import Plan, effective_price, price_for_duration
 
 def _customer(client, database):
     admin = client.current_user
-    admin.role = Role.admin
+    admin.role = Role.super_admin
     customer = Profile(id=uuid.uuid4(), phone_number="+22670000002", full_name="Abonné test")
     db = database()
     stored_admin = db.get(Profile, admin.id)
     assert stored_admin is not None
-    stored_admin.role = Role.admin
+    stored_admin.role = Role.super_admin
     db.add(customer)
     db.commit()
     db.close()
@@ -29,15 +29,28 @@ def test_public_catalog_matches_presentation_prices_and_quotas(client):
     assert response.status_code == 200
     plans = {row["code"]: row for row in response.json()["plans"]}
     expected = {
-        "discovery": (0, 5, 15, 5, 3, 10),
-        "basic": (3000, 25, 150, 15, 3650, 60),
-        "standard": (7500, 60, 500, 25, 3650, 160),
-        "complete": (15000, 150, 1500, 50, 3650, 300),
+        "discovery": (0, 5, 15, 5, 3),
+        "basic": (3000, 25, 150, 15, 3650),
+        "standard": (7500, 60, 500, 25, 3650),
+        "complete": (15000, 150, 1500, 50, 3650),
     }
     for code, values in expected.items():
         row = plans[code]
         assert (row["monthly_price"], row["max_products"], row["max_operations_month"],
-                row["max_open_credits"], row["history_days"], row["voice_minutes"]) == values
+                row["max_open_credits"], row["history_days"]) == values
+        assert "voice_minutes" not in row
+    assert {code: plans[code]["max_members"] for code in plans} == {
+        "discovery": None, "basic": 2, "standard": 5, "complete": 10,
+    }
+    assert all(plans[code]["owner_counts_toward_member_limit"] is True
+               for code in ("basic", "standard", "complete"))
+    delivery = next(row for row in response.json()["features"]
+                    if row["id"] == "workspace_delivery")
+    assert delivery["minimum_plan"] == "basic"
+    assert delivery["technical_status"] == "available"
+    assert delivery["plan_access"] == {
+        "discovery": False, "basic": True, "standard": True, "complete": True,
+    }
 
 
 def test_public_feature_catalog_reports_pdf_export_as_available(client):
@@ -47,8 +60,20 @@ def test_public_feature_catalog_reports_pdf_export_as_available(client):
 
     assert features["basic_pdf"]["technical_status"] == "available"
     assert "PDF" in features["basic_pdf"]["status_message"]
-    assert features["detailed_pdf"]["technical_status"] == "not_implemented"
+    assert features["detailed_pdf"]["technical_status"] == "available"
+    assert "période" in features["detailed_pdf"]["status_message"]
+    assert features["voice_input"]["technical_status"] == "available"
+    assert "confirmation" in features["voice_input"]["status_message"]
     assert features["csv_export"]["technical_status"] == "not_implemented"
+
+
+def test_subscription_does_not_advertise_unmeasured_voice_minutes(client):
+    state = client.get("/api/v1/subscription/me")
+    assert state.status_code == 200
+    body = state.json()
+    assert "voice_input" in body["available_features"]
+    assert "voice_minutes" not in body["plan"]
+    assert "voice_minutes" not in body["quota_usage"]
 
 
 def test_monthly_plan_annual_price_is_ten_months():
@@ -327,6 +352,7 @@ def test_existing_subscription_keeps_entitlements_after_plan_edit_and_archive(cl
         "code": "stable_terms", "label": "Droits stables", "monthly_price": 1000,
         "max_products": 8, "max_operations_month": 20, "max_open_credits": 4,
         "history_days": 90, "voice_minutes": 0, "features": {"daily_summary": True},
+        "max_members": 3, "owner_counts_toward_member_limit": True,
         "active": True,
     }
     assert client.post("/api/v1/admin/plans", json=payload).status_code == 201
@@ -335,15 +361,24 @@ def test_existing_subscription_keeps_entitlements_after_plan_edit_and_archive(cl
         "payment_amount": 1000, "payment_method": "manual",
         "reference": "STABLE-TERMS-001", "justification": "Test de conservation des droits",
     }).status_code == 200
+    db = database()
+    subscription = db.scalar(select(Subscription).where(
+        Subscription.user_id == customer.id))
+    assert subscription is not None
+    subscription.expires_at = datetime.now(timezone.utc) - timedelta(days=1)
+    subscription.grace_days = 7
+    db.commit()
+    db.close()
     edited = client.put("/api/v1/admin/plans/stable_terms", json={
         **payload, "label": "Droits réduits", "monthly_price": 2000,
-        "max_products": 1, "features": {"daily_summary": False},
+        "max_products": 1, "max_members": 1, "features": {"daily_summary": False},
     })
     assert edited.status_code == 200
     client.app.dependency_overrides[current_profile] = lambda: customer
     state = client.get("/api/v1/subscription/me").json()
     assert state["plan"]["monthly_price"] == 1000
     assert state["plan"]["max_products"] == 8
+    assert state["plan"]["max_members"] == 3
     assert next(feature for feature in state["feature_access"]
         if feature["id"] == "daily_summary")["plan_entitled"] is True
     for index in range(8):
@@ -387,9 +422,11 @@ def test_zero_quotas_are_unlimited_but_finite_operation_quota_is_enforced(client
         }).status_code == 201
     assert client.post("/api/v1/expenses", json={
         "operation_id": str(uuid.uuid4()), "label": "Première dépense", "amount": 1,
+        "occurred_at": (datetime.now(timezone.utc) - timedelta(days=60)).isoformat(),
     }).status_code == 201
     denied = client.post("/api/v1/expenses", json={
         "operation_id": str(uuid.uuid4()), "label": "Deuxième dépense", "amount": 1,
+        "occurred_at": (datetime.now(timezone.utc) - timedelta(days=60)).isoformat(),
     })
     assert denied.status_code == 403
     assert denied.json()["detail"]["code"] == "plan_limit_reached"

@@ -18,7 +18,8 @@ from app.db import get_db
 from app.models import (AdminAuditLog, Profile, Workspace, WorkspaceInvitation,
                         WorkspaceMember, WorkspaceRolePermission, WorkspaceSettings,
                         WorkspaceType)
-from app.plans import STANDARD_OR_HIGHER_PLAN_CODES, state_for_workspace
+from app.plans import (BASIC_OR_HIGHER_PLAN_CODES, MINIMUM_PLAN_FEATURES,
+                       STANDARD_OR_HIGHER_PLAN_CODES, state_for_workspace)
 
 
 ROLE_PERMISSIONS = {
@@ -56,6 +57,8 @@ class WorkspaceContext:
 
 
 WORKSPACE_TYPE_FEATURES = {
+    "association": "workspace_association",
+    "delivery": "workspace_delivery",
     "restaurant": "workspace_restaurant",
     "hospitality": "workspace_hospitality",
     "import_export": "workspace_import_export",
@@ -66,7 +69,7 @@ class WorkspaceCreate(BaseModel):
     name: str = Field(min_length=2, max_length=120)
     workspace_type: str = Field(
         default="business",
-        pattern="^(business|family|agriculture|livestock|restaurant|hospitality|import_export)$",
+        pattern="^(business|family|association|agriculture|livestock|restaurant|hospitality|import_export|delivery)$",
     )
 
 
@@ -89,9 +92,11 @@ router = APIRouter(prefix="/api/v1/workspaces", tags=["espaces de travail"])
 
 def _seed_workspace_catalog(db: Session) -> None:
     types = (("personal", "Personnel"), ("family", "Famille"),
-             ("business", "Entreprise"), ("agriculture", "Agriculture"),
+             ("business", "Entreprise"), ("association", "Association / tontine"),
+             ("agriculture", "Agriculture"),
              ("livestock", "Élevage"), ("restaurant", "Restauration"),
-             ("hospitality", "Hôtellerie"), ("import_export", "Import-export"))
+             ("hospitality", "Hôtellerie"), ("import_export", "Import-export"),
+             ("delivery", "Livraison"))
     for code, label in types:
         if db.get(WorkspaceType, code) is None:
             db.add(WorkspaceType(code=code, label=label, enabled=True))
@@ -329,12 +334,21 @@ def create_workspace(payload: WorkspaceCreate, profile: CurrentProfile,
             "feature": "multi_workspace",
             "message": "La création d’espaces supplémentaires est disponible à partir de la formule Basique."})
     required_feature = WORKSPACE_TYPE_FEATURES.get(payload.workspace_type)
-    if required_feature and not any(
-            state.plan.code in STANDARD_OR_HIGHER_PLAN_CODES
-            and state.plan.features.get(required_feature, False)
-            for state in owned_states):
+    if required_feature:
+        minimum_plan = MINIMUM_PLAN_FEATURES.get(required_feature, "standard")
+        allowed_plans = (BASIC_OR_HIGHER_PLAN_CODES if minimum_plan == "basic"
+                         else STANDARD_OR_HIGHER_PLAN_CODES)
+        entitled = any(state.plan.code in allowed_plans
+                       and state.plan.features.get(required_feature, False)
+                       for state in owned_states)
+    else:
+        entitled = True
+    if required_feature and not entitled:
         raise HTTPException(403, {"code": "plan_required", "feature": required_feature,
-            "message": "Cette catégorie d’espace nécessite une formule qui active ce droit, disponible à partir de Standard."})
+            "minimum_plan": minimum_plan,
+            "message": ("Cet espace nécessite la formule Basique ou supérieure."
+                if minimum_plan == "basic" else
+                "Cette catégorie d’espace nécessite une formule qui active ce droit, disponible à partir de Standard.")})
     workspace = Workspace(workspace_type=payload.workspace_type, name=payload.name.strip(),
                           owner_user_id=profile.id, created_by=profile.id)
     db.add(workspace)

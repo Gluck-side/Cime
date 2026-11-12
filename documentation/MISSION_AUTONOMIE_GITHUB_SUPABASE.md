@@ -38,7 +38,7 @@ La connexion réseau et les identifiants de compte n’étant pas établis, il e
 
 ## Prochaines étapes, dans un environnement d’accès vérifiable
 
-1. Ouvrir ou fournir à l’environnement de travail un checkout du dépôt GLUCK ONE avec son origine Git vérifiée. Configurer `gh auth login` par le navigateur/gestionnaire d’identifiants local ; ne pas transmettre de jeton dans une conversation ou un fichier.
+1. Ouvrir ou fournir à l’environnement de travail un checkout du dépôt Cime avec son origine Git vérifiée. Configurer `gh auth login` par le navigateur/gestionnaire d’identifiants local ; ne pas transmettre de jeton dans une conversation ou un fichier.
 2. Vérifier propriétaire, remote, branche cible, protection des branches, état de travail et runs CI. Avant tout push, examiner explicitement le diff et l’identité/permission de l’auteur.
 3. Obtenir l’accès Supabase par une session sécurisée ou un rôle technique limité et temporaire. Identifier le projet exact et confirmer environnement (préproduction ou production) avant inspection.
 4. Capturer et vérifier une sauvegarde restaurable de préproduction. Auditer les politiques RLS et tester l’isolation entre deux comptes/orgs de test.

@@ -1,4 +1,4 @@
-"""Public, non-sensitive contact details for GLUCK ONE assistance."""
+"""Public, non-sensitive contact details for Cime assistance."""
 
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session

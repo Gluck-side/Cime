@@ -27,7 +27,7 @@ class Settings(BaseSettings):
     paydunya_mode: str = "test"
     paydunya_live_enabled: bool = False
     paydunya_currency: str | None = None
-    paydunya_store_name: str = "GLUCK ONE"
+    paydunya_store_name: str = "Cime"
     paydunya_callback_url: str | None = None
     paydunya_return_url: str | None = None
     paydunya_cancel_url: str | None = None

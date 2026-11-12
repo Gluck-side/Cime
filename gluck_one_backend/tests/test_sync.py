@@ -3,7 +3,8 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 
-from app.models import Product, Profile, Role, Sale, SubscriptionPlan, SyncConflict
+from app.models import (Product, Profile, Role, Sale, Subscription, SubscriptionPlan,
+                        SubscriptionStatus, SyncConflict)
 
 
 def event(event_id, kind, created_at, payload):
@@ -118,6 +119,43 @@ def test_discovery_sync_pull_hides_sales_older_than_visible_history(client):
     body = pulled.json()
     assert body["sales"] == []
     assert datetime.fromisoformat(body["history_visible_since"]) > datetime.now(timezone.utc)-timedelta(days=4)
+
+
+def test_basic_sync_pull_restores_history_within_ten_year_plan_limit(client, database):
+    now = datetime.now(timezone.utc)
+    db = database()
+    db.add(SubscriptionPlan(code="basic", label="Basique", monthly_price=3000,
+        max_products=25, max_operations_month=150, max_open_credits=15,
+        history_days=3650, voice_minutes=60, features={"offline": True}, active=True))
+    db.add(Subscription(user_id=client.current_user.id, plan_code="basic",
+        status=SubscriptionStatus.active, started_at=now-timedelta(days=30),
+        expires_at=now+timedelta(days=30), grace_days=0))
+    db.commit()
+    db.close()
+
+    product = client.post("/api/v1/products", json={"name": "Riz", "unit": "sac",
+        "purchase_price": 1000, "retail_price": 1500, "stock_quantity": "5"}).json()
+    in_range = client.post("/api/v1/sales", json={
+        "operation_id": str(uuid.uuid4()),
+        "occurred_at": (now-timedelta(days=3000)).isoformat(),
+        "items": [{"product_id": product["id"], "quantity": 1}],
+        "amount_paid": 1500, "payment_method": "cash"})
+    out_of_range = client.post("/api/v1/sales", json={
+        "operation_id": str(uuid.uuid4()),
+        "occurred_at": (now-timedelta(days=3700)).isoformat(),
+        "items": [{"product_id": product["id"], "quantity": 1}],
+        "amount_paid": 1500, "payment_method": "cash"})
+    assert in_range.status_code == 201
+    assert out_of_range.status_code == 201
+
+    pulled = client.get("/api/v1/sync/pull")
+    assert pulled.status_code == 200
+    body = pulled.json()
+    sale_ids = {row["operation_id"] for row in body["sales"]}
+    assert in_range.json()["operation_id"] in sale_ids
+    assert out_of_range.json()["operation_id"] not in sale_ids
+    history_floor = datetime.fromisoformat(body["history_visible_since"])
+    assert now-timedelta(days=3651) <= history_floor <= now-timedelta(days=3649)
 
 
 

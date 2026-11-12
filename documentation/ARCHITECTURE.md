@@ -1,4 +1,4 @@
-# Architecture GLUCK ONE
+# Architecture Cime
 
 - `gluck_one_app` : Flutter/Dart, interface française, stockage SQLite local, file d’attente des opérations et synchronisation REST. Depuis le lot multi-espace, le fichier local est isolé par utilisateur et workspace; le workspace personnel conserve l’ancien chemin local du compte.
 - `gluck_one_admin` : React + TypeScript/Vite; session Supabase et appels directs au backend. Seule la clé publique Supabase est prévue dans le bundle navigateur.

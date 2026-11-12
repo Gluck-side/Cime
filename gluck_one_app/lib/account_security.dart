@@ -267,7 +267,7 @@ class AccountStatusPage extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               const Text(
-                'GLUCK ONE ne peut pas confirmer que votre compte est sécurisé. Vérifiez votre connexion puis réessayez.',
+                'Cime ne peut pas confirmer que votre compte est sécurisé. Vérifiez votre connexion puis réessayez.',
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 18),

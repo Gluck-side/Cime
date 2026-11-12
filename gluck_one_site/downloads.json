@@ -1,0 +1,33 @@
+{
+  "channel": "preparing",
+  "version": null,
+  "releasedAt": null,
+  "releaseNotesUrl": null,
+  "deliveryHost": null,
+  "downloads": [
+    {
+      "platform": "android",
+      "label": "Android",
+      "status": "unavailable",
+      "version": null,
+      "fileName": null,
+      "url": null,
+      "sha256": null,
+      "signature": null,
+      "minimumVersion": "Android 7.0 (API 24)",
+      "architectures": ["ARMv7", "ARM64"]
+    },
+    {
+      "platform": "windows",
+      "label": "Windows",
+      "status": "unavailable",
+      "version": null,
+      "fileName": null,
+      "url": null,
+      "sha256": null,
+      "signature": null,
+      "minimumVersion": "Windows 10 ou plus récent",
+      "architectures": ["x64"]
+    }
+  ]
+}

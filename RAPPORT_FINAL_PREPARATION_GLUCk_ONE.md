@@ -1,4 +1,4 @@
-# RAPPORT FINAL DE PRÉPARATION — GLUCK ONE
+# RAPPORT FINAL DE PRÉPARATION — Cime
 
 **Date : 4 novembre 2026**  
 **Dépôt :** `Gluck-side/GLUCK-ONE`  
@@ -8,7 +8,7 @@
 
 ## Synthèse
 
-Le socle local publié est cohérent et le dernier run GitHub Actions connu est vert. Le projet Supabase staging est réel, actif et en PostgreSQL 17.11; ses migrations ont bien créé le schéma GLUCK ONE. Plusieurs contrôles RLS en lecture seule confirment les protections attendues. Le lancement reste bloqué par l’historique de migrations qui ne correspond pas aux horodatages locaux, l’absence de comptes Supabase Auth de test, l’absence de test PayDunya Sandbox réel, l’absence de sauvegarde/restauration vérifiée et l’absence de qualification des builds actuels sur les plateformes cibles.
+Le socle local publié est cohérent et le dernier run GitHub Actions connu est vert. Le projet Supabase staging est réel, actif et en PostgreSQL 17.11; ses migrations ont bien créé le schéma Cime. Plusieurs contrôles RLS en lecture seule confirment les protections attendues. Le lancement reste bloqué par l’historique de migrations qui ne correspond pas aux horodatages locaux, l’absence de comptes Supabase Auth de test, l’absence de test PayDunya Sandbox réel, l’absence de sauvegarde/restauration vérifiée et l’absence de qualification des builds actuels sur les plateformes cibles.
 
 Cette mission a ajouté à la console Super Administrateur une page de préparation au lancement qui expose les preuves live disponibles et marque explicitement les contrôles externes comme bloqués ou non vérifiés. Elle ne simule aucune connexion, sauvegarde ou transaction.
 
@@ -190,7 +190,7 @@ Pas de build Release, pas de publication mobile/desktop, pas de parcours Auth/pa
 
 ## Verdict
 
-**NO-GO — GLUCK ONE n’est pas prêt pour la préproduction commerciale.** Les validations locales et CI démontrent une bonne base de code et un schéma staging sécurisé, mais l’alignement du ledger, l’authentification réelle, la sauvegarde/restauration et le paiement Sandbox restent des contrôles critiques non clôturés. Aucun statut de build, de paiement, de sauvegarde ou d’isolation complète n’est inféré d’un simple build web ou de la présence d’une configuration.
+**NO-GO — Cime n’est pas prêt pour la préproduction commerciale.** Les validations locales et CI démontrent une bonne base de code et un schéma staging sécurisé, mais l’alignement du ledger, l’authentification réelle, la sauvegarde/restauration et le paiement Sandbox restent des contrôles critiques non clôturés. Aucun statut de build, de paiement, de sauvegarde ou d’isolation complète n’est inféré d’un simple build web ou de la présence d’une configuration.
 
 ## Actualisation — Console PayDunya et préparation Live — 4 novembre 2026
 

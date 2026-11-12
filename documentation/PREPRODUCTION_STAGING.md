@@ -1,4 +1,6 @@
-# Préproduction GLUCK ONE — procédure isolée
+# Préproduction Cime — procédure isolée
+
+> **État actuel au 11 novembre 2026 :** voir [l’état de préparation commerciale](ETAT_COMMERCIALISATION_2026-11-11.md). Les constats ci-dessous datés du 8 au 9 novembre sont historiques et précèdent l’application des quatre migrations ainsi que la création des services Render staging.
 
 ## Revalidation Supabase staging — 9 novembre 2026
 

@@ -1,5 +1,7 @@
 # Mise à jour de sécurité — staging — 7 novembre 2026
 
+> **État courant au 11 novembre 2026 :** voir [l’état de préparation commerciale](ETAT_COMMERCIALISATION_2026-11-11.md), qui consigne les advisories relus après application des migrations de staging.
+
 - CI [quality #52](https://github.com/Gluck-side/GLUCK-ONE/actions/runs/42372376648) réussie pour Flutter, backend, Admin, Android, Windows et Gitleaks sur le commit de code `aace77c710c209cf0ee44dcc956f594e2baff7e7`.
 - Migration `20261107122223_rls_policy_cleanup` appliquée au projet isolé `GLUCK-ONE-STAGING` (`sytvjinzmrjrrmztufsd`) seulement. Les dix politiques deny-all visées sont conservées mais ne s’appliquent plus au rôle `authenticated`; trois politiques utilisateur évaluent `auth.uid()` via un initplan.
 - Les advisories ne signalent plus les politiques permissives redondantes ni les filtres RLS auth initplan. Les alertes « RLS activé, sans politique » concernent quatre tables d’administration/configuration et sont informatives. Advisories santé vides.
@@ -9,7 +11,7 @@
 
 Les résultats sont ciblés sur le staging et les contrôles automatisés; ils ne constituent pas une certification générale de sécurité. Les limites documentées plus bas restent pertinentes jusqu’à leur vérification.
 
-# Rapport de sécurité — GLUCK ONE
+# Rapport de sécurité — Cime
 
 **Statut : TERMINÉ PARTIELLEMENT — inspection locale réalisée, validation d'infrastructure bloquée par configuration humaine.**
 
@@ -33,7 +35,7 @@ Les résultats sont ciblés sur le staging et les contrôles automatisés; ils n
 - L'API ne dispose pas de rate limiting applicatif observé.
 - Les builds Android actuels utilisent une signature debug; ils ne sont pas aptes à la publication.
 
-Consulter `AUDIT_SECURITE_APPROFONDI.md` pour les preuves, les niveaux et les corrections recommandées. GLUCK ONE n'est pas déclaré « 100 % sécurisé ».
+Consulter `AUDIT_SECURITE_APPROFONDI.md` pour les preuves, les niveaux et les corrections recommandées. Cime n'est pas déclaré « 100 % sécurisé ».
 
 ## Audit indépendant — 2 novembre 2026
 
@@ -114,3 +116,11 @@ Cette section remplace les informations contradictoires précédentes sur l’id
 - La requête d’accès ne révèle aucun secret. PayDunya est activé dans la table de configuration, mais aucune preuve de credentials hébergés, de connexion ou de méthode de paiement n’existe.
 
 Le CLI officiel Supabase 3.0.0 a été utilisé via `npx` avec télémétrie désactivée. L’alignement n’a pas été exécuté : absence d’authentification CLI et de mot de passe DB dans l’environnement. Aucun accès de production, aucune modification de données, aucune restauration ni migration manuelle de l’historique.
+
+## Revalidation sécurité locale et staging — 12 novembre 2026
+
+- Bandit ne rapporte aucun constat moyen/élevé; pip-audit sur les exigences production et développement et pnpm audit sur les dépendances production Admin ne rapportent aucune vulnérabilité connue dans les versions résolues lors du contrôle.
+- La recherche des noms de clés privilégiées dans le code Flutter et Admin n’a trouvé que la documentation du README Admin, pas d’usage applicatif. Les fichiers de configuration suivis par Git sont des modèles .env.example; aucun fichier .env, keystore ou certificat privé n’est suivi. Les clients n’utilisent que la clé publique Supabase et les URL de service; les paquets staging inspectés ne contenaient pas de clé serveur.
+- Gitleaks 8.30.1 a été téléchargé depuis la release officielle et son SHA-256 correspond au fichier de checksums publié. Le scan du worktree courant (327 fichiers suivis/non ignorés) et l’historique Git local retournent zéro finding. Le rapport a été expurgé puis supprimé; aucun run CI distant ne couvre les changements non commités.
+- Le contrôle PostgreSQL après la migration juridique sur le seul staging confirme RLS et FORCE RLS, aucune policy, aucun privilège de lecture anon/authenticated et accès serveur conservé. Les 23 résultats advisor sont tous INFO : 8 tables en accès serveur sans policy et 15 index inutilisés dans ce staging peu fréquenté; aucun avis WARN/ERROR.
+- Le Blueprint staging local impose PAYDUNYA_MODE=test et PAYDUNYA_LIVE_ENABLED=false. Il n’a pas été synchronisé; les paiements restent désactivés Live. Les credentials Sandbox, webhooks réels, confirmation/récupération Auth, rotation/révocation de sessions, restauration et isolation sur des utilisateurs multi-appareils n’ont pas été exercés.

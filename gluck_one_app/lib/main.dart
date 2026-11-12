@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
@@ -13,6 +14,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
+import 'auth_identity.dart';
 import 'domain_tools_page.dart';
 import 'app_configuration.dart';
 import 'display_settings.dart';
@@ -21,12 +23,13 @@ import 'marketplace_page.dart';
 import 'quick_entry_page.dart';
 import 'report_pdf.dart';
 import 'responsive_dialog_body.dart';
-import 'subscription_feature_status.dart';
 import 'subscription_pricing.dart';
 import 'support_page.dart';
 import 'legal_documents.dart';
 import 'phone_recovery.dart';
 import 'workspace_cache.dart';
+import 'language_settings.dart';
+import 'l10n/generated/app_localizations.dart';
 
 const _brandGreen = Color(0xFF064C3D);
 const _growthGreen = Color(0xFF3BAE22);
@@ -37,7 +40,7 @@ const _supabaseUrl = String.fromEnvironment('SUPABASE_URL');
 const _supabaseKey = String.fromEnvironment('SUPABASE_ANON_KEY');
 const _authDomain = String.fromEnvironment(
   'AUTH_EMAIL_DOMAIN',
-  defaultValue: 'auth.gluck.local',
+  defaultValue: defaultAuthEmailDomain,
 );
 const _authRedirect = 'com.gluckone.gluckone://auth-callback';
 const _apiBase = String.fromEnvironment('API_BASE_URL');
@@ -56,30 +59,60 @@ Future<void> main() async {
     await Supabase.initialize(url: _supabaseUrl, publishableKey: _supabaseKey);
   }
   DisplaySettingsController displaySettings;
+  LanguageSettingsController languageSettings;
   try {
     displaySettings = await DisplaySettingsController.load();
   } catch (_) {
     displaySettings = DisplaySettingsController.memory();
   }
-  runApp(GluckApp(displaySettings: displaySettings));
+  try {
+    languageSettings = await LanguageSettingsController.load();
+  } catch (_) {
+    languageSettings = LanguageSettingsController.memory();
+  }
+  runApp(
+    GluckApp(
+      displaySettings: displaySettings,
+      languageSettings: languageSettings,
+    ),
+  );
 }
 
 class GluckApp extends StatelessWidget {
-  const GluckApp({required this.displaySettings, this.home, super.key});
+  const GluckApp({
+    required this.displaySettings,
+    required this.languageSettings,
+    this.home,
+    super.key,
+  });
 
   final DisplaySettingsController displaySettings;
+  final LanguageSettingsController languageSettings;
   final Widget? home;
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-    animation: displaySettings,
+    animation: Listenable.merge([displaySettings, languageSettings]),
     builder: (context, _) => MaterialApp(
-      title: 'GLUCK ONE',
+      title: 'Cime',
       debugShowCheckedModeBanner: false,
+      locale: languageSettings.locale,
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: const [
+        AppLocalizations.delegate,
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
       theme: _lightTheme,
       darkTheme: _darkTheme,
       themeMode: displaySettings.themeMode,
-      home: home ?? AuthGate(displaySettings: displaySettings),
+      home:
+          home ??
+          AuthGate(
+            displaySettings: displaySettings,
+            languageSettings: languageSettings,
+          ),
     ),
   );
 
@@ -128,9 +161,14 @@ class GluckApp extends StatelessWidget {
 }
 
 class AuthGate extends StatefulWidget {
-  const AuthGate({required this.displaySettings, super.key});
+  const AuthGate({
+    required this.displaySettings,
+    required this.languageSettings,
+    super.key,
+  });
 
   final DisplaySettingsController displaySettings;
+  final LanguageSettingsController languageSettings;
   @override
   State<AuthGate> createState() => _AuthGateState();
 }
@@ -248,6 +286,7 @@ class _AuthGateState extends State<AuthGate> {
       return HomePage(
         demo: true,
         displaySettings: widget.displaySettings,
+        languageSettings: widget.languageSettings,
         onSignOut: () => setState(() => _demo = false),
       );
     }
@@ -272,6 +311,7 @@ class _AuthGateState extends State<AuthGate> {
       return HomePage(
         demo: false,
         displaySettings: widget.displaySettings,
+        languageSettings: widget.languageSettings,
         onSignOut: () async {
           await Supabase.instance.client.auth.signOut();
           if (mounted) setState(() {});
@@ -280,6 +320,7 @@ class _AuthGateState extends State<AuthGate> {
     }
     return LoginPage(
       displaySettings: widget.displaySettings,
+      languageSettings: widget.languageSettings,
       onDemo: () => setState(() => _demo = true),
       onPhoneRecoveryPending: (pending) {
         if (mounted) setState(() => _phoneRecoveryPending = pending);
@@ -300,44 +341,47 @@ class BackendConfigurationPage extends StatelessWidget {
   const BackendConfigurationPage({super.key});
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    body: Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 480),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.cloud_off_outlined,
-                size: 56,
-                color: Theme.of(context).colorScheme.primary,
-              ),
-              const SizedBox(height: 20),
-              Text(
-                'GLUCK ONE n’est pas configuré',
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.headlineSmall,
-              ),
-              const SizedBox(height: 12),
-              const Text(
-                'Les services nécessaires à cette version ne sont pas configurés. '
-                'Installez une version préparée pour votre environnement.',
-                textAlign: TextAlign.center,
-              ),
-            ],
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    return Scaffold(
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.cloud_off_outlined,
+                  size: 56,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+                const SizedBox(height: 20),
+                Text(
+                  l10n.backendNotConfigured,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.headlineSmall,
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  l10n.environmentServicesMissing,
+                  textAlign: TextAlign.center,
+                ),
+              ],
+            ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class LoginPage extends StatefulWidget {
   const LoginPage({
     required this.onDemo,
     required this.displaySettings,
+    required this.languageSettings,
     required this.onPhoneRecoveryPending,
     required this.onPhoneRecoveryAuthenticated,
     super.key,
@@ -345,6 +389,7 @@ class LoginPage extends StatefulWidget {
 
   final VoidCallback onDemo;
   final DisplaySettingsController displaySettings;
+  final LanguageSettingsController languageSettings;
   final ValueChanged<bool> onPhoneRecoveryPending;
   final VoidCallback onPhoneRecoveryAuthenticated;
   @override
@@ -357,28 +402,14 @@ class _LoginPageState extends State<LoginPage> {
   bool _busy = false;
   String? _error;
 
-  String _technicalEmail() {
-    var digits = _phone.text.replaceAll(RegExp(r'\D'), '');
-    if (digits.startsWith('00226')) digits = digits.substring(2);
-    if (digits.startsWith('0') && digits.length == 9) {
-      digits = '226${digits.substring(1)}';
-    }
-    if (!digits.startsWith('226') && digits.length == 8) digits = '226$digits';
-    if (!RegExp(r'^226\d{8}$').hasMatch(digits)) {
-      throw const FormatException('Entrez un numéro burkinabè à 8 chiffres.');
-    }
-    return '$digits@$_authDomain';
-  }
-
   Future<void> _submit({required bool create}) async {
+    final l10n = AppLocalizations.of(context)!;
     if (create && _pin.text.length < 8) {
-      setState(
-        () => _error = 'Le mot de passe doit contenir au moins 8 caractères.',
-      );
+      setState(() => _error = l10n.passwordMin8);
       return;
     }
     if (_pin.text.isEmpty) {
-      setState(() => _error = 'Saisissez votre mot de passe.');
+      setState(() => _error = l10n.enterPassword);
       return;
     }
     setState(() {
@@ -386,19 +417,30 @@ class _LoginPageState extends State<LoginPage> {
       _error = null;
     });
     try {
-      final identifier = _phone.text.trim();
-      final email = !create && identifier.contains('@')
-          ? identifier.toLowerCase()
-          : _technicalEmail();
+      final email = resolveAuthEmail(
+        identifier: _phone.text,
+        creatingAccount: create,
+        authEmailDomain: _authDomain,
+      );
       if (create) {
         final result = await Supabase.instance.client.auth.signUp(
           email: email,
           password: _pin.text,
+          emailRedirectTo: _authRedirect,
         );
         if (result.session == null) {
-          throw const AuthException(
-            'Vérifiez que la confirmation email est désactivée dans Supabase.',
-          );
+          if (mounted) {
+            _pin.clear();
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(l10n.accountCreatedConfirmEmail)),
+            );
+          }
+          return;
+        }
+        if (mounted) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(l10n.accountCreatedWelcome)));
         }
       } else {
         await Supabase.instance.client.auth.signInWithPassword(
@@ -412,37 +454,34 @@ class _LoginPageState extends State<LoginPage> {
     } on AuthException catch (e) {
       setState(() => _error = e.message);
     } catch (_) {
-      setState(
-        () => _error = 'Connexion impossible. Vérifiez le réseau et réessayez.',
-      );
+      setState(() => _error = l10n.connectionRetry);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
   Future<void> _requestPasswordReset() async {
+    final l10n = AppLocalizations.of(context)!;
     final email = TextEditingController(
       text: _phone.text.trim().contains('@') ? _phone.text.trim() : '',
     );
     final address = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Récupérer mon compte'),
+        title: Text(l10n.recoverAccount),
         content: TextField(
           controller: email,
           keyboardType: TextInputType.emailAddress,
-          decoration: const InputDecoration(
-            labelText: 'E-mail vérifié du compte',
-          ),
+          decoration: InputDecoration(labelText: l10n.verifiedAccountEmail),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Annuler'),
+            child: Text(l10n.cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, email.text.trim()),
-            child: const Text('Envoyer le lien'),
+            child: Text(l10n.sendRecoveryLink),
           ),
         ],
       ),
@@ -455,22 +494,15 @@ class _LoginPageState extends State<LoginPage> {
         redirectTo: _authRedirect,
       );
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Si cette adresse est associée à un compte, un lien de récupération va lui être envoyé.',
-            ),
-          ),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l10n.recoveryLinkIfKnown)));
       }
     } on AuthException catch (error) {
       if (mounted) setState(() => _error = error.message);
     } catch (_) {
       if (mounted) {
-        setState(
-          () => _error =
-              'Demande impossible. Vérifiez la connexion puis réessayez.',
-        );
+        setState(() => _error = l10n.recoveryRequestFailed);
       }
     }
   }
@@ -488,107 +520,115 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    body: SafeArea(
-      child: LayoutBuilder(
-        builder: (context, constraints) => SingleChildScrollView(
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: constraints.maxHeight),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 460),
-                child: Card(
-                  margin: const EdgeInsets.all(20),
-                  child: Padding(
-                    padding: const EdgeInsets.all(26),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Image.asset('assets/logo.png', height: 130),
-                        const SizedBox(height: 8),
-                        Text(
-                          'Gestion simple de votre activité',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700,
-                            color: Theme.of(context).colorScheme.primary,
-                          ),
-                        ),
-                        const SizedBox(height: 22),
-                        TextField(
-                          controller: _phone,
-                          keyboardType: TextInputType.emailAddress,
-                          decoration: const InputDecoration(
-                            labelText: 'Téléphone ou e-mail',
-                            hintText: '+226 70 00 00 00 ou nom@domaine.com',
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        TextField(
-                          controller: _pin,
-                          obscureText: true,
-                          decoration: const InputDecoration(
-                            labelText: 'Mot de passe ou ancien PIN',
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                        if (_error != null)
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    return Scaffold(
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) => SingleChildScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: constraints.maxHeight),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 460),
+                  child: Card(
+                    margin: const EdgeInsets.all(20),
+                    child: Padding(
+                      padding: const EdgeInsets.all(26),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Image.asset('assets/logo.png', height: 130),
+                          const SizedBox(height: 8),
                           Text(
-                            _error!,
+                            l10n.tagline,
                             style: TextStyle(
-                              color: Theme.of(context).colorScheme.error,
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                              color: Theme.of(context).colorScheme.primary,
                             ),
                           ),
-                        const SizedBox(height: 10),
-                        SizedBox(
-                          width: double.infinity,
-                          child: FilledButton(
-                            onPressed: _busy
-                                ? null
-                                : () => _submit(create: false),
-                            child: Text(_busy ? 'Connexion…' : 'Se connecter'),
+                          const SizedBox(height: 22),
+                          TextField(
+                            controller: _phone,
+                            keyboardType: TextInputType.emailAddress,
+                            decoration: InputDecoration(
+                              labelText: l10n.phoneOrEmail,
+                              hintText: l10n.phoneEmailHint,
+                              helperText: l10n.emailAccountHelper,
+                              border: OutlineInputBorder(),
+                            ),
                           ),
-                        ),
-                        TextButton(
-                          onPressed: _busy ? null : () => _submit(create: true),
-                          child: const Text('Créer mon compte'),
-                        ),
-                        TextButton(
-                          onPressed: _busy ? null : _requestPasswordReset,
-                          child: const Text('Récupérer par e-mail'),
-                        ),
-                        TextButton.icon(
-                          onPressed: _busy ? null : _openWhatsAppRecovery,
-                          icon: const Icon(Icons.chat_outlined),
-                          label: const Text('Récupérer par WhatsApp'),
-                        ),
-                        TextButton(
-                          onPressed: widget.onDemo,
-                          child: const Text('Essayer en mode démonstration'),
-                        ),
-                        TextButton.icon(
-                          onPressed: () => Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => DisplaySettingsPage(
-                                settings: widget.displaySettings,
+                          const SizedBox(height: 12),
+                          TextField(
+                            controller: _pin,
+                            obscureText: true,
+                            decoration: InputDecoration(
+                              labelText: l10n.passwordOrOldPin,
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                          if (_error != null)
+                            Text(
+                              _error!,
+                              style: TextStyle(
+                                color: Theme.of(context).colorScheme.error,
                               ),
                             ),
-                          ),
-                          icon: const Icon(Icons.contrast),
-                          label: const Text('Affichage'),
-                        ),
-                        TextButton.icon(
-                          onPressed: () => Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => const LegalDocumentsPage(),
+                          const SizedBox(height: 10),
+                          SizedBox(
+                            width: double.infinity,
+                            child: FilledButton(
+                              onPressed: _busy
+                                  ? null
+                                  : () => _submit(create: false),
+                              child: Text(_busy ? l10n.signingIn : l10n.signIn),
                             ),
                           ),
-                          icon: const Icon(Icons.privacy_tip_outlined),
-                          label: const Text('Conditions et confidentialité'),
-                        ),
-                      ],
+                          TextButton(
+                            onPressed: _busy
+                                ? null
+                                : () => _submit(create: true),
+                            child: Text(l10n.createAccountWithEmail),
+                          ),
+                          TextButton(
+                            onPressed: _busy ? null : _requestPasswordReset,
+                            child: Text(l10n.recoverByEmail),
+                          ),
+                          TextButton.icon(
+                            onPressed: _busy ? null : _openWhatsAppRecovery,
+                            icon: const Icon(Icons.chat_outlined),
+                            label: Text(l10n.recoverByWhatsApp),
+                          ),
+                          TextButton(
+                            onPressed: widget.onDemo,
+                            child: Text(l10n.demoMode),
+                          ),
+                          TextButton.icon(
+                            onPressed: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => DisplaySettingsPage(
+                                  settings: widget.displaySettings,
+                                  languageSettings: widget.languageSettings,
+                                ),
+                              ),
+                            ),
+                            icon: const Icon(Icons.contrast),
+                            label: Text(l10n.displayAndLanguage),
+                          ),
+                          TextButton.icon(
+                            onPressed: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) =>
+                                    const LegalDocumentsPage(apiBase: _apiBase),
+                              ),
+                            ),
+                            icon: const Icon(Icons.privacy_tip_outlined),
+                            label: Text(l10n.termsPrivacy),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -597,8 +637,8 @@ class _LoginPageState extends State<LoginPage> {
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class PasswordRecoveryPage extends StatefulWidget {
@@ -622,12 +662,13 @@ class _PasswordRecoveryPageState extends State<PasswordRecoveryPage> {
   String? _error;
 
   Future<void> _save() async {
+    final l10n = AppLocalizations.of(context)!;
     if (_password.text.length < 8) {
-      setState(() => _error = 'Utilisez au moins 8 caractères.');
+      setState(() => _error = l10n.passwordEightError);
       return;
     }
     if (_password.text != _confirmation.text) {
-      setState(() => _error = 'Les mots de passe ne correspondent pas.');
+      setState(() => _error = l10n.passwordMismatch);
       return;
     }
     setState(() {
@@ -637,16 +678,16 @@ class _PasswordRecoveryPageState extends State<PasswordRecoveryPage> {
     try {
       await widget.changePassword(_password.text);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Votre mot de passe a été mis à jour.')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l10n.passwordUpdated)));
         widget.onComplete();
       }
     } on AuthException catch (error) {
       if (mounted) setState(() => _error = error.message);
     } catch (_) {
       if (mounted) {
-        setState(() => _error = 'Mise à jour impossible. Réessayez.');
+        setState(() => _error = l10n.passwordUpdateFailed);
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -661,62 +702,61 @@ class _PasswordRecoveryPageState extends State<PasswordRecoveryPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Réinitialiser le mot de passe')),
-    body: Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 460),
-        child: Card(
-          margin: const EdgeInsets.all(20),
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text(
-                  'Choisissez un mot de passe d’au moins 8 caractères.',
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: _password,
-                  obscureText: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Nouveau mot de passe',
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    return Scaffold(
+      appBar: AppBar(title: Text(l10n.resetPasswordTitle)),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: Card(
+            margin: const EdgeInsets.all(20),
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(l10n.passwordEightHint),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: _password,
+                    obscureText: true,
+                    decoration: InputDecoration(labelText: l10n.newPassword),
                   ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _confirmation,
-                  obscureText: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Confirmer le mot de passe',
-                  ),
-                ),
-                if (_error != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: Text(
-                      _error!,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _confirmation,
+                    obscureText: true,
+                    decoration: InputDecoration(
+                      labelText: l10n.confirmPassword,
                     ),
                   ),
-                const SizedBox(height: 16),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    onPressed: _busy ? null : _save,
-                    child: Text(_busy ? 'Enregistrement…' : 'Enregistrer'),
+                  if (_error != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Text(
+                        _error!,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    ),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed: _busy ? null : _save,
+                      child: Text(_busy ? l10n.saving : l10n.save),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class LocalStore {
@@ -1612,12 +1652,14 @@ class HomePage extends StatefulWidget {
     required this.demo,
     required this.onSignOut,
     required this.displaySettings,
+    required this.languageSettings,
     super.key,
   });
 
   final bool demo;
   final VoidCallback onSignOut;
   final DisplaySettingsController displaySettings;
+  final LanguageSettingsController languageSettings;
   @override
   State<HomePage> createState() => _HomePageState();
 }
@@ -1836,7 +1878,7 @@ class _HomePageState extends State<HomePage> {
                   ? 'Session de démonstration'
                   : profileName?.isNotEmpty == true
                   ? profileName!
-                  : 'Compte GLUCK ONE',
+                  : 'Compte Cime',
             ),
             if (user?.phone?.isNotEmpty == true)
               Text('Téléphone vérifié : ${user!.phone}'),
@@ -2253,6 +2295,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _buildHome(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     final permissions = widget.demo
         ? <String>{
             'products.read',
@@ -2300,7 +2343,7 @@ class _HomePageState extends State<HomePage> {
     if (canReadFinancialSummary) {
       destinations.add((
         key: 'home',
-        label: 'Accueil',
+        label: l10n.home,
         icon: Icons.dashboard_outlined,
         page: DashboardPage(notice: _notice),
       ));
@@ -2308,7 +2351,7 @@ class _HomePageState extends State<HomePage> {
     if (permissions.contains('products.read')) {
       destinations.add((
         key: 'products',
-        label: 'Produits',
+        label: l10n.products,
         icon: Icons.inventory_2_outlined,
         page: ProductsPage(
           onChanged: _refresh,
@@ -2328,13 +2371,13 @@ class _HomePageState extends State<HomePage> {
         canRecordOperations) {
       destinations.add((
         key: 'quick_entry',
-        label: 'Saisie rapide',
+        label: l10n.quickEntry,
         icon: Icons.mic_none_outlined,
         page: Center(
           child: FilledButton.icon(
             onPressed: _openQuickEntry,
             icon: const Icon(Icons.mic),
-            label: const Text('Décrire ou dicter une opération'),
+            label: Text(l10n.quickEntryAction),
           ),
         ),
       ));
@@ -2344,7 +2387,7 @@ class _HomePageState extends State<HomePage> {
           Supabase.instance.client.auth.currentSession?.accessToken ?? '';
       destinations.add((
         key: 'marketplace',
-        label: 'Marché',
+        label: l10n.marketplace,
         icon: Icons.storefront_outlined,
         page: MarketplacePage(
           apiBase: _apiBase,
@@ -2359,7 +2402,7 @@ class _HomePageState extends State<HomePage> {
     if (permissions.contains('sales.read')) {
       destinations.add((
         key: 'sales',
-        label: 'Ventes',
+        label: l10n.sales,
         icon: Icons.point_of_sale_outlined,
         page: SalesPage(onChanged: _refresh),
       ));
@@ -2367,7 +2410,7 @@ class _HomePageState extends State<HomePage> {
     if (permissions.contains('purchases.read')) {
       destinations.add((
         key: 'purchases',
-        label: 'Achats',
+        label: l10n.purchases,
         icon: Icons.shopping_cart_outlined,
         page: const PurchasesPage(),
       ));
@@ -2375,7 +2418,7 @@ class _HomePageState extends State<HomePage> {
     if (permissions.contains('expenses.read')) {
       destinations.add((
         key: 'expenses',
-        label: 'Dépenses',
+        label: l10n.expenses,
         icon: Icons.receipt_long_outlined,
         page: ExpensesPage(
           onChanged: _refresh,
@@ -2386,7 +2429,7 @@ class _HomePageState extends State<HomePage> {
     if (canReadFinancialSummary) {
       destinations.add((
         key: 'reports',
-        label: 'Rapports',
+        label: l10n.reports,
         icon: Icons.bar_chart_outlined,
         page: const ReportsPage(),
       ));
@@ -2394,7 +2437,7 @@ class _HomePageState extends State<HomePage> {
     if (permissions.contains('subscriptions.read')) {
       destinations.add((
         key: 'subscription',
-        label: 'Abonnement',
+        label: l10n.subscription,
         icon: Icons.card_membership_outlined,
         page: SubscriptionPage(
           demo: widget.demo,
@@ -2405,7 +2448,7 @@ class _HomePageState extends State<HomePage> {
     if (!widget.demo && permissions.contains('workspace.members.read')) {
       destinations.add((
         key: 'members',
-        label: 'Équipe',
+        label: l10n.team,
         icon: Icons.groups_outlined,
         page: WorkspaceMembersPage(
           workspaceId: _workspace!['id'] as String,
@@ -2416,9 +2459,7 @@ class _HomePageState extends State<HomePage> {
     }
     final selectedIndex = _tab < destinations.length ? _tab : 0;
     final activePage = destinations.isEmpty
-        ? const Center(
-            child: Text('Aucune fonction n’est accessible pour ce rôle.'),
-          )
+        ? Center(child: Text(l10n.noAccess))
         : destinations[selectedIndex].page;
     return Scaffold(
       drawer: Drawer(
@@ -2426,7 +2467,7 @@ class _HomePageState extends State<HomePage> {
           child: ListView(
             children: [
               const ListTile(
-                title: Text('GLUCK ONE'),
+                title: Text('Cime'),
                 subtitle: Text('Gestion simple de votre activité'),
                 isThreeLine: true,
               ),
@@ -2443,7 +2484,7 @@ class _HomePageState extends State<HomePage> {
               if (canOpenDomainTools)
                 ListTile(
                   leading: const Icon(Icons.auto_awesome_mosaic_outlined),
-                  title: const Text('Outils métier'),
+                  title: Text(l10n.industryTools),
                   subtitle: Text(domainLabel),
                   onTap: () {
                     Navigator.pop(context);
@@ -2452,14 +2493,16 @@ class _HomePageState extends State<HomePage> {
                 ),
               ListTile(
                 leading: const Icon(Icons.contrast),
-                title: const Text('Affichage'),
-                subtitle: Text(widget.displaySettings.preference.title),
+                title: Text(l10n.displayAndLanguage),
+                subtitle: Text(widget.displaySettings.preference.title(l10n)),
                 onTap: () {
                   Navigator.pop(context);
                   Navigator.of(context).push(
                     MaterialPageRoute<void>(
-                      builder: (_) =>
-                          DisplaySettingsPage(settings: widget.displaySettings),
+                      builder: (_) => DisplaySettingsPage(
+                        settings: widget.displaySettings,
+                        languageSettings: widget.languageSettings,
+                      ),
                     ),
                   );
                 },
@@ -2467,7 +2510,7 @@ class _HomePageState extends State<HomePage> {
               const Divider(),
               ListTile(
                 leading: const Icon(Icons.support_agent),
-                title: const Text('Assistance et Support'),
+                title: Text(l10n.support),
                 onTap: () {
                   Navigator.pop(context);
                   _openSupport();
@@ -2475,7 +2518,7 @@ class _HomePageState extends State<HomePage> {
               ),
               ListTile(
                 leading: const Icon(Icons.account_circle_outlined),
-                title: const Text('Mon profil'),
+                title: Text(l10n.profile),
                 onTap: () {
                   Navigator.pop(context);
                   _showProfile();
@@ -2483,12 +2526,13 @@ class _HomePageState extends State<HomePage> {
               ),
               ListTile(
                 leading: const Icon(Icons.privacy_tip_outlined),
-                title: const Text('Informations légales'),
+                title: Text(l10n.legalInfo),
                 onTap: () {
                   Navigator.pop(context);
                   Navigator.of(context).push(
                     MaterialPageRoute<void>(
-                      builder: (_) => const LegalDocumentsPage(),
+                      builder: (_) =>
+                          const LegalDocumentsPage(apiBase: _apiBase),
                     ),
                   );
                 },
@@ -3153,8 +3197,8 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
       );
       final token = invite['token'] as String;
       final message =
-          'Invitation GLUCK ONE pour ${invite['role']}. '
-          'Connectez-vous à GLUCK ONE avec ${invite['phone_number']}, choisissez « Saisir un code d’invitation » '
+          'Invitation Cime pour ${invite['role']}. '
+          'Connectez-vous à Cime avec ${invite['phone_number']}, choisissez « Saisir un code d’invitation » '
           'dans le menu des espaces et saisissez : $token';
       if (!mounted) return;
       await showDialog<void>(
@@ -3207,7 +3251,7 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
         ),
       );
       final message =
-          'Invitation GLUCK ONE pour ${renewed['role']}. Connectez-vous avec '
+          'Invitation Cime pour ${renewed['role']}. Connectez-vous avec '
           '${renewed['phone_number']}, puis saisissez ce nouveau code dans le menu des espaces : ${renewed['token']}';
       await Clipboard.setData(ClipboardData(text: message));
       if (mounted) {
@@ -3445,18 +3489,19 @@ class DashboardPage extends StatelessWidget {
   Widget build(BuildContext context) => FutureBuilder<Map<String, int>>(
     future: summaryFuture ?? LocalStore.instance.dailySummary(),
     builder: (context, snapshot) {
+      final l10n = AppLocalizations.of(context)!;
       final data = snapshot.data ?? {};
       return ListView(
         padding: const EdgeInsets.all(20),
         children: [
           Text(
-            'Bonjour 👋',
+            l10n.dashboardGreeting,
             style: Theme.of(context).textTheme.headlineMedium?.copyWith(
               color: Theme.of(context).colorScheme.primary,
               fontWeight: FontWeight.bold,
             ),
           ),
-          const Text('Voici les chiffres de votre commerce aujourd’hui.'),
+          Text(l10n.dashboardIntro),
           if (notice != null)
             Padding(
               padding: const EdgeInsets.only(top: 12),
@@ -3487,7 +3532,7 @@ class DashboardPage extends StatelessWidget {
                           pendingCountFuture ??
                           LocalStore.instance.pendingCount(),
                       builder: (_, pending) => _MetricCard(
-                        title: 'À synchroniser',
+                        title: l10n.pendingSync,
                         value: '${pending.data ?? 0}',
                         icon: Icons.cloud_upload_outlined,
                         color: _brandGold,
@@ -3497,7 +3542,7 @@ class DashboardPage extends StatelessWidget {
                   SizedBox(
                     width: metricWidth,
                     child: _MetricCard(
-                      title: 'Chiffre d’affaires',
+                      title: l10n.revenue,
                       value: _money(data['revenue'] ?? 0),
                       icon: Icons.trending_up,
                       color: _growthGreen,
@@ -3506,7 +3551,7 @@ class DashboardPage extends StatelessWidget {
                   SizedBox(
                     width: metricWidth,
                     child: _MetricCard(
-                      title: 'Argent reçu',
+                      title: l10n.cashReceived,
                       value: _money(data['cash_received'] ?? 0),
                       icon: Icons.payments_outlined,
                       color: Theme.of(context).colorScheme.primary,
@@ -3515,7 +3560,7 @@ class DashboardPage extends StatelessWidget {
                   SizedBox(
                     width: metricWidth,
                     child: _MetricCard(
-                      title: 'Créances créées',
+                      title: l10n.receivablesCreated,
                       value: _money(data['receivables'] ?? 0),
                       icon: Icons.person_outline,
                       color: _orange,
@@ -3524,7 +3569,7 @@ class DashboardPage extends StatelessWidget {
                   SizedBox(
                     width: metricWidth,
                     child: _MetricCard(
-                      title: 'Dépenses',
+                      title: l10n.expenses,
                       value: _money(data['expenses'] ?? 0),
                       icon: Icons.receipt_long,
                       color: Colors.redAccent,
@@ -3533,7 +3578,7 @@ class DashboardPage extends StatelessWidget {
                   SizedBox(
                     width: metricWidth,
                     child: _MetricCard(
-                      title: 'Marge brute estimée',
+                      title: l10n.grossMargin,
                       value: _money(data['gross_profit'] ?? 0),
                       icon: Icons.show_chart,
                       color: Theme.of(context).colorScheme.primary,
@@ -3542,7 +3587,7 @@ class DashboardPage extends StatelessWidget {
                   SizedBox(
                     width: metricWidth,
                     child: _MetricCard(
-                      title: 'Bénéfice estimé',
+                      title: l10n.estimatedProfit,
                       value: _money(data['estimated_profit'] ?? 0),
                       icon: Icons.savings_outlined,
                       color: _growthGreen,
@@ -3557,7 +3602,7 @@ class DashboardPage extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Text(
-                'Trésorerie nette du jour : ${_money(data['cash_net_flow'] ?? 0)}\nC’est le mouvement de trésorerie enregistré aujourd’hui, pas le solde total en caisse.',
+                '${l10n.cashFlowToday(_money(data['cash_net_flow'] ?? 0))}\n${l10n.cashFlowExplanation}',
                 style: const TextStyle(height: 1.5),
               ),
             ),
@@ -3569,7 +3614,7 @@ class DashboardPage extends StatelessWidget {
                 Icons.inventory_2_outlined,
                 color: Theme.of(context).colorScheme.primary,
               ),
-              title: const Text('Produits en stock'),
+              title: Text(l10n.stockProducts),
               trailing: FutureBuilder<List<Map<String, Object?>>>(
                 future: productsFuture ?? LocalStore.instance.products(),
                 builder: (_, value) => Text('${value.data?.length ?? 0}'),
@@ -3577,7 +3622,7 @@ class DashboardPage extends StatelessWidget {
             ),
           ),
           Text(
-            'Les estimations dépendent des coûts d’achat saisis.',
+            l10n.estimateCosts,
             style: Theme.of(context).textTheme.bodySmall,
           ),
         ],
@@ -3649,8 +3694,9 @@ class ProductsPage extends StatefulWidget {
 
 class _ProductsPageState extends State<ProductsPage> {
   Future<void> _add() async {
+    final l10n = AppLocalizations.of(context)!;
     final name = TextEditingController(),
-        unit = TextEditingController(text: 'unité'),
+        unit = TextEditingController(text: l10n.unit),
         cost = TextEditingController(text: '0'),
         price = TextEditingController(text: '0'),
         stock = TextEditingController(text: '0'),
@@ -3659,7 +3705,7 @@ class _ProductsPageState extends State<ProductsPage> {
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Ajouter un produit'),
+        title: Text(l10n.productAdd),
         content: ResponsiveDialogBody(
           maxWidth: 400,
           child: Form(
@@ -3669,43 +3715,35 @@ class _ProductsPageState extends State<ProductsPage> {
               children: [
                 TextFormField(
                   controller: name,
-                  decoration: const InputDecoration(
-                    labelText: 'Nom du produit',
-                  ),
+                  decoration: InputDecoration(labelText: l10n.productName),
                   validator: (v) => (v == null || v.trim().isEmpty)
-                      ? 'Nom obligatoire'
+                      ? l10n.nameRequired
                       : null,
                 ),
                 TextFormField(
                   controller: unit,
-                  decoration: const InputDecoration(
-                    labelText: 'Unité (sac, carton…)',
-                  ),
+                  decoration: InputDecoration(labelText: l10n.unitWithExample),
                 ),
                 TextFormField(
                   controller: cost,
-                  decoration: const InputDecoration(
-                    labelText: 'Prix d’achat (FCFA)',
-                  ),
+                  decoration: InputDecoration(labelText: l10n.purchasePrice),
                   keyboardType: TextInputType.number,
                 ),
                 TextFormField(
                   controller: price,
-                  decoration: const InputDecoration(
-                    labelText: 'Prix de vente détail (FCFA)',
+                  decoration: InputDecoration(
+                    labelText: l10n.retailPriceDetail,
                   ),
                   keyboardType: TextInputType.number,
                 ),
                 TextFormField(
                   controller: stock,
-                  decoration: const InputDecoration(labelText: 'Stock initial'),
+                  decoration: InputDecoration(labelText: l10n.initialStock),
                   keyboardType: TextInputType.number,
                 ),
                 TextFormField(
                   controller: alert,
-                  decoration: const InputDecoration(
-                    labelText: 'Seuil d’alerte',
-                  ),
+                  decoration: InputDecoration(labelText: l10n.alertThreshold),
                   keyboardType: TextInputType.number,
                 ),
               ],
@@ -3715,7 +3753,7 @@ class _ProductsPageState extends State<ProductsPage> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Annuler'),
+            child: Text(l10n.cancel),
           ),
           FilledButton(
             onPressed: () async {
@@ -3741,7 +3779,7 @@ class _ProductsPageState extends State<ProductsPage> {
                 ).showSnackBar(SnackBar(content: Text(e.toString())));
               }
             },
-            child: const Text('Enregistrer'),
+            child: Text(l10n.save),
           ),
         ],
       ),
@@ -3765,6 +3803,7 @@ class _ProductsPageState extends State<ProductsPage> {
   }
 
   Future<void> _edit(Map<String, Object?> product) async {
+    final l10n = AppLocalizations.of(context)!;
     final name = TextEditingController(text: product['name'] as String);
     final unit = TextEditingController(text: product['unit'] as String);
     final cost = TextEditingController(text: '${product['purchase_price']}');
@@ -3776,7 +3815,7 @@ class _ProductsPageState extends State<ProductsPage> {
     final saved = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Modifier le produit'),
+        title: Text(l10n.productEdit),
         content: ResponsiveDialogBody(
           maxWidth: 400,
           child: Form(
@@ -3786,47 +3825,41 @@ class _ProductsPageState extends State<ProductsPage> {
               children: [
                 TextFormField(
                   controller: name,
-                  decoration: const InputDecoration(
-                    labelText: 'Nom du produit',
-                  ),
+                  decoration: InputDecoration(labelText: l10n.productName),
                   validator: (value) => value == null || value.trim().isEmpty
-                      ? 'Nom obligatoire'
+                      ? l10n.nameRequired
                       : null,
                 ),
                 TextFormField(
                   controller: unit,
-                  decoration: const InputDecoration(labelText: 'Unité'),
+                  decoration: InputDecoration(labelText: l10n.unit),
                   validator: (value) => value == null || value.trim().isEmpty
-                      ? 'Unité obligatoire'
+                      ? l10n.unitRequired
                       : null,
                 ),
                 TextFormField(
                   controller: cost,
-                  decoration: const InputDecoration(
-                    labelText: 'Prix d’achat (FCFA)',
-                  ),
+                  decoration: InputDecoration(labelText: l10n.purchasePrice),
                   keyboardType: TextInputType.number,
                   validator: (value) =>
                       int.tryParse(value ?? '') == null || int.parse(value!) < 0
-                      ? 'Montant invalide'
+                      ? l10n.amountInvalid
                       : null,
                 ),
                 TextFormField(
                   controller: price,
-                  decoration: const InputDecoration(
-                    labelText: 'Prix de vente (FCFA)',
+                  decoration: InputDecoration(
+                    labelText: l10n.retailPriceDetail,
                   ),
                   keyboardType: TextInputType.number,
                   validator: (value) =>
                       int.tryParse(value ?? '') == null || int.parse(value!) < 0
-                      ? 'Montant invalide'
+                      ? l10n.amountInvalid
                       : null,
                 ),
                 TextFormField(
                   controller: alert,
-                  decoration: const InputDecoration(
-                    labelText: 'Seuil d’alerte stock',
-                  ),
+                  decoration: InputDecoration(labelText: l10n.alertThreshold),
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
@@ -3835,7 +3868,7 @@ class _ProductsPageState extends State<ProductsPage> {
                       LocalStore.toMilli(value ?? '');
                       return null;
                     } on FormatException {
-                      return 'Quantité invalide';
+                      return l10n.quantityInvalid;
                     }
                   },
                 ),
@@ -3846,7 +3879,7 @@ class _ProductsPageState extends State<ProductsPage> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Annuler'),
+            child: Text(l10n.cancel),
           ),
           FilledButton(
             onPressed: () {
@@ -3854,7 +3887,7 @@ class _ProductsPageState extends State<ProductsPage> {
                 Navigator.pop(dialogContext, true);
               }
             },
-            child: const Text('Enregistrer'),
+            child: Text(l10n.save),
           ),
         ],
       ),
@@ -3887,13 +3920,14 @@ class _ProductsPageState extends State<ProductsPage> {
   }
 
   Future<void> _adjustStock(Map<String, Object?> product) async {
+    final l10n = AppLocalizations.of(context)!;
     final quantity = TextEditingController();
     final note = TextEditingController();
     final key = GlobalKey<FormState>();
     final saved = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text('Ajuster le stock de ${product['name']}'),
+        title: Text(l10n.adjustStockFor(product['name'] as String)),
         content: ResponsiveDialogBody(
           maxWidth: 400,
           child: Form(
@@ -3903,9 +3937,9 @@ class _ProductsPageState extends State<ProductsPage> {
               children: [
                 TextFormField(
                   controller: quantity,
-                  decoration: const InputDecoration(
-                    labelText: 'Variation (+ entrée, − sortie)',
-                    hintText: 'Ex. 2 ou -0,5',
+                  decoration: InputDecoration(
+                    labelText: l10n.quantityVariation,
+                    hintText: l10n.quantityExample,
                   ),
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
@@ -3916,17 +3950,17 @@ class _ProductsPageState extends State<ProductsPage> {
                       _signedQuantity(value ?? '');
                       return null;
                     } on FormatException catch (error) {
-                      return error.message;
+                      return error.message.toString().startsWith('La quantité')
+                          ? l10n.quantityPositive
+                          : l10n.quantityInvalid;
                     }
                   },
                 ),
                 TextFormField(
                   controller: note,
-                  decoration: const InputDecoration(
-                    labelText: 'Motif de l’ajustement',
-                  ),
+                  decoration: InputDecoration(labelText: l10n.adjustmentReason),
                   validator: (value) => value == null || value.trim().length < 3
-                      ? 'Motif obligatoire (3 caractères minimum)'
+                      ? l10n.adjustmentReasonRequired
                       : null,
                 ),
               ],
@@ -3936,7 +3970,7 @@ class _ProductsPageState extends State<ProductsPage> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Annuler'),
+            child: Text(l10n.cancel),
           ),
           FilledButton(
             onPressed: () {
@@ -3944,7 +3978,7 @@ class _ProductsPageState extends State<ProductsPage> {
                 Navigator.pop(dialogContext, true);
               }
             },
-            child: const Text('Enregistrer'),
+            child: Text(l10n.save),
           ),
         ],
       ),
@@ -3971,22 +4005,22 @@ class _ProductsPageState extends State<ProductsPage> {
   }
 
   Future<void> _archive(Map<String, Object?> product) async {
+    final l10n = AppLocalizations.of(context)!;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Archiver le produit ?'),
+        title: Text(l10n.archiveProduct),
         content: Text(
-          '${product['name']} ne sera plus proposé pour les nouvelles opérations. '
-          'Son historique reste conservé.',
+          l10n.archiveProductExplanation(product['name'] as String),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Annuler'),
+            child: Text(l10n.cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Archiver'),
+            child: Text(l10n.archive),
           ),
         ],
       ),
@@ -4014,101 +4048,104 @@ class _ProductsPageState extends State<ProductsPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    floatingActionButton: widget.canWrite
-        ? FloatingActionButton.extended(
-            onPressed: _add,
-            icon: const Icon(Icons.add),
-            label: const Text('Ajouter un produit'),
-          )
-        : null,
-    body: FutureBuilder<List<Map<String, Object?>>>(
-      future: LocalStore.instance.products(),
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        final rows = snapshot.data ?? [];
-        if (rows.isEmpty) {
-          return const Center(
-            child: Text('Aucun produit. Ajoutez votre premier article.'),
-          );
-        }
-        return ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            Text(
-              'Mes produits',
-              style: Theme.of(context).textTheme.headlineSmall,
-            ),
-            ...rows.map((x) {
-              final stock = x['stock_milli'] as int;
-              final alert = x['alert_milli'] as int;
-              final isLow = alert > 0 && stock <= alert;
-              return Card(
-                child: ListTile(
-                  leading: Icon(
-                    isLow
-                        ? Icons.warning_amber_rounded
-                        : Icons.inventory_2_outlined,
-                    color: isLow
-                        ? Colors.deepOrange
-                        : Theme.of(context).colorScheme.primary,
-                  ),
-                  title: Text(x['name'] as String),
-                  subtitle: Text(
-                    '${x['unit']} • Achat ${_money(x['purchase_price'] as int)} • Vente ${_money(x['retail_price'] as int)}'
-                    '${isLow ? '\nStock bas · seuil ${LocalStore.fromMilli(alert)} ${x['unit']}' : ''}',
-                  ),
-                  onTap: widget.canWrite ? () => _edit(x) : null,
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        '${LocalStore.fromMilli(stock)}\n${x['unit']}',
-                        textAlign: TextAlign.end,
-                      ),
-                      if (widget.canWrite)
-                        PopupMenuButton<String>(
-                          tooltip: 'Actions du produit',
-                          onSelected: (action) {
-                            switch (action) {
-                              case 'edit':
-                                _edit(x);
-                                break;
-                              case 'stock':
-                                _adjustStock(x);
-                                break;
-                              case 'archive':
-                                _archive(x);
-                                break;
-                            }
-                          },
-                          itemBuilder: (context) => const [
-                            PopupMenuItem(
-                              value: 'edit',
-                              child: Text('Modifier'),
-                            ),
-                            PopupMenuItem(
-                              value: 'stock',
-                              child: Text('Ajuster le stock'),
-                            ),
-                            PopupMenuItem(
-                              value: 'archive',
-                              child: Text('Archiver'),
-                            ),
-                          ],
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    return Scaffold(
+      floatingActionButton: widget.canWrite
+          ? FloatingActionButton.extended(
+              onPressed: _add,
+              icon: const Icon(Icons.add),
+              label: Text(l10n.productAdd),
+            )
+          : null,
+      body: FutureBuilder<List<Map<String, Object?>>>(
+        future: LocalStore.instance.products(),
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final rows = snapshot.data ?? [];
+          if (rows.isEmpty) {
+            return Center(
+              child: Text('${l10n.noProduct} ${l10n.addFirstItem}'),
+            );
+          }
+          return ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              Text(
+                l10n.myProducts,
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
+              ...rows.map((x) {
+                final stock = x['stock_milli'] as int;
+                final alert = x['alert_milli'] as int;
+                final isLow = alert > 0 && stock <= alert;
+                return Card(
+                  child: ListTile(
+                    leading: Icon(
+                      isLow
+                          ? Icons.warning_amber_rounded
+                          : Icons.inventory_2_outlined,
+                      color: isLow
+                          ? Colors.deepOrange
+                          : Theme.of(context).colorScheme.primary,
+                    ),
+                    title: Text(x['name'] as String),
+                    subtitle: Text(
+                      '${x['unit']} • ${l10n.purchaseAmount} ${_money(x['purchase_price'] as int)} • ${l10n.saleAmount} ${_money(x['retail_price'] as int)}'
+                      '${isLow ? '\n${l10n.lowStockLabel(LocalStore.fromMilli(alert), x['unit'] as String)}' : ''}',
+                    ),
+                    onTap: widget.canWrite ? () => _edit(x) : null,
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '${LocalStore.fromMilli(stock)}\n${x['unit']}',
+                          textAlign: TextAlign.end,
                         ),
-                    ],
+                        if (widget.canWrite)
+                          PopupMenuButton<String>(
+                            tooltip: l10n.productActions,
+                            onSelected: (action) {
+                              switch (action) {
+                                case 'edit':
+                                  _edit(x);
+                                  break;
+                                case 'stock':
+                                  _adjustStock(x);
+                                  break;
+                                case 'archive':
+                                  _archive(x);
+                                  break;
+                              }
+                            },
+                            itemBuilder: (context) => [
+                              PopupMenuItem(
+                                value: 'edit',
+                                child: Text(l10n.edit),
+                              ),
+                              PopupMenuItem(
+                                value: 'stock',
+                                child: Text(l10n.adjustStock),
+                              ),
+                              PopupMenuItem(
+                                value: 'archive',
+                                child: Text(l10n.archive),
+                              ),
+                            ],
+                          ),
+                      ],
+                    ),
                   ),
-                ),
-              );
-            }),
-          ],
-        );
-      },
-    ),
-  );
+                );
+              }),
+            ],
+          );
+        },
+      ),
+    );
+  }
 }
 
 class SalesPage extends StatelessWidget {
@@ -4120,18 +4157,19 @@ class SalesPage extends StatelessWidget {
   ) => FutureBuilder<List<Map<String, Object?>>>(
     future: LocalStore.instance.sales(),
     builder: (context, snapshot) {
+      final l10n = AppLocalizations.of(context)!;
       final rows = snapshot.data ?? [];
       return ListView(
         padding: const EdgeInsets.all(16),
         children: [
           Text(
-            'Ventes récentes',
+            l10n.recentSales,
             style: Theme.of(context).textTheme.headlineSmall,
           ),
           if (rows.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(20),
-              child: Text('Aucune vente enregistrée.'),
+            Padding(
+              padding: const EdgeInsets.all(20),
+              child: Text(l10n.noSales),
             ),
           ...rows.map(
             (sale) => Card(
@@ -4139,12 +4177,12 @@ class SalesPage extends StatelessWidget {
                 leading: const Icon(Icons.point_of_sale, color: _growthGreen),
                 title: Text(_money(sale['total'] as int)),
                 subtitle: Text(
-                  '${DateTime.parse(sale['occurred_at'] as String).toLocal()} • reçu ${_money(sale['paid'] as int)}',
+                  '${DateTime.parse(sale['occurred_at'] as String).toLocal()} • ${l10n.saleReceived(_money(sale['paid'] as int))}',
                 ),
                 trailing: Text(
                   (sale['total'] as int) == (sale['paid'] as int)
-                      ? 'Payée'
-                      : 'Crédit',
+                      ? l10n.paid
+                      : l10n.credit,
                 ),
               ),
             ),
@@ -4163,25 +4201,26 @@ class PurchasesPage extends StatelessWidget {
       FutureBuilder<List<Map<String, Object?>>>(
         future: LocalStore.instance.purchases(),
         builder: (context, snapshot) {
+          final l10n = AppLocalizations.of(context)!;
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
           }
           if (snapshot.hasError) {
             final errorText = snapshot.error.toString();
-            return Center(child: Text('Achats indisponibles : $errorText'));
+            return Center(child: Text(l10n.purchasesUnavailable(errorText)));
           }
           final rows = snapshot.data ?? [];
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
               Text(
-                'Achats et approvisionnements',
+                l10n.purchaseHeading,
                 style: Theme.of(context).textTheme.headlineSmall,
               ),
               if (rows.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(20),
-                  child: Text('Aucun achat enregistré.'),
+                Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Text(l10n.noPurchases),
                 ),
               ...rows.map((purchase) {
                 final total = purchase['total'] as int;
@@ -4189,7 +4228,7 @@ class PurchasesPage extends StatelessWidget {
                 final supplier = purchase['supplier'] as String?;
                 final supplierLabel = supplier?.isNotEmpty == true
                     ? supplier!
-                    : 'Fournisseur non renseigné';
+                    : l10n.supplierUnknown;
                 final paidText = _money(paid);
                 final debtText = _money(total - paid);
                 return Card(
@@ -4199,8 +4238,12 @@ class PurchasesPage extends StatelessWidget {
                       color: _growthGreen,
                     ),
                     title: Text(_money(total)),
-                    subtitle: Text('$supplierLabel • reçu $paidText'),
-                    trailing: Text(total == paid ? 'Payé' : 'Dette $debtText'),
+                    subtitle: Text(
+                      '$supplierLabel • ${l10n.purchaseReceived(paidText)}',
+                    ),
+                    trailing: Text(
+                      total == paid ? l10n.paid : l10n.purchaseDebt(debtText),
+                    ),
                   ),
                 );
               }),
@@ -4224,31 +4267,30 @@ class ExpensesPage extends StatefulWidget {
 
 class _ExpensesPageState extends State<ExpensesPage> {
   Future<void> _add() async {
+    final l10n = AppLocalizations.of(context)!;
     final label = TextEditingController(), amount = TextEditingController();
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Nouvelle dépense'),
+        title: Text(l10n.newExpense),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             TextField(
               controller: label,
-              decoration: const InputDecoration(
-                labelText: 'Motif (transport, loyer…)',
-              ),
+              decoration: InputDecoration(labelText: l10n.expenseReason),
             ),
             TextField(
               controller: amount,
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'Montant en FCFA'),
+              decoration: InputDecoration(labelText: l10n.amountFCFA),
             ),
           ],
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Annuler'),
+            child: Text(l10n.cancel),
           ),
           FilledButton(
             onPressed: () async {
@@ -4270,7 +4312,7 @@ class _ExpensesPageState extends State<ExpensesPage> {
                 ).showSnackBar(SnackBar(content: Text(e.toString())));
               }
             },
-            child: const Text('Enregistrer'),
+            child: Text(l10n.save),
           ),
         ],
       ),
@@ -4278,41 +4320,47 @@ class _ExpensesPageState extends State<ExpensesPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    floatingActionButton: widget.canWrite
-        ? FloatingActionButton.extended(
-            onPressed: _add,
-            icon: const Icon(Icons.add),
-            label: const Text('Ajouter une dépense'),
-          )
-        : null,
-    body: FutureBuilder<List<Map<String, Object?>>>(
-      future: LocalStore.instance.db.query(
-        'expenses',
-        orderBy: 'occurred_at DESC',
-        limit: 100,
-      ),
-      builder: (context, snapshot) {
-        final rows = snapshot.data ?? [];
-        return ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            Text('Dépenses', style: Theme.of(context).textTheme.headlineSmall),
-            if (rows.isEmpty) const Text('Aucune dépense enregistrée.'),
-            ...rows.map(
-              (x) => Card(
-                child: ListTile(
-                  title: Text(x['label'] as String),
-                  subtitle: Text(x['category'] as String),
-                  trailing: Text(_money(x['amount'] as int)),
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    return Scaffold(
+      floatingActionButton: widget.canWrite
+          ? FloatingActionButton.extended(
+              onPressed: _add,
+              icon: const Icon(Icons.add),
+              label: Text(l10n.addExpense),
+            )
+          : null,
+      body: FutureBuilder<List<Map<String, Object?>>>(
+        future: LocalStore.instance.db.query(
+          'expenses',
+          orderBy: 'occurred_at DESC',
+          limit: 100,
+        ),
+        builder: (context, snapshot) {
+          final rows = snapshot.data ?? [];
+          return ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              Text(
+                l10n.expenses,
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
+              if (rows.isEmpty) Text(l10n.noExpenses),
+              ...rows.map(
+                (x) => Card(
+                  child: ListTile(
+                    title: Text(x['label'] as String),
+                    subtitle: Text(x['category'] as String),
+                    trailing: Text(_money(x['amount'] as int)),
+                  ),
                 ),
               ),
-            ),
-          ],
-        );
-      },
-    ),
-  );
+            ],
+          );
+        },
+      ),
+    );
+  }
 }
 
 class ReportsPage extends StatefulWidget {
@@ -4328,7 +4376,7 @@ class _ReportsPageState extends State<ReportsPage> {
   late DateTime _rangeStart;
   late DateTime _rangeEnd;
   late Future<ReportPeriodData> _reportData;
-  String _periodLabel = 'Aujourd’hui';
+  String _periodLabel = 'today';
   bool _exporting = false;
 
   @override
@@ -4344,7 +4392,7 @@ class _ReportsPageState extends State<ReportsPage> {
     final today = _dateOnly(DateTime.now().toUtc());
     _rangeStart = today;
     _rangeEnd = today;
-    _periodLabel = 'Aujourd’hui';
+    _periodLabel = 'today';
     if (widget.report != null) {
       _reportData = widget.report!;
     } else if (widget.summary != null) {
@@ -4392,17 +4440,18 @@ class _ReportsPageState extends State<ReportsPage> {
     final today = _dateOnly(DateTime.now().toUtc());
     switch (preset) {
       case 'week':
-        _setPeriod(today.subtract(const Duration(days: 6)), today, '7 jours');
+        _setPeriod(today.subtract(const Duration(days: 6)), today, 'week');
         break;
       case 'month':
-        _setPeriod(DateTime.utc(today.year, today.month), today, 'Ce mois-ci');
+        _setPeriod(DateTime.utc(today.year, today.month), today, 'month');
         break;
       default:
-        _setPeriod(today, today, 'Aujourd’hui');
+        _setPeriod(today, today, 'today');
     }
   }
 
   Future<void> _chooseCustomPeriod() async {
+    final l10n = AppLocalizations.of(context)!;
     final today = DateTime.now();
     final range = await showDateRangePicker(
       context: context,
@@ -4412,8 +4461,8 @@ class _ReportsPageState extends State<ReportsPage> {
         start: DateTime(_rangeStart.year, _rangeStart.month, _rangeStart.day),
         end: DateTime(_rangeEnd.year, _rangeEnd.month, _rangeEnd.day),
       ),
-      helpText: 'Choisir la période du rapport',
-      saveText: 'Appliquer',
+      helpText: l10n.chooseReportPeriod,
+      saveText: l10n.apply,
     );
     if (range == null || !mounted) return;
     final start = DateTime.utc(
@@ -4423,14 +4472,12 @@ class _ReportsPageState extends State<ReportsPage> {
     );
     final end = DateTime.utc(range.end.year, range.end.month, range.end.day);
     if (end.difference(start).inDays > 365) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('La période du rapport ne peut pas dépasser un an.'),
-        ),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(l10n.periodMax)));
       return;
     }
-    _setPeriod(start, end, 'Personnalisée');
+    _setPeriod(start, end, 'custom');
   }
 
   String _displayDate(DateTime value) =>
@@ -4442,6 +4489,7 @@ class _ReportsPageState extends State<ReportsPage> {
     required bool share,
   }) async {
     if (_exporting) return;
+    final l10n = AppLocalizations.of(context)!;
     setState(() => _exporting = true);
     final messenger = ScaffoldMessenger.of(context);
     final filename = periodReportPdfFileName(report.startDate, report.endDate);
@@ -4454,143 +4502,150 @@ class _ReportsPageState extends State<ReportsPage> {
       }
       if (!mounted) return;
       messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            share
-                ? 'Le rapport PDF est prêt à être partagé.'
-                : 'L’aperçu du rapport PDF est ouvert.',
-          ),
-        ),
+        SnackBar(content: Text(share ? l10n.pdfShared : l10n.pdfPreview)),
       );
     } catch (_) {
       if (!mounted) return;
-      messenger.showSnackBar(
-        const SnackBar(content: Text('Impossible de préparer le rapport PDF.')),
-      );
+      messenger.showSnackBar(SnackBar(content: Text(l10n.pdfFailed)));
     } finally {
       if (mounted) setState(() => _exporting = false);
     }
   }
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<ReportPeriodData>(
-    future: _reportData,
-    builder: (context, snapshot) {
-      if (snapshot.connectionState != ConnectionState.done) {
-        return const Center(child: CircularProgressIndicator());
-      }
-      if (snapshot.hasError) {
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final periodLabel = switch (_periodLabel) {
+      'week' => l10n.weekPeriod,
+      'month' => l10n.reportMonth,
+      'custom' => l10n.reportCustom,
+      _ => l10n.reportToday,
+    };
+    return FutureBuilder<ReportPeriodData>(
+      future: _reportData,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (snapshot.hasError) {
+          return ListView(
+            padding: const EdgeInsets.all(20),
+            children: [
+              Text(
+                l10n.reports,
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
+              const SizedBox(height: 12),
+              Text(l10n.reportUnavailable),
+              TextButton.icon(
+                onPressed: () => setState(_loadReport),
+                icon: const Icon(Icons.refresh),
+                label: Text(l10n.retry),
+              ),
+            ],
+          );
+        }
+        final report = snapshot.data!;
+        final data = report.summary;
         return ListView(
           padding: const EdgeInsets.all(20),
           children: [
-            Text('Rapports', style: Theme.of(context).textTheme.headlineSmall),
-            const SizedBox(height: 12),
-            const Text('Le rapport de cette période est indisponible.'),
-            TextButton.icon(
-              onPressed: () => setState(_loadReport),
-              icon: const Icon(Icons.refresh),
-              label: const Text('Réessayer'),
+            Text(
+              l10n.reports,
+              style: Theme.of(context).textTheme.headlineSmall,
             ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                ChoiceChip(
+                  label: Text(l10n.reportToday),
+                  selected: _periodLabel == 'today',
+                  onSelected: (_) => _usePreset('day'),
+                ),
+                ChoiceChip(
+                  label: Text(l10n.weekPeriod),
+                  selected: _periodLabel == 'week',
+                  onSelected: (_) => _usePreset('week'),
+                ),
+                ChoiceChip(
+                  label: Text(l10n.reportMonth),
+                  selected: _periodLabel == 'month',
+                  onSelected: (_) => _usePreset('month'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _chooseCustomPeriod,
+                  icon: const Icon(Icons.date_range_outlined),
+                  label: Text(l10n.reportCustom),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              l10n.reportDateRange(
+                periodLabel,
+                _displayDate(_rangeStart),
+                _displayDate(_rangeEnd),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton.icon(
+                  onPressed: _exporting
+                      ? null
+                      : () => _exportPdf(report, share: true),
+                  icon: const Icon(Icons.share_outlined),
+                  label: Text(_exporting ? l10n.preparing : l10n.sharePDF),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _exporting
+                      ? null
+                      : () => _exportPdf(report, share: false),
+                  icon: const Icon(Icons.print_outlined),
+                  label: Text(l10n.printSavePDF),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(l10n.pdfOnly),
+            const SizedBox(height: 8),
+            _ReportLine(
+              label: l10n.reportSales,
+              value: _money(data['revenue'] ?? 0),
+            ),
+            _ReportLine(
+              label: l10n.reportCashReceived,
+              value: _money(data['cash_received'] ?? 0),
+            ),
+            _ReportLine(
+              label: l10n.reportSoldCost,
+              value: _money(
+                (data['revenue'] ?? 0) - (data['gross_profit'] ?? 0),
+              ),
+            ),
+            _ReportLine(
+              label: l10n.reportGrossMargin,
+              value: _money(data['gross_profit'] ?? 0),
+            ),
+            _ReportLine(
+              label: l10n.reportExpenses,
+              value: _money(data['expenses'] ?? 0),
+            ),
+            _ReportLine(
+              label: l10n.reportProfit,
+              value: _money(data['estimated_profit'] ?? 0),
+            ),
+            const SizedBox(height: 12),
+            Text(l10n.reportDisclaimer),
           ],
         );
-      }
-      final report = snapshot.data!;
-      final data = report.summary;
-      return ListView(
-        padding: const EdgeInsets.all(20),
-        children: [
-          Text('Rapports', style: Theme.of(context).textTheme.headlineSmall),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              ChoiceChip(
-                label: const Text('Jour'),
-                selected: _periodLabel == 'Aujourd’hui',
-                onSelected: (_) => _usePreset('day'),
-              ),
-              ChoiceChip(
-                label: const Text('7 jours'),
-                selected: _periodLabel == '7 jours',
-                onSelected: (_) => _usePreset('week'),
-              ),
-              ChoiceChip(
-                label: const Text('Mois'),
-                selected: _periodLabel == 'Ce mois-ci',
-                onSelected: (_) => _usePreset('month'),
-              ),
-              OutlinedButton.icon(
-                onPressed: _chooseCustomPeriod,
-                icon: const Icon(Icons.date_range_outlined),
-                label: const Text('Période personnalisée'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            '$_periodLabel · du ${_displayDate(_rangeStart)} au '
-            '${_displayDate(_rangeEnd)} UTC',
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              FilledButton.icon(
-                onPressed: _exporting
-                    ? null
-                    : () => _exportPdf(report, share: true),
-                icon: const Icon(Icons.share_outlined),
-                label: Text(_exporting ? 'Préparation…' : 'Partager le PDF'),
-              ),
-              OutlinedButton.icon(
-                onPressed: _exporting
-                    ? null
-                    : () => _exportPdf(report, share: false),
-                icon: const Icon(Icons.print_outlined),
-                label: const Text('Imprimer / enregistrer PDF'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'Le rapport comprend la synthèse, les ventes et les dépenses. '
-            'Export disponible uniquement au format PDF.',
-          ),
-          const SizedBox(height: 8),
-          _ReportLine(
-            label: 'Ventes (chiffre d’affaires)',
-            value: _money(data['revenue'] ?? 0),
-          ),
-          _ReportLine(
-            label: 'Argent effectivement reçu',
-            value: _money(data['cash_received'] ?? 0),
-          ),
-          _ReportLine(
-            label: 'Coût des produits vendus',
-            value: _money((data['revenue'] ?? 0) - (data['gross_profit'] ?? 0)),
-          ),
-          _ReportLine(
-            label: 'Marge brute estimée',
-            value: _money(data['gross_profit'] ?? 0),
-          ),
-          _ReportLine(
-            label: 'Dépenses courantes',
-            value: _money(data['expenses'] ?? 0),
-          ),
-          _ReportLine(
-            label: 'Bénéfice estimé',
-            value: _money(data['estimated_profit'] ?? 0),
-          ),
-          const SizedBox(height: 12),
-          const Text(
-            'Résumé local de gestion. Les montants de marge et de bénéfice sont estimatifs; ce document ne remplace pas une comptabilité réglementaire.',
-          ),
-        ],
-      );
-    },
-  );
+      },
+    );
+  }
 }
 
 class _ReportLine extends StatelessWidget {
@@ -4723,33 +4778,35 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
   }
 
   Future<void> _submitPaymentRequest() async {
+    final l10n = AppLocalizations.of(context)!;
     final plan = _plans
         .cast<Map<String, dynamic>>()
         .where((p) => p['code'] == _planCode)
         .firstOrNull;
     if (plan == null || _reference.text.trim().length < 4) {
-      setState(
-        () => _error =
-            'Choisissez une formule et saisissez la référence fournie après le paiement.',
-      );
+      setState(() => _error = l10n.selectPlanReference);
       return;
     }
     final amount = subscriptionAmount(plan, _months);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Déclarer le paiement'),
+        title: Text(l10n.paymentConfirmTitle),
         content: Text(
-          'Confirmez-vous avoir payé $amount FCFA pour ${plan['label']} ($_months mois) ? Vérifiez les coordonnées marchand GLUCK ONE avant tout transfert. Cette demande restera en attente de vérification.',
+          l10n.manualPaymentConfirmation(
+            _money(amount),
+            _localizedPlanLabel(l10n, plan),
+            '$_months',
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Annuler'),
+            child: Text(l10n.cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Confirmer'),
+            child: Text(l10n.confirm),
           ),
         ],
       ),
@@ -4792,30 +4849,35 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
   }
 
   Future<void> _startPayDunyaCheckout() async {
+    final l10n = AppLocalizations.of(context)!;
     final plan = _plans
         .cast<Map<String, dynamic>>()
         .where((p) => p['code'] == _planCode)
         .firstOrNull;
     if (plan == null) {
-      setState(() => _error = 'Choisissez une formule avant de continuer.');
+      setState(() => _error = l10n.selectPlan);
       return;
     }
     final amount = subscriptionAmount(plan, _months);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Ouvrir le paiement PayDunya'),
+        title: Text(l10n.sandboxConfirmTitle),
         content: Text(
-          'La demande Sandbox sera créée pour $amount FCFA · ${plan['label']} · $_months mois. Le retour depuis PayDunya ne suffit pas à activer l’abonnement; GLUCK ONE vérifiera le statut côté serveur.',
+          l10n.sandboxConfirmation(
+            _money(amount),
+            _localizedPlanLabel(l10n, plan),
+            '$_months',
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Annuler'),
+            child: Text(l10n.cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Continuer'),
+            child: Text(l10n.continueAction),
           ),
         ],
       ),
@@ -4865,6 +4927,7 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
   }
 
   Future<void> _verifyPayDunyaPayment(String reference) async {
+    final l10n = AppLocalizations.of(context)!;
     setState(() {
       _loading = true;
       _error = null;
@@ -4891,8 +4954,9 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
         await _load();
       } else if (mounted) {
         setState(
-          () => _error =
-              'Le paiement est ${result['status'] ?? 'en attente'}. Réessayez la vérification plus tard.',
+          () => _error = l10n.paymentCheckStatus(
+            _localizedPaymentStatus(l10n, result['status']?.toString()),
+          ),
         );
       }
     } catch (error) {
@@ -4904,26 +4968,27 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     if (widget.demo) {
       return ListView(
         padding: const EdgeInsets.all(20),
         children: [
-          Text('Abonnement', style: Theme.of(context).textTheme.headlineSmall),
-          const Card(
+          Text(
+            l10n.subscription,
+            style: Theme.of(context).textTheme.headlineSmall,
+          ),
+          Card(
             child: ListTile(
-              leading: Icon(Icons.info_outline),
-              title: Text(
-                'Données d’abonnement non disponibles en démonstration',
-              ),
-              subtitle: Text(
-                'La démo locale ne contacte pas le backend et ne présente aucun droit ou paiement simulé.',
-              ),
+              leading: const Icon(Icons.info_outline),
+              title: Text(l10n.demoSubscriptionUnavailable),
+              subtitle: Text(l10n.demoSubscriptionNotice),
             ),
           ),
         ],
       );
     }
     final current = _subscription;
+    final currentPlan = current?['plan'] as Map<String, dynamic>?;
     final quota = (current?['quota_usage'] as Map<String, dynamic>?) ?? {};
     final features = (current?['feature_access'] as List<dynamic>?) ?? [];
     final selectedPlan = _plans
@@ -4939,13 +5004,13 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
             children: [
               Expanded(
                 child: Text(
-                  'Abonnement',
+                  l10n.subscription,
                   style: Theme.of(context).textTheme.headlineSmall,
                 ),
               ),
               IconButton(
                 onPressed: _loading ? null : _load,
-                tooltip: 'Actualiser',
+                tooltip: l10n.refresh,
                 icon: const Icon(Icons.refresh),
               ),
             ],
@@ -4964,9 +5029,8 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
                 ),
               ),
             ),
-          if (current == null && _error != null)
-            const Text('Les données réelles de formule ne sont pas chargées.'),
-          if (current != null) ...[
+          if (current == null && _error != null) Text(l10n.plansNotLoaded),
+          if (current != null && currentPlan != null) ...[
             Card(
               child: ListTile(
                 leading: Icon(
@@ -4974,54 +5038,58 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
                   color: Theme.of(context).colorScheme.primary,
                 ),
                 title: Text(
-                  '${(current['plan'] as Map<String, dynamic>)['label']} · ${_money(((current['plan'] as Map<String, dynamic>)['monthly_price'] as num).toInt())}/${subscriptionPeriodLabel(current['plan'] as Map<String, dynamic>)}',
+                  '${_localizedPlanLabel(l10n, currentPlan)} · ${_money((currentPlan['monthly_price'] as num).toInt())}/${_localizedPeriodUnit(l10n, currentPlan)}',
                 ),
                 subtitle: Text(
-                  'État : ${current['status']}\nÉchéance : ${current['expires_at'] ?? 'aucune'} · Délai de grâce : ${current['grace_days']} jours',
+                  '${l10n.subscriptionStatus(_localizedSubscriptionStatus(l10n, current['status']?.toString()))}\n${l10n.expiresAt(current['expires_at']?.toString() ?? l10n.noExpiration)} · ${l10n.gracePeriod('${current['grace_days']}')}',
                 ),
                 isThreeLine: true,
               ),
             ),
-            Text(
-              'Quotas utilisés',
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
+            Text(l10n.quotaUsed, style: Theme.of(context).textTheme.titleLarge),
             ...quota.entries.map((entry) {
               final value = entry.value as Map<String, dynamic>;
               return Card(
                 child: ListTile(
-                  title: Text(_quotaLabel(entry.key)),
+                  title: Text(_quotaLabel(l10n, entry.key)),
                   trailing: Text(
                     value['used'] == null
-                        ? 'Suivi indisponible'
-                        : '${value['used']} / ${value['limit']}',
+                        ? l10n.quotaTrackingUnavailable
+                        : (value['limit'] == 0
+                              ? '${value['used']} · ${l10n.quotaUnlimited}'
+                              : '${value['used']} / ${value['limit']}'),
                   ),
                   subtitle: Text(
                     value['remaining'] == null
-                        ? '${value['status']}'
-                        : 'Restant : ${value['remaining']}',
+                        ? _localizedQuotaStatus(
+                            l10n,
+                            value['status']?.toString(),
+                          )
+                        : l10n.quotaRemaining('${value['remaining']}'),
                   ),
                 ),
               );
             }),
             Text(
-              'Fonctionnalités',
+              l10n.featureTitle,
               style: Theme.of(context).textTheme.titleLarge,
             ),
             ...features.map((raw) {
               final item = raw as Map<String, dynamic>;
               final entitled = item['plan_entitled'] == true;
-              final featureStatus = subscriptionFeatureStatusLabel(
+              final technicalStatus =
+                  item['technical_status']?.toString() ?? '';
+              final available = entitled && technicalStatus == 'available';
+              final featureStatus = _localizedFeatureStatus(
+                l10n,
                 entitled: entitled,
-                technicalStatus: item['technical_status']?.toString() ?? '',
+                technicalStatus: technicalStatus,
               );
               return ListTile(
                 dense: true,
                 leading: Icon(
-                  featureStatus == 'Disponible · incluse'
-                      ? Icons.check_circle
-                      : Icons.info_outline,
-                  color: featureStatus == 'Disponible · incluse'
+                  available ? Icons.check_circle : Icons.info_outline,
+                  color: available
                       ? _growthGreen
                       : Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
@@ -5032,29 +5100,25 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
           ],
           const Divider(height: 32),
           Text(
-            'Paiement sécurisé PayDunya',
+            l10n.paymentSecureTitle,
             style: Theme.of(context).textTheme.titleLarge,
           ),
-          const Text(
-            'PayDunya est raccordé au Sandbox. Aucun paiement réel ni abonnement commercial ne sera activé par ces essais. Le statut est confirmé par le backend auprès de PayDunya.',
-          ),
+          Text(l10n.paymentSandboxNotice),
           FilledButton.icon(
             onPressed: _loading ? null : _startPayDunyaCheckout,
             icon: const Icon(Icons.open_in_new),
-            label: const Text('Payer avec PayDunya Sandbox'),
+            label: Text(l10n.paySandbox),
           ),
           const Divider(height: 32),
           Text(
-            'Demander une formule payante',
+            l10n.requestPaidPlan,
             style: Theme.of(context).textTheme.titleLarge,
           ),
-          const Text(
-            'Demande de paiement manuel : effectuez le transfert uniquement après avoir confirmé les coordonnées officielles GLUCK ONE, puis saisissez la référence pour vérification par un administrateur.',
-          ),
+          Text(l10n.manualPaymentInstruction),
           if (_plans.isNotEmpty)
             DropdownButtonFormField<String>(
               initialValue: _planCode,
-              decoration: const InputDecoration(labelText: 'Formule'),
+              decoration: InputDecoration(labelText: l10n.plan),
               items: _plans
                   .cast<Map<String, dynamic>>()
                   .where((p) => p['code'] != 'discovery' && p['active'] == true)
@@ -5062,7 +5126,7 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
                     (p) => DropdownMenuItem(
                       value: p['code'] as String,
                       child: Text(
-                        '${p['label']} · ${_money((p['monthly_price'] as num).toInt())}/${subscriptionPeriodLabel(p)}',
+                        '${_localizedPlanLabel(l10n, p)} · ${_money((p['monthly_price'] as num).toInt())}/${_localizedPeriodUnit(l10n, p)}',
                       ),
                     ),
                   )
@@ -5081,16 +5145,13 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
           DropdownButtonFormField<int>(
             key: ValueKey('subscription-billing-$_planCode'),
             initialValue: _months,
-            decoration: const InputDecoration(labelText: 'Périodicité'),
+            decoration: InputDecoration(labelText: l10n.billingPeriod),
             items: subscriptionBillingOptions(selectedPlan ?? {})
                 .map(
                   (months) => DropdownMenuItem(
                     value: months,
                     child: Text(
-                      subscriptionBillingOptionLabel(
-                        selectedPlan ?? {},
-                        months,
-                      ),
+                      _localizedBillingOption(l10n, selectedPlan ?? {}, months),
                     ),
                   ),
                 )
@@ -5100,12 +5161,10 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
           if (selectedPlan != null &&
               _months == 12 &&
               (selectedPlan['period_months'] as num? ?? 1) == 1)
-            Text(
-              'Paiement annuel : 10 × le tarif mensuel, soit 2 mois offerts. Le montant final est calculé par le backend.',
-            ),
+            Text(l10n.annualDiscountInfo),
           DropdownButtonFormField<String>(
             initialValue: _method,
-            decoration: const InputDecoration(labelText: 'Moyen utilisé'),
+            decoration: InputDecoration(labelText: l10n.paymentMethodLabel),
             items:
                 const {
                       'orange_money': 'Orange Money',
@@ -5122,34 +5181,34 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
           ),
           TextFormField(
             controller: _reference,
-            decoration: const InputDecoration(
-              labelText: 'Référence de transaction',
-            ),
+            decoration: InputDecoration(labelText: l10n.transactionReference),
             maxLength: 120,
           ),
           if (selectedPlan != null)
             Text(
-              'Montant à déclarer : ${_money(subscriptionAmount(selectedPlan, _months))}',
+              l10n.amountToDeclare(
+                _money(subscriptionAmount(selectedPlan, _months)),
+              ),
             ),
           FilledButton.icon(
             onPressed: _loading ? null : _submitPaymentRequest,
             icon: const Icon(Icons.receipt_long),
-            label: const Text('Déclarer un paiement déjà effectué'),
+            label: Text(l10n.declarePayment),
           ),
           Text(
-            'Historique des demandes',
+            l10n.paymentHistory,
             style: Theme.of(context).textTheme.titleLarge,
           ),
-          if (_payments.isEmpty) const Text('Aucune demande enregistrée.'),
+          if (_payments.isEmpty) Text(l10n.noPaymentRequests),
           ..._payments.map((raw) {
             final payment = raw as Map<String, dynamic>;
             return Card(
               child: ListTile(
                 title: Text(
-                  '${payment['plan_code'] ?? '—'} · ${_money((payment['amount'] as num).toInt())}',
+                  '${_localizedPlanCode(l10n, payment['plan_code']?.toString() ?? '')} · ${_money((payment['amount'] as num).toInt())}',
                 ),
                 subtitle: Text(
-                  '${payment['payment_method']} · ${payment['reference']} · ${payment['created_at']}',
+                  '${_localizedPaymentMethod(payment['payment_method']?.toString() ?? '')} · ${payment['reference']} · ${payment['created_at']}',
                 ),
                 trailing:
                     payment['payment_method'] == 'paydunya' &&
@@ -5160,9 +5219,14 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
                             : () => _verifyPayDunyaPayment(
                                 payment['reference'] as String,
                               ),
-                        child: const Text('Vérifier'),
+                        child: Text(l10n.verifyPayment),
                       )
-                    : Text(payment['status'] as String),
+                    : Text(
+                        _localizedPaymentStatus(
+                          l10n,
+                          payment['status']?.toString(),
+                        ),
+                      ),
               ),
             );
           }),
@@ -5171,12 +5235,99 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
     );
   }
 
-  String _quotaLabel(String key) => switch (key) {
-    'products' => 'Produits',
-    'operations_month' => 'Opérations ce mois-ci',
-    'open_credits' => 'Crédits clients ouverts',
-    'history_days' => 'Historique',
+  String _quotaLabel(AppLocalizations l10n, String key) => switch (key) {
+    'products' => l10n.quotaProducts,
+    'operations_month' => l10n.quotaOperations,
+    'open_credits' => l10n.quotaOpenCredits,
+    'history_days' => l10n.quotaHistory,
     _ => key,
+  };
+
+  String _localizedPlanLabel(
+    AppLocalizations l10n,
+    Map<String, dynamic> plan,
+  ) => _localizedPlanCode(
+    l10n,
+    plan['code']?.toString() ?? '',
+    fallback: plan['label']?.toString(),
+  );
+
+  String _localizedPlanCode(
+    AppLocalizations l10n,
+    String code, {
+    String? fallback,
+  }) => switch (code) {
+    'discovery' => l10n.planDiscovery,
+    'basic' => l10n.planBasic,
+    'standard' => l10n.planStandard,
+    'complete' => l10n.planComplete,
+    _ => fallback?.isNotEmpty == true ? fallback! : code,
+  };
+
+  String _localizedPeriodUnit(
+    AppLocalizations l10n,
+    Map<String, dynamic> plan,
+  ) => (plan['period_months'] as num?)?.toInt() == 12
+      ? l10n.yearUnit
+      : l10n.monthUnit;
+
+  String _localizedBillingOption(
+    AppLocalizations l10n,
+    Map<String, dynamic> plan,
+    int months,
+  ) {
+    if (months != 12) return l10n.monthlyOne;
+    return (plan['period_months'] as num?)?.toInt() == 12
+        ? l10n.annualConfigured
+        : l10n.annualTenMonths;
+  }
+
+  String _localizedSubscriptionStatus(AppLocalizations l10n, String? status) =>
+      switch (status) {
+        'active' => l10n.statusActive,
+        'pending' || 'pending_payment' => l10n.statusPending,
+        'expired' || 'canceled' => l10n.statusExpired,
+        _ => status ?? '—',
+      };
+
+  String _localizedQuotaStatus(AppLocalizations l10n, String? status) =>
+      switch (status) {
+        'unlimited' => l10n.quotaUnlimited,
+        'available' => l10n.quotaAvailable,
+        'limit_reached' => l10n.quotaLimitReached,
+        'applied_to_sync_history' => l10n.quotaAppliedHistory,
+        _ => status ?? '—',
+      };
+
+  String _localizedFeatureStatus(
+    AppLocalizations l10n, {
+    required bool entitled,
+    required String technicalStatus,
+  }) {
+    if (!entitled) return l10n.featureNotIncluded;
+    return switch (technicalStatus) {
+      'available' => l10n.featureIncluded,
+      'partial' => l10n.featurePartially,
+      _ => l10n.featurePlannedUnavailable,
+    };
+  }
+
+  String _localizedPaymentStatus(AppLocalizations l10n, String? status) =>
+      switch (status) {
+        'pending' => l10n.statusPending,
+        'completed' => l10n.paymentCompleted,
+        'failed' => l10n.paymentFailed,
+        'canceled' || 'cancelled' => l10n.paymentCanceled,
+        _ => status ?? '—',
+      };
+
+  String _localizedPaymentMethod(String method) => switch (method) {
+    'orange_money' => 'Orange Money',
+    'moov_money' => 'Moov Money',
+    'telecel_money' => 'Telecel Money',
+    'paydunya' => 'PayDunya',
+    'wave' => 'Wave',
+    _ => method,
   };
 }
 

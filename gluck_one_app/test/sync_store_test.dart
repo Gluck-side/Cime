@@ -457,10 +457,60 @@ void main() {
               'updated_at': '2026-11-08T11:45:00+00:00',
             },
           ],
-          'sales': [],
-          'purchases': [],
-          'expenses': [],
-          'conflicts': [],
+          'sales': [
+            {
+              'operation_id': 'server-sale-1',
+              'occurred_at': '2026-11-08T11:30:00+00:00',
+              'total_amount': 20000,
+              'amount_paid': 5000,
+              'payment_method': 'cash',
+              'customer_name': 'Client ancien téléphone',
+              'due_date': '2026-11-15T00:00:00+00:00',
+              'items': [
+                {
+                  'product_id': 'server-product-1',
+                  'product_name': 'Riz',
+                  'quantity': '2.000',
+                  'unit_price': 10000,
+                  'unit_cost': 7900,
+                },
+              ],
+            },
+          ],
+          'purchases': [
+            {
+              'operation_id': 'server-purchase-1',
+              'occurred_at': '2026-11-08T11:20:00+00:00',
+              'total_amount': 5000,
+              'amount_paid': 2000,
+              'supplier_name': 'Grossiste',
+              'items': [
+                {
+                  'product_id': 'server-product-1',
+                  'product_name': 'Riz',
+                  'quantity': '0.500',
+                  'unit_cost': 10000,
+                },
+              ],
+            },
+          ],
+          'expenses': [
+            {
+              'operation_id': 'server-expense-1',
+              'label': 'Transport',
+              'category': 'Logistique',
+              'amount': 1200,
+              'occurred_at': '2026-11-08T11:10:00+00:00',
+            },
+          ],
+          'conflicts': [
+            {
+              'operation_id': 'server-conflict-1',
+              'entity_type': 'stock.adjust',
+              'reason': 'Stock modifié sur un autre appareil',
+              'status': 'needs_review',
+            },
+          ],
         }),
         200,
       );
@@ -486,6 +536,21 @@ void main() {
     );
     expect((await store.products()).single['id'], 'server-product-1');
     expect((await store.products()).single['stock_milli'], 12500);
+    expect(
+      (await store.db.query('sales')).single['customer'],
+      'Client ancien téléphone',
+    );
+    expect((await store.db.query('sale_items')).single['quantity_milli'], 2000);
+    expect((await store.db.query('purchases')).single['supplier'], 'Grossiste');
+    expect(
+      (await store.db.query('purchase_items')).single['quantity_milli'],
+      500,
+    );
+    expect((await store.db.query('expenses')).single['label'], 'Transport');
+    expect(
+      (await store.db.query('sync_conflicts')).single['status'],
+      'needs_review',
+    );
     expect(await store.pendingCount(), 0);
     expect(await store.lastPullAt, '2026-11-08T12:00:00+00:00');
   });

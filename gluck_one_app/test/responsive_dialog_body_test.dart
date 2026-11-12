@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gluck_one_app/display_settings.dart';
+import 'package:gluck_one_app/language_settings.dart';
 import 'package:gluck_one_app/main.dart';
 import 'package:gluck_one_app/responsive_dialog_body.dart';
 
@@ -16,12 +17,17 @@ void main() {
     addTearDown(tester.view.resetViewInsets);
 
     final displaySettings = DisplaySettingsController.memory();
+    final languageSettings = LanguageSettingsController.memory();
     addTearDown(displaySettings.dispose);
+    addTearDown(languageSettings.dispose);
     await tester.pumpWidget(
-      MaterialApp(
+      GluckApp(
+        displaySettings: displaySettings,
+        languageSettings: languageSettings,
         home: LoginPage(
           onDemo: () {},
           displaySettings: displaySettings,
+          languageSettings: languageSettings,
           onPhoneRecoveryPending: (_) {},
           onPhoneRecoveryAuthenticated: () {},
         ),

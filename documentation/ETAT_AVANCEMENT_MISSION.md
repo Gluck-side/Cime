@@ -83,7 +83,7 @@ Les comptes historiques ci-dessous décrivent les phases précédentes; les rés
 
 ## Mise à jour — assistance, quotas et paiements — 3 novembre 2026
 
-- **Assistance WhatsApp** : l’interface Flutter est accessible via le menu, le profil et l’icône d’aide. Elle construit un message éditable et ouvre Click-to-Chat uniquement après action explicite. Aucun numéro n’est codé en dur; le Super Administrateur doit le configurer dans GLUCK ONE ADMIN. Backend/tests couvrent format E.164, rôle Super Admin, audit et absence de numéro par défaut.
+- **Assistance WhatsApp** : l’interface Flutter est accessible via le menu, le profil et l’icône d’aide. Elle construit un message éditable et ouvre Click-to-Chat uniquement après action explicite. Aucun numéro n’est codé en dur; le Super Administrateur doit le configurer dans Cime ADMIN. Backend/tests couvrent format E.164, rôle Super Admin, audit et absence de numéro par défaut.
 - **Quotas globaux** : valeurs initiales Basic 2, Standard 5, Complet 10, propriétaire compris. Formules et événements de modification persistent côté base; Super Admin peut modifier et consulter le journal, les autres rôles sont refusés. Les invitations réservent un siège et une baisse ne retire pas les membres existants. Les tests locaux ne remplacent pas une validation concurrente sur PostgreSQL 17.
 - **Paiements** : audit et comparaison datés dans `documentation/ANALYSE_PASSERELLES_PAIEMENT_GLUCK_ONE_2026-11-03.md`. Verdict actuel : paiements manuels maintenus temporairement; aucun fournisseur alternatif choisi. L’intention YengaPay actuelle ne cible pas un workspace et le serveur ne relit pas l’état fournisseur avant activation : ces écarts doivent être corrigés avant préproduction.
 - **Tests de ce lot** : backend 133 réussis; Flutter 15 réussis; build Admin Vite réussi; migrations Supabase sur PGlite passent (9 migrations) avec vérification des valeurs quotas et grants `platform_settings`; Alembic PostgreSQL offline a réussi après correction du littéral JSON. Flutter analyze signale des informations de style préexistantes dans `main.dart` (pas d’erreur de type); voir `RAPPORT_TESTS.md`.
@@ -127,7 +127,7 @@ Fast-forward local vers `43052703247c5f1717d8e9423e50789860a3ec8e`; arbre propre
 
 ## Smoke test Android — 3 novembre 2026
 
-AVD API 37 démarré; APK Debug installé; activité GLUCK ONE affichée au premier plan; aucun crash fatal observé. Émulateur arrêté sans effacer les données. Les parcours Auth, workspace, synchronisation et paiement restent à tester sur staging.
+AVD API 37 démarré; APK Debug installé; activité Cime affichée au premier plan; aucun crash fatal observé. Émulateur arrêté sans effacer les données. Les parcours Auth, workspace, synchronisation et paiement restent à tester sur staging.
 
 ## Centre Super Administrateur paiements — 3 novembre 2026
 

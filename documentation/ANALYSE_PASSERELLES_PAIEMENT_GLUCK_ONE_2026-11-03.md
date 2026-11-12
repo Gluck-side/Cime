@@ -1,8 +1,8 @@
-# Étude des passerelles de paiement — GLUCK ONE
+# Étude des passerelles de paiement — Cime
 
 **État de la recherche : 3 novembre 2026.** Cette étude utilise les documentations officielles publiques examinées à cette date. Elle ne remplace ni une offre commerciale écrite ni un test de compte marchand. Aucun fournisseur n’a été appelé depuis l’application, aucun paiement réel n’a été effectué et aucune passerelle n’a été remplacée.
 
-## 1. Résumé de l’existant GLUCK ONE
+## 1. Résumé de l’existant Cime
 
 - `gluck_one_backend/app/payment_routes.py` crée les intentions de paiement avec le client YengaPay, enregistre une ligne `SubscriptionPayment` en attente, puis associe l’identifiant externe et l’URL de checkout. L’abonnement est créé par le webhook serveur, pas par le retour du navigateur.
 - Le webhook YengaPay vérifie une signature HMAC-SHA256, la référence, l’identifiant d’intention, le montant brut XOF et le statut attendu; une ligne verrouillée et le statut `verified` protègent contre la répétition du callback. `reference` et `provider_payment_id` sont uniques.

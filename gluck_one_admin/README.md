@@ -1,4 +1,4 @@
-# GLUCK ONE ADMIN
+# Cime ADMIN
 
 Console indépendante React + TypeScript. Authentification Supabase par e-mail/mot de passe; toutes les autorisations et modifications restent vérifiées par le backend. L’interface expose les statistiques, les comptes, l’activation manuelle d’un abonnement et l’édition des limites et prix.
 
@@ -7,7 +7,7 @@ Console indépendante React + TypeScript. Authentification Supabase par e-mail/m
 1. Installer Node.js 20.19+ ou 22.12+ et pnpm/npm.
 2. Copier `.env.example` vers `.env` et renseigner l’URL Supabase, la clé publique anon et l’URL du backend.
 3. Depuis ce dossier : `pnpm install`, puis `pnpm dev`.
-4. Se connecter avec un compte Supabase dont le profil GLUCK ONE porte le rôle `admin` ou `super_admin`.
+4. Se connecter avec un compte Supabase dont le profil Cime porte le rôle `admin` ou `super_admin`.
 
 Générer les fichiers à publier avec `pnpm build`; le résultat vérifié sort dans `dist/`. La clé `service_role` et les clés YengaPay ne sont jamais utilisées côté navigateur.
 

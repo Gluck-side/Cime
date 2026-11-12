@@ -1,12 +1,14 @@
-# GLUCK ONE
+# Cime
 
-Premier dépôt de l’écosystème GLUCK ONE : application Flutter utilisateur, interface web GLUCK ONE ADMIN et backend FastAPI. Les sources sont organisées en trois projets distincts. Le backend est l’autorité pour les droits, comptes, abonnements, paiements et calculs partagés; l’application garde une base SQLite locale afin de saisir hors connexion.
+Premier dépôt de l’écosystème Cime : application Flutter utilisateur, interface web Cime ADMIN et backend FastAPI. Les sources sont organisées en trois projets distincts. Le backend est l’autorité pour les droits, comptes, abonnements, paiements et calculs partagés; l’application garde une base SQLite locale afin de saisir hors connexion.
 
 ## État de livraison
 
 Le périmètre et les décisions sont consignés dans `ANALYSE_PROJET.md`. Le workflow `.github/workflows/ci.yml` valide l’analyse et les tests Flutter, les tests/audits backend, le build/audit Admin, les builds Release Android APK/AAB, le build Release Windows et Gitleaks. Les rapports dans `documentation/` donnent l’état précis des livrables et de leurs limites.
 
-Les builds Android et Windows compilent en CI; aucun essai récent sur téléphone Android physique ni installateur Windows signé n’est attesté. Les builds Android Release restent non signés sans keystore protégé. Le staging Supabase isolé existe, mais le backend Render n’est pas encore relié à sa base; l’authentification réelle et les essais PayDunya Sandbox attendent cette connexion. Les paiements réels restent désactivés.
+La vitrine statique est dans `gluck_one_site/`. Elle présente le produit et sert de portail vers des téléchargements externes. Le manifeste `downloads.json` n’autorise pas de lien tant que la version n’a pas de signature vérifiée, d’empreinte SHA-256 et d’URL HTTPS externe. Aucun binaire n’est hébergé par le site; il reste en préproduction avec l’indexation bloquée.
+
+Les builds Android et Windows compilent en CI; aucun essai récent sur téléphone Android physique ni installateur Windows signé n’est attesté. Les builds Android Release restent non signés sans keystore protégé. Le Blueprint `render.staging.yaml` configure un service API isolé avec une racine `gluck_one_backend`, Python 3.14.10 et PayDunya en mode test. Lors de la dernière vérification du 12 novembre 2026, le service Render staging répondait à `/health` et `/ready` avec sa base Supabase staging. Le worktree local n’a pas été déployé; il reste à éprouver les parcours Auth et paiements Sandbox avec les fournisseurs. Les paiements réels restent désactivés.
 
 ## Dossiers
 

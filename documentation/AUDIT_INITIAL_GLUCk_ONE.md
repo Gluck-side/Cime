@@ -1,4 +1,4 @@
-# Audit initial GLUCK ONE
+# Audit initial Cime
 
 **Date : 1 novembre 2026**  
 **Périmètre :** copie locale `C:\Gluck_One\GLUCK_ONE`, sources Flutter, FastAPI, React, SQL, documentation et livrables existants.

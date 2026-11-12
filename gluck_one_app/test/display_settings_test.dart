@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gluck_one_app/display_settings.dart';
+import 'package:gluck_one_app/language_settings.dart';
 import 'package:gluck_one_app/main.dart';
 
 void main() {
@@ -68,10 +69,24 @@ void main() {
     tester,
   ) async {
     final settings = DisplaySettingsController.memory();
+    final languageSettings = LanguageSettingsController.memory();
     addTearDown(settings.dispose);
+    addTearDown(languageSettings.dispose);
 
     await tester.pumpWidget(
-      MaterialApp(home: DisplaySettingsPage(settings: settings)),
+      GluckApp(
+        displaySettings: settings,
+        languageSettings: languageSettings,
+        home: DisplaySettingsPage(
+          settings: settings,
+          languageSettings: languageSettings,
+        ),
+      ),
+    );
+    await tester.scrollUntilVisible(
+      find.text('Selon l’appareil'),
+      400,
+      scrollable: find.byType(Scrollable).last,
     );
     expect(find.text('Selon l’appareil'), findsOneWidget);
     expect(find.text('Clair'), findsOneWidget);
@@ -87,7 +102,9 @@ void main() {
     tester,
   ) async {
     final settings = DisplaySettingsController.memory();
+    final languageSettings = LanguageSettingsController.memory();
     addTearDown(settings.dispose);
+    addTearDown(languageSettings.dispose);
     tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
     addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
 
@@ -95,6 +112,7 @@ void main() {
     await tester.pumpWidget(
       GluckApp(
         displaySettings: settings,
+        languageSettings: languageSettings,
         home: Builder(
           builder: (context) {
             renderedBrightness = Theme.of(context).brightness;

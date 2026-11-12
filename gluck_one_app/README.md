@@ -1,4 +1,4 @@
-# GLUCK ONE App
+# Cime App
 
 Application Flutter pour Android et Windows. Les opérations sont enregistrées localement en premier, puis synchronisées lorsque l’API est configurée et joignable.
 

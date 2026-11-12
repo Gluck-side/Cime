@@ -79,7 +79,7 @@ FEATURE_REGISTRY = {
         "minimum_plan": "standard",
         "technical_status": "partial", "status_message": "API backend disponible pour expéditions, coûts et références documentaires; les écrans Flutter et les contrôles réglementaires douaniers ne sont pas fournis."},
     "offline": {"description": "Saisie hors connexion et synchronisation des opérations locales",
-        "technical_status": "partial", "status_message": "La file d’envoi fonctionne; la récupération descendante et la résolution dans l’app restent incomplètes."},
+        "technical_status": "partial", "status_message": "Les produits, ventes, achats, dépenses et conflits synchronisés se récupèrent sur un nouvel appareil dans la limite d’historique du forfait. Les fiches sectorielles restent en ligne et les conflits n’ont pas encore d’écran de résolution."},
     "daily_summary": {"description": "Résumé de gestion du jour",
         "technical_status": "available", "status_message": "Le résumé local du jour est disponible; il ne constitue pas une comptabilité réglementaire."},
     "weekly_chart": {"description": "Graphique hebdomadaire",

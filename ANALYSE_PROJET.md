@@ -1,8 +1,8 @@
-# Analyse du projet GLUCK ONE
+# Analyse du projet Cime
 
 ## Objet et public
 
-GLUCK ONE vise les petits commerces du Burkina Faso, d’abord à Ouagadougou. Le produit doit rendre ventes, stocks, dépenses, crédits et résultats compréhensibles pour des utilisateurs qui ne sont pas nécessairement à l’aise avec l’écrit. Les montants sont en FCFA entiers; le réseau irrégulier impose une saisie locale sans attente du serveur.
+Cime vise les petits commerces du Burkina Faso, d’abord à Ouagadougou. Le produit doit rendre ventes, stocks, dépenses, crédits et résultats compréhensibles pour des utilisateurs qui ne sont pas nécessairement à l’aise avec l’écrit. Les montants sont en FCFA entiers; le réseau irrégulier impose une saisie locale sans attente du serveur.
 
 Le document de présentation est une vision produit, pas un état de fonctionnalités livrées. Une fonction ne doit être annoncée comme disponible qu’après réalisation et vérification. Le logo fourni est retenu comme marque centrale; ses couleurs vert profond/croissance et or, avec fond clair, guident les interfaces.
 

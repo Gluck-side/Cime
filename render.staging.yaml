@@ -1,9 +1,9 @@
-# GLUCK ONE isolated staging service.
-# Create this Blueprint as a NEW service and provide only GLUCK-ONE-STAGING values.
+# Cime isolated staging service.
+# Create this Blueprint as a NEW service and provide only Cime-Staging values.
 # This file intentionally does not run database migrations or enable auto-deploys.
 services:
   - type: web
-    name: gluck-one-staging
+    name: cime-staging
     runtime: python
     region: frankfurt
     plan: free

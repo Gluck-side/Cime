@@ -34,12 +34,30 @@ async def start_subscription_payment(payload: PaymentIntentRequest,
                                      db: Session = Depends(get_db)):
     require_workspace_permission(workspace, "subscriptions.manage")
     provider_setting = db.get(PaymentProviderSetting, 1)
+    cfg = settings()
     if provider_setting is not None and not provider_setting.enabled:
         raise HTTPException(503, {"code": "payment_provider_disabled",
             "message": "Les nouveaux paiements PayDunya sont temporairement désactivés. Aucune facture n’a été créée."})
-    if settings().app_env.lower() == "production":
-        raise HTTPException(503, {"code": "sandbox_payments_disabled_in_production",
-            "message": "La passerelle est limitée au Sandbox; les paiements sont désactivés en production."})
+    if cfg.app_env.lower() == "production":
+        if cfg.paydunya_mode != "live" or not cfg.paydunya_live_enabled:
+            raise HTTPException(503, {"code": "live_payments_not_configured",
+                "message": "Les paiements restent désactivés en production tant que le mode Live n’est pas explicitement configuré."})
+        if provider_setting is None:
+            raise HTTPException(503, {"code": "payment_provider_disabled",
+                "message": "Le Super Administrateur doit activer séparément PayDunya Live pour les nouvelles demandes."})
+        last_toggle = db.scalar(select(AdminAuditLog).where(
+            AdminAuditLog.action == "payment_provider.new_payments_toggled",
+            AdminAuditLog.target_id == "paydunya",
+        ).order_by(AdminAuditLog.created_at.desc(), AdminAuditLog.id.desc()).limit(1))
+        toggle_value = last_toggle.new_value if last_toggle is not None else None
+        if not (isinstance(toggle_value, dict)
+                and toggle_value.get("environment") == "live"
+                and toggle_value.get("enabled_for_new_payments") is True):
+            raise HTTPException(503, {"code": "payment_provider_disabled",
+                "message": "Une activation explicite de PayDunya Live par le Super Administrateur est requise."})
+    elif cfg.paydunya_mode != "test" or cfg.paydunya_live_enabled:
+        raise HTTPException(503, {"code": "live_payments_production_only",
+            "message": "PayDunya Live n’est autorisé qu’en production; aucune facture n’a été créée."})
     workspace_row = db.scalar(select(Workspace).where(
         Workspace.id == workspace.id).with_for_update())
     if workspace_row is None:
@@ -202,7 +220,7 @@ async def paydunya_webhook(request: Request, db: Session = Depends(get_db)):
     cfg = settings()
     if not cfg.paydunya_master_key or not cfg.paydunya_master_key.get_secret_value().strip():
         raise HTTPException(503, {"code": "webhook_unconfigured",
-            "message": "La configuration PayDunya Sandbox n’est pas disponible côté serveur."})
+            "message": "La configuration PayDunya active n’est pas disponible côté serveur."})
     raw = await request.body()
     try:
         form = parse_qs(raw.decode("utf-8"), max_num_fields=20,

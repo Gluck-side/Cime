@@ -1,3 +1,14 @@
+# Mise à jour de sécurité — staging — 7 novembre 2026
+
+- CI [quality #52](https://github.com/Gluck-side/GLUCK-ONE/actions/runs/42372376648) réussie pour Flutter, backend, Admin, Android, Windows et Gitleaks sur le commit de code `aace77c710c209cf0ee44dcc956f594e2baff7e7`.
+- Migration `20261107122223_rls_policy_cleanup` appliquée au projet isolé `GLUCK-ONE-STAGING` (`sytvjinzmrjrrmztufsd`) seulement. Les dix politiques deny-all visées sont conservées mais ne s’appliquent plus au rôle `authenticated`; trois politiques utilisateur évaluent `auth.uid()` via un initplan.
+- Les advisories ne signalent plus les politiques permissives redondantes ni les filtres RLS auth initplan. Les alertes « RLS activé, sans politique » concernent quatre tables d’administration/configuration et sont informatives. Advisories santé vides.
+- Restent 35 clés étrangères sans index couvrant et 15 index signalés inutilisés. Pas de changement d’index effectué sur une base staging vide.
+- Comptes Auth, profils, espaces, produits, ventes, abonnements et paiements staging : zéro. La connexion Render à PostgreSQL staging, les tests Auth/RLS sous JWT et l’isolation avec deux utilisateurs restent à faire.
+- Production Supabase `ajdjswrdgcorthyedljo` n’a reçu aucune migration ou modification de configuration pendant cette campagne. Les paiements réels restent désactivés.
+
+Les résultats sont ciblés sur le staging et les contrôles automatisés; ils ne constituent pas une certification générale de sécurité. Les limites documentées plus bas restent pertinentes jusqu’à leur vérification.
+
 # Rapport de sécurité — GLUCK ONE
 
 **Statut : TERMINÉ PARTIELLEMENT — inspection locale réalisée, validation d'infrastructure bloquée par configuration humaine.**
@@ -40,7 +51,7 @@ Consulter `AUDIT_SECURITE_APPROFONDI.md` pour les preuves, les niveaux et les co
 
 - Les tests utilisent SQLite et ne prouvent pas les politiques RLS, les droits PostgreSQL, l’isolation multi-organisation sur Supabase ni le verrouillage concurrent réel des webhooks.
 - Il n’y a pas de test sandbox YengaPay : credentials marchands absents. Les tests locaux valident signature et cas de montant, pas le contrat réel du compte. Les notifications autres que `payment.success` sont ignorées et doivent être rapprochées selon le contrat marchand. Un incident réseau d’intention nécessite un processus opérationnel de rapprochement par référence.
-- Les quotas `voice_minutes` ne sont pas appliqués. Les fonctions PDF/image, alertes, rapports et usages associés aux formules ne sont pas toutes implémentées dans le produit.
+- Le champ legacy `voice_minutes` n’est pas appliqué, vendu comme quota ni exposé dans l’API publique des abonnements; le droit de saisie vocale est disponible localement avec confirmation humaine. Les autres fonctions gardées « non implémentées » dans le registre ne deviennent pas disponibles en activant un droit de formule.
 - `must_change_pin` est exposé par l’API mais aucune contrainte côté client ne bloque la navigation; la réinitialisation ne constitue pas encore un cycle de récupération complet. Les protections contre essais de PIN, MFA, révocation et sessions doivent être éprouvées dans le vrai projet.
 - Aucun rate limiting, exercice de sauvegarde/restauration, test de charge, audit de licences exhaustif, scan SAST complet ni contrôle externe n’est prouvé.
 - Les sommes de source avant corrections sont conservées dans `backups/final_audit_20261102/MANIFEST_AVANT_CORRECTIONS.csv`.

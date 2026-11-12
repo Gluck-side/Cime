@@ -1,17 +1,32 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:printing/printing.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
+import 'domain_tools_page.dart';
+import 'app_configuration.dart';
+import 'display_settings.dart';
+import 'account_security.dart';
+import 'marketplace_page.dart';
+import 'quick_entry_page.dart';
+import 'report_pdf.dart';
+import 'responsive_dialog_body.dart';
+import 'subscription_feature_status.dart';
 import 'subscription_pricing.dart';
 import 'support_page.dart';
+import 'legal_documents.dart';
+import 'phone_recovery.dart';
+import 'workspace_cache.dart';
 
 const _brandGreen = Color(0xFF064C3D);
 const _growthGreen = Color(0xFF3BAE22);
@@ -20,8 +35,11 @@ const _orange = Color(0xFFFF7A00);
 const _uuid = Uuid();
 const _supabaseUrl = String.fromEnvironment('SUPABASE_URL');
 const _supabaseKey = String.fromEnvironment('SUPABASE_ANON_KEY');
-const _authDomain = String.fromEnvironment('AUTH_EMAIL_DOMAIN',
-    defaultValue: 'auth.gluck.local');
+const _authDomain = String.fromEnvironment(
+  'AUTH_EMAIL_DOMAIN',
+  defaultValue: 'auth.gluck.local',
+);
+const _authRedirect = 'com.gluckone.gluckone://auth-callback';
 const _apiBase = String.fromEnvironment('API_BASE_URL');
 
 /// Convert a quantity stored in thousandths into an integer FCFA line total.
@@ -37,65 +55,298 @@ Future<void> main() async {
   if (_supabaseUrl.isNotEmpty && _supabaseKey.isNotEmpty) {
     await Supabase.initialize(url: _supabaseUrl, publishableKey: _supabaseKey);
   }
-  runApp(const GluckApp());
+  DisplaySettingsController displaySettings;
+  try {
+    displaySettings = await DisplaySettingsController.load();
+  } catch (_) {
+    displaySettings = DisplaySettingsController.memory();
+  }
+  runApp(GluckApp(displaySettings: displaySettings));
 }
 
 class GluckApp extends StatelessWidget {
-  const GluckApp({super.key});
+  const GluckApp({required this.displaySettings, this.home, super.key});
+
+  final DisplaySettingsController displaySettings;
+  final Widget? home;
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
-        title: 'GLUCK ONE',
-        debugShowCheckedModeBanner: false,
-        theme: ThemeData(
-          colorScheme: ColorScheme.fromSeed(
-              seedColor: _brandGreen, primary: _brandGreen),
-          scaffoldBackgroundColor: const Color(0xFFF5F7F5),
-          appBarTheme: const AppBarTheme(
-              backgroundColor: Colors.white, foregroundColor: _brandGreen),
-          cardTheme: CardThemeData(
-              color: Colors.white,
-              elevation: 1,
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(18))),
-          useMaterial3: true,
-        ),
-        home: const AuthGate(),
-      );
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: displaySettings,
+    builder: (context, _) => MaterialApp(
+      title: 'GLUCK ONE',
+      debugShowCheckedModeBanner: false,
+      theme: _lightTheme,
+      darkTheme: _darkTheme,
+      themeMode: displaySettings.themeMode,
+      home: home ?? AuthGate(displaySettings: displaySettings),
+    ),
+  );
+
+  static final ThemeData _lightTheme = ThemeData(
+    colorScheme: ColorScheme.fromSeed(
+      seedColor: _brandGreen,
+      brightness: Brightness.light,
+    ).copyWith(primary: _brandGreen, secondary: _brandGold),
+    scaffoldBackgroundColor: const Color(0xFFF5F7F5),
+    appBarTheme: const AppBarTheme(
+      backgroundColor: Colors.white,
+      foregroundColor: _brandGreen,
+    ),
+    cardTheme: CardThemeData(
+      color: Colors.white,
+      elevation: 1,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+    ),
+    useMaterial3: true,
+  );
+
+  static final ThemeData _darkTheme = ThemeData(
+    colorScheme: ColorScheme.fromSeed(
+      seedColor: _brandGreen,
+      brightness: Brightness.dark,
+    ).copyWith(primary: const Color(0xFF7ED9B8), secondary: _brandGold),
+    scaffoldBackgroundColor: const Color(0xFF0E1713),
+    appBarTheme: const AppBarTheme(
+      backgroundColor: Color(0xFF14211B),
+      foregroundColor: Color(0xFFE9F2ED),
+      surfaceTintColor: Colors.transparent,
+    ),
+    cardTheme: CardThemeData(
+      color: const Color(0xFF17251F),
+      elevation: 1,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+    ),
+    inputDecorationTheme: const InputDecorationTheme(
+      filled: true,
+      fillColor: Color(0xFF16231E),
+    ),
+    dividerTheme: const DividerThemeData(color: Color(0xFF304139)),
+    dialogTheme: const DialogThemeData(backgroundColor: Color(0xFF17251F)),
+    useMaterial3: true,
+  );
 }
 
 class AuthGate extends StatefulWidget {
-  const AuthGate({super.key});
+  const AuthGate({required this.displaySettings, super.key});
+
+  final DisplaySettingsController displaySettings;
   @override
   State<AuthGate> createState() => _AuthGateState();
 }
 
 class _AuthGateState extends State<AuthGate> {
   bool _demo = false;
-  final bool _configured = _supabaseUrl.isNotEmpty && _supabaseKey.isNotEmpty;
+  bool _passwordRecovery = false;
+  bool _phoneRecoveryPending = false;
+  bool _checkingAccountStatus = false;
+  bool _mustChangePin = false;
+  String? _accountStatusError;
+  int _accountStatusRequest = 0;
+  final _accountSecurityApi = AccountSecurityApi();
+  StreamSubscription<AuthState>? _authSubscription;
+  final bool _configured = hasRequiredClientConfiguration(
+    supabaseUrl: _supabaseUrl,
+    supabaseAnonKey: _supabaseKey,
+    apiBaseUrl: _apiBase,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (_configured) {
+      _authSubscription = Supabase.instance.client.auth.onAuthStateChange
+          .listen(_handleAuthState);
+      final session = Supabase.instance.client.auth.currentSession;
+      if (session != null) {
+        unawaited(_refreshAccountStatus(session.accessToken));
+      }
+    }
+  }
+
+  void _handleAuthState(AuthState state) {
+    if (!mounted) return;
+    final phoneRecoveryLogin =
+        _phoneRecoveryPending &&
+        state.event == AuthChangeEvent.signedIn &&
+        state.session != null;
+    if (state.event == AuthChangeEvent.passwordRecovery || phoneRecoveryLogin) {
+      setState(() {
+        _passwordRecovery = true;
+        if (phoneRecoveryLogin) _phoneRecoveryPending = false;
+      });
+    }
+    final session = state.session;
+    if (session == null) {
+      _accountStatusRequest++;
+      setState(() {
+        _checkingAccountStatus = false;
+        _mustChangePin = false;
+        _accountStatusError = null;
+      });
+      return;
+    }
+    unawaited(_refreshAccountStatus(session.accessToken));
+  }
+
+  Future<void> _refreshAccountStatus(String accessToken) async {
+    final request = ++_accountStatusRequest;
+    if (mounted) {
+      setState(() {
+        _checkingAccountStatus = true;
+        _accountStatusError = null;
+      });
+    }
+    try {
+      final mustChange = await _accountSecurityApi.mustChangeTemporaryPassword(
+        apiBaseUrl: _apiBase,
+        accessToken: accessToken,
+      );
+      if (!mounted || request != _accountStatusRequest) return;
+      setState(() {
+        _checkingAccountStatus = false;
+        _mustChangePin = mustChange;
+        _accountStatusError = null;
+      });
+    } on AccountSecurityException catch (error) {
+      if (!mounted || request != _accountStatusRequest) return;
+      setState(() {
+        _checkingAccountStatus = false;
+        _accountStatusError = error.message;
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _authSubscription?.cancel();
+    _accountSecurityApi.close();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
+    if (shouldBlockClientFallback(
+      isReleaseMode: kReleaseMode,
+      isConfigured: _configured,
+    )) {
+      return const BackendConfigurationPage();
+    }
+    if (_passwordRecovery && _configured) {
+      return PasswordRecoveryPage(
+        changePassword: (password) async {
+          await Supabase.instance.client.auth.updateUser(
+            UserAttributes(password: password),
+          );
+        },
+        onComplete: () {
+          if (mounted) setState(() => _passwordRecovery = false);
+        },
+      );
+    }
     if (_demo || !_configured) {
       return HomePage(
-          demo: true, onSignOut: () => setState(() => _demo = false));
+        demo: true,
+        displaySettings: widget.displaySettings,
+        onSignOut: () => setState(() => _demo = false),
+      );
     }
     final session = Supabase.instance.client.auth.currentSession;
     if (session != null) {
+      if (_checkingAccountStatus) {
+        return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      }
+      if (_accountStatusError != null) {
+        return AccountStatusPage(
+          onRetry: () => _refreshAccountStatus(session.accessToken),
+        );
+      }
+      if (_mustChangePin) {
+        return TemporaryPasswordChangePage(
+          api: _accountSecurityApi,
+          apiBaseUrl: _apiBase,
+          accessToken: session.accessToken,
+          onComplete: () => Supabase.instance.client.auth.signOut(),
+        );
+      }
       return HomePage(
-          demo: false,
-          onSignOut: () async {
-            await Supabase.instance.client.auth.signOut();
-            if (mounted) setState(() {});
-          });
+        demo: false,
+        displaySettings: widget.displaySettings,
+        onSignOut: () async {
+          await Supabase.instance.client.auth.signOut();
+          if (mounted) setState(() {});
+        },
+      );
     }
-    return LoginPage(onDemo: () => setState(() => _demo = true));
+    return LoginPage(
+      displaySettings: widget.displaySettings,
+      onDemo: () => setState(() => _demo = true),
+      onPhoneRecoveryPending: (pending) {
+        if (mounted) setState(() => _phoneRecoveryPending = pending);
+      },
+      onPhoneRecoveryAuthenticated: () {
+        if (mounted) {
+          setState(() {
+            _phoneRecoveryPending = false;
+            _passwordRecovery = true;
+          });
+        }
+      },
+    );
   }
 }
 
+class BackendConfigurationPage extends StatelessWidget {
+  const BackendConfigurationPage({super.key});
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.cloud_off_outlined,
+                size: 56,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+              const SizedBox(height: 20),
+              Text(
+                'GLUCK ONE n’est pas configuré',
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'Les services nécessaires à cette version ne sont pas configurés. '
+                'Installez une version préparée pour votre environnement.',
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 class LoginPage extends StatefulWidget {
-  const LoginPage({required this.onDemo, super.key});
+  const LoginPage({
+    required this.onDemo,
+    required this.displaySettings,
+    required this.onPhoneRecoveryPending,
+    required this.onPhoneRecoveryAuthenticated,
+    super.key,
+  });
+
   final VoidCallback onDemo;
+  final DisplaySettingsController displaySettings;
+  final ValueChanged<bool> onPhoneRecoveryPending;
+  final VoidCallback onPhoneRecoveryAuthenticated;
   @override
   State<LoginPage> createState() => _LoginPageState();
 }
@@ -120,8 +371,14 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   Future<void> _submit({required bool create}) async {
-    if (_pin.text.length != 6 || !RegExp(r'^\d{6}$').hasMatch(_pin.text)) {
-      setState(() => _error = 'Le code PIN doit contenir 6 chiffres.');
+    if (create && _pin.text.length < 8) {
+      setState(
+        () => _error = 'Le mot de passe doit contenir au moins 8 caractères.',
+      );
+      return;
+    }
+    if (_pin.text.isEmpty) {
+      setState(() => _error = 'Saisissez votre mot de passe.');
       return;
     }
     setState(() {
@@ -129,17 +386,25 @@ class _LoginPageState extends State<LoginPage> {
       _error = null;
     });
     try {
-      final email = _technicalEmail();
+      final identifier = _phone.text.trim();
+      final email = !create && identifier.contains('@')
+          ? identifier.toLowerCase()
+          : _technicalEmail();
       if (create) {
-        final result = await Supabase.instance.client.auth
-            .signUp(email: email, password: _pin.text);
+        final result = await Supabase.instance.client.auth.signUp(
+          email: email,
+          password: _pin.text,
+        );
         if (result.session == null) {
           throw const AuthException(
-              'Vérifiez que la confirmation email est désactivée dans Supabase.');
+            'Vérifiez que la confirmation email est désactivée dans Supabase.',
+          );
         }
       } else {
-        await Supabase.instance.client.auth
-            .signInWithPassword(email: email, password: _pin.text);
+        await Supabase.instance.client.auth.signInWithPassword(
+          email: email,
+          password: _pin.text,
+        );
       }
       if (mounted) setState(() {});
     } on FormatException catch (e) {
@@ -147,66 +412,311 @@ class _LoginPageState extends State<LoginPage> {
     } on AuthException catch (e) {
       setState(() => _error = e.message);
     } catch (_) {
-      setState(() =>
-          _error = 'Connexion impossible. Vérifiez le réseau et réessayez.');
+      setState(
+        () => _error = 'Connexion impossible. Vérifiez le réseau et réessayez.',
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _requestPasswordReset() async {
+    final email = TextEditingController(
+      text: _phone.text.trim().contains('@') ? _phone.text.trim() : '',
+    );
+    final address = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Récupérer mon compte'),
+        content: TextField(
+          controller: email,
+          keyboardType: TextInputType.emailAddress,
+          decoration: const InputDecoration(
+            labelText: 'E-mail vérifié du compte',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, email.text.trim()),
+            child: const Text('Envoyer le lien'),
+          ),
+        ],
+      ),
+    );
+    email.dispose();
+    if (address == null || address.isEmpty || !mounted) return;
+    try {
+      await Supabase.instance.client.auth.resetPasswordForEmail(
+        address,
+        redirectTo: _authRedirect,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Si cette adresse est associée à un compte, un lien de récupération va lui être envoyé.',
+            ),
+          ),
+        );
+      }
+    } on AuthException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _error =
+              'Demande impossible. Vérifiez la connexion puis réessayez.',
+        );
+      }
+    }
+  }
+
+  void _openWhatsAppRecovery() {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => WhatsAppPasswordRecoveryPage(
+          service: PhoneRecoveryService.supabase(),
+          onPendingChanged: widget.onPhoneRecoveryPending,
+          onRecoveryAuthenticated: widget.onPhoneRecoveryAuthenticated,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: SafeArea(
+      child: LayoutBuilder(
+        builder: (context, constraints) => SingleChildScrollView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: constraints.maxHeight),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 460),
+                child: Card(
+                  margin: const EdgeInsets.all(20),
+                  child: Padding(
+                    padding: const EdgeInsets.all(26),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Image.asset('assets/logo.png', height: 130),
+                        const SizedBox(height: 8),
+                        Text(
+                          'Gestion simple de votre activité',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                            color: Theme.of(context).colorScheme.primary,
+                          ),
+                        ),
+                        const SizedBox(height: 22),
+                        TextField(
+                          controller: _phone,
+                          keyboardType: TextInputType.emailAddress,
+                          decoration: const InputDecoration(
+                            labelText: 'Téléphone ou e-mail',
+                            hintText: '+226 70 00 00 00 ou nom@domaine.com',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _pin,
+                          obscureText: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Mot de passe ou ancien PIN',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                        if (_error != null)
+                          Text(
+                            _error!,
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.error,
+                            ),
+                          ),
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          width: double.infinity,
+                          child: FilledButton(
+                            onPressed: _busy
+                                ? null
+                                : () => _submit(create: false),
+                            child: Text(_busy ? 'Connexion…' : 'Se connecter'),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: _busy ? null : () => _submit(create: true),
+                          child: const Text('Créer mon compte'),
+                        ),
+                        TextButton(
+                          onPressed: _busy ? null : _requestPasswordReset,
+                          child: const Text('Récupérer par e-mail'),
+                        ),
+                        TextButton.icon(
+                          onPressed: _busy ? null : _openWhatsAppRecovery,
+                          icon: const Icon(Icons.chat_outlined),
+                          label: const Text('Récupérer par WhatsApp'),
+                        ),
+                        TextButton(
+                          onPressed: widget.onDemo,
+                          child: const Text('Essayer en mode démonstration'),
+                        ),
+                        TextButton.icon(
+                          onPressed: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => DisplaySettingsPage(
+                                settings: widget.displaySettings,
+                              ),
+                            ),
+                          ),
+                          icon: const Icon(Icons.contrast),
+                          label: const Text('Affichage'),
+                        ),
+                        TextButton.icon(
+                          onPressed: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const LegalDocumentsPage(),
+                            ),
+                          ),
+                          icon: const Icon(Icons.privacy_tip_outlined),
+                          label: const Text('Conditions et confidentialité'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class PasswordRecoveryPage extends StatefulWidget {
+  const PasswordRecoveryPage({
+    required this.changePassword,
+    required this.onComplete,
+    super.key,
+  });
+
+  final Future<void> Function(String password) changePassword;
+  final VoidCallback onComplete;
+
+  @override
+  State<PasswordRecoveryPage> createState() => _PasswordRecoveryPageState();
+}
+
+class _PasswordRecoveryPageState extends State<PasswordRecoveryPage> {
+  final _password = TextEditingController();
+  final _confirmation = TextEditingController();
+  bool _busy = false;
+  String? _error;
+
+  Future<void> _save() async {
+    if (_password.text.length < 8) {
+      setState(() => _error = 'Utilisez au moins 8 caractères.');
+      return;
+    }
+    if (_password.text != _confirmation.text) {
+      setState(() => _error = 'Les mots de passe ne correspondent pas.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.changePassword(_password.text);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Votre mot de passe a été mis à jour.')),
+        );
+        widget.onComplete();
+      }
+    } on AuthException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = 'Mise à jour impossible. Réessayez.');
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
   @override
+  void dispose() {
+    _password.dispose();
+    _confirmation.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) => Scaffold(
-        body: Center(
-            child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 460),
-          child: Card(
-              margin: const EdgeInsets.all(20),
-              child: Padding(
-                padding: const EdgeInsets.all(26),
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  Image.asset('assets/logo.png', height: 130),
-                  const SizedBox(height: 8),
-                  const Text('Gérez simplement votre commerce',
+    appBar: AppBar(title: const Text('Réinitialiser le mot de passe')),
+    body: Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: Card(
+          margin: const EdgeInsets.all(20),
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'Choisissez un mot de passe d’au moins 8 caractères.',
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: _password,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Nouveau mot de passe',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _confirmation,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Confirmer le mot de passe',
+                  ),
+                ),
+                if (_error != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Text(
+                      _error!,
                       style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                          color: _brandGreen)),
-                  const SizedBox(height: 22),
-                  TextField(
-                      controller: _phone,
-                      keyboardType: TextInputType.phone,
-                      decoration: const InputDecoration(
-                          labelText: 'Téléphone burkinabè',
-                          prefixText: '+226 ',
-                          border: OutlineInputBorder())),
-                  const SizedBox(height: 12),
-                  TextField(
-                      controller: _pin,
-                      obscureText: true,
-                      keyboardType: TextInputType.number,
-                      maxLength: 6,
-                      decoration: const InputDecoration(
-                          labelText: 'Code PIN à 6 chiffres',
-                          border: OutlineInputBorder())),
-                  if (_error != null)
-                    Text(_error!, style: const TextStyle(color: Colors.red)),
-                  const SizedBox(height: 10),
-                  SizedBox(
-                      width: double.infinity,
-                      child: FilledButton(
-                          onPressed:
-                              _busy ? null : () => _submit(create: false),
-                          child: Text(_busy ? 'Connexion…' : 'Se connecter'))),
-                  TextButton(
-                      onPressed: _busy ? null : () => _submit(create: true),
-                      child: const Text('Créer mon compte')),
-                  TextButton(
-                      onPressed: widget.onDemo,
-                      child: const Text('Essayer en mode démonstration')),
-                ]),
-              )),
-        )),
-      );
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: _busy ? null : _save,
+                    child: Text(_busy ? 'Enregistrement…' : 'Enregistrer'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 class LocalStore {
@@ -217,50 +727,69 @@ class LocalStore {
   String? _workspaceId;
   Database get db => _db!;
 
-  Future<void> open(
-      {String scope = 'demo',
-      String? workspaceId,
-      Directory? rootOverride}) async {
+  Future<void> open({
+    String scope = 'demo',
+    String? workspaceId,
+    Directory? rootOverride,
+  }) async {
     if (_db != null && _scope == scope && _workspaceId == workspaceId) return;
     await _db?.close();
     final root = rootOverride ?? await getApplicationSupportDirectory();
     final safeScope = scope.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
-    _db = await openDatabase(p.join(root.path, 'gluck_one_$safeScope.sqlite'),
-        version: 2, onCreate: (db, _) async {
-      await db.execute(
-          '''CREATE TABLE products(id TEXT PRIMARY KEY, name TEXT NOT NULL, sku TEXT, category TEXT, unit TEXT NOT NULL, purchase_price INTEGER NOT NULL, average_cost INTEGER NOT NULL, retail_price INTEGER NOT NULL, wholesale_price INTEGER, stock_milli INTEGER NOT NULL, alert_milli INTEGER NOT NULL, archived INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL)''');
-      await db.execute(
-          '''CREATE TABLE sales(id TEXT PRIMARY KEY, operation_id TEXT UNIQUE NOT NULL, occurred_at TEXT NOT NULL, total INTEGER NOT NULL, paid INTEGER NOT NULL, payment_method TEXT NOT NULL, customer TEXT, due_date TEXT)''');
-      await db.execute(
-          '''CREATE TABLE sale_items(id INTEGER PRIMARY KEY AUTOINCREMENT, sale_id TEXT NOT NULL, product_id TEXT NOT NULL, product_name TEXT NOT NULL, quantity_milli INTEGER NOT NULL, unit_price INTEGER NOT NULL, unit_cost INTEGER NOT NULL)''');
-      await db.execute(
-          '''CREATE TABLE expenses(id TEXT PRIMARY KEY, operation_id TEXT UNIQUE NOT NULL, label TEXT NOT NULL, category TEXT NOT NULL, amount INTEGER NOT NULL, occurred_at TEXT NOT NULL)''');
-      await db.execute(
-          '''CREATE TABLE purchases(id TEXT PRIMARY KEY, operation_id TEXT UNIQUE NOT NULL, occurred_at TEXT NOT NULL, total INTEGER NOT NULL, paid INTEGER NOT NULL, supplier TEXT)''');
-      await db.execute(
-          '''CREATE TABLE purchase_items(id INTEGER PRIMARY KEY AUTOINCREMENT, purchase_id TEXT NOT NULL, product_id TEXT NOT NULL, product_name TEXT NOT NULL, quantity_milli INTEGER NOT NULL, unit_cost INTEGER NOT NULL)''');
-      await db.execute(
-          '''CREATE TABLE outbox(operation_id TEXT PRIMARY KEY, type TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, synced INTEGER NOT NULL DEFAULT 0)''');
-      await db.execute(
-          '''CREATE TABLE sync_state(key TEXT PRIMARY KEY, value TEXT NOT NULL)''');
-      await db.execute(
-          '''CREATE TABLE sync_conflicts(operation_id TEXT PRIMARY KEY, entity_type TEXT NOT NULL, reason TEXT NOT NULL, status TEXT NOT NULL)''');
-    }, onUpgrade: (db, oldVersion, newVersion) async {
-      if (oldVersion < 2) {
-        await db.execute('ALTER TABLE products ADD COLUMN sku TEXT');
-        await db.execute('ALTER TABLE products ADD COLUMN category TEXT');
+    _db = await openDatabase(
+      p.join(root.path, 'gluck_one_$safeScope.sqlite'),
+      version: 2,
+      onCreate: (db, _) async {
         await db.execute(
-            'ALTER TABLE products ADD COLUMN archived INTEGER NOT NULL DEFAULT 0');
+          '''CREATE TABLE products(id TEXT PRIMARY KEY, name TEXT NOT NULL, sku TEXT, category TEXT, unit TEXT NOT NULL, purchase_price INTEGER NOT NULL, average_cost INTEGER NOT NULL, retail_price INTEGER NOT NULL, wholesale_price INTEGER, stock_milli INTEGER NOT NULL, alert_milli INTEGER NOT NULL, archived INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL)''',
+        );
         await db.execute(
-            '''CREATE TABLE purchases(id TEXT PRIMARY KEY, operation_id TEXT UNIQUE NOT NULL, occurred_at TEXT NOT NULL, total INTEGER NOT NULL, paid INTEGER NOT NULL, supplier TEXT)''');
+          '''CREATE TABLE sales(id TEXT PRIMARY KEY, operation_id TEXT UNIQUE NOT NULL, occurred_at TEXT NOT NULL, total INTEGER NOT NULL, paid INTEGER NOT NULL, payment_method TEXT NOT NULL, customer TEXT, due_date TEXT)''',
+        );
         await db.execute(
-            '''CREATE TABLE purchase_items(id INTEGER PRIMARY KEY AUTOINCREMENT, purchase_id TEXT NOT NULL, product_id TEXT NOT NULL, product_name TEXT NOT NULL, quantity_milli INTEGER NOT NULL, unit_cost INTEGER NOT NULL)''');
+          '''CREATE TABLE sale_items(id INTEGER PRIMARY KEY AUTOINCREMENT, sale_id TEXT NOT NULL, product_id TEXT NOT NULL, product_name TEXT NOT NULL, quantity_milli INTEGER NOT NULL, unit_price INTEGER NOT NULL, unit_cost INTEGER NOT NULL)''',
+        );
         await db.execute(
-            '''CREATE TABLE sync_state(key TEXT PRIMARY KEY, value TEXT NOT NULL)''');
+          '''CREATE TABLE expenses(id TEXT PRIMARY KEY, operation_id TEXT UNIQUE NOT NULL, label TEXT NOT NULL, category TEXT NOT NULL, amount INTEGER NOT NULL, occurred_at TEXT NOT NULL)''',
+        );
         await db.execute(
-            '''CREATE TABLE sync_conflicts(operation_id TEXT PRIMARY KEY, entity_type TEXT NOT NULL, reason TEXT NOT NULL, status TEXT NOT NULL)''');
-      }
-    });
+          '''CREATE TABLE purchases(id TEXT PRIMARY KEY, operation_id TEXT UNIQUE NOT NULL, occurred_at TEXT NOT NULL, total INTEGER NOT NULL, paid INTEGER NOT NULL, supplier TEXT)''',
+        );
+        await db.execute(
+          '''CREATE TABLE purchase_items(id INTEGER PRIMARY KEY AUTOINCREMENT, purchase_id TEXT NOT NULL, product_id TEXT NOT NULL, product_name TEXT NOT NULL, quantity_milli INTEGER NOT NULL, unit_cost INTEGER NOT NULL)''',
+        );
+        await db.execute(
+          '''CREATE TABLE outbox(operation_id TEXT PRIMARY KEY, type TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL, synced INTEGER NOT NULL DEFAULT 0)''',
+        );
+        await db.execute(
+          '''CREATE TABLE sync_state(key TEXT PRIMARY KEY, value TEXT NOT NULL)''',
+        );
+        await db.execute(
+          '''CREATE TABLE sync_conflicts(operation_id TEXT PRIMARY KEY, entity_type TEXT NOT NULL, reason TEXT NOT NULL, status TEXT NOT NULL)''',
+        );
+      },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          await db.execute('ALTER TABLE products ADD COLUMN sku TEXT');
+          await db.execute('ALTER TABLE products ADD COLUMN category TEXT');
+          await db.execute(
+            'ALTER TABLE products ADD COLUMN archived INTEGER NOT NULL DEFAULT 0',
+          );
+          await db.execute(
+            '''CREATE TABLE purchases(id TEXT PRIMARY KEY, operation_id TEXT UNIQUE NOT NULL, occurred_at TEXT NOT NULL, total INTEGER NOT NULL, paid INTEGER NOT NULL, supplier TEXT)''',
+          );
+          await db.execute(
+            '''CREATE TABLE purchase_items(id INTEGER PRIMARY KEY AUTOINCREMENT, purchase_id TEXT NOT NULL, product_id TEXT NOT NULL, product_name TEXT NOT NULL, quantity_milli INTEGER NOT NULL, unit_cost INTEGER NOT NULL)''',
+          );
+          await db.execute(
+            '''CREATE TABLE sync_state(key TEXT PRIMARY KEY, value TEXT NOT NULL)''',
+          );
+          await db.execute(
+            '''CREATE TABLE sync_conflicts(operation_id TEXT PRIMARY KEY, entity_type TEXT NOT NULL, reason TEXT NOT NULL, status TEXT NOT NULL)''',
+          );
+        }
+      },
+    );
     _scope = scope;
     _workspaceId = workspaceId;
   }
@@ -269,11 +798,13 @@ class LocalStore {
     final value = raw.trim().replaceAll(',', '.');
     if (!RegExp(r'^\d+(\.\d{1,3})?$').hasMatch(value)) {
       throw const FormatException(
-          'Quantité invalide. Maximum trois décimales.');
+        'Quantité invalide. Maximum trois décimales.',
+      );
     }
     final parts = value.split('.');
-    final fraction =
-        parts.length == 1 ? 0 : int.parse(parts[1].padRight(3, '0'));
+    final fraction = parts.length == 1
+        ? 0
+        : int.parse(parts[1].padRight(3, '0'));
     return int.parse(parts[0]) * 1000 + fraction;
   }
 
@@ -284,6 +815,17 @@ class LocalStore {
         .padLeft(3, '0')
         .replaceFirst(RegExp(r'0+$'), '');
     return fraction.isEmpty ? '$whole' : '$whole,$fraction';
+  }
+
+  static String toApiDecimal(int value) {
+    final magnitude = value.abs();
+    final whole = magnitude ~/ 1000;
+    final fraction = (magnitude % 1000)
+        .toString()
+        .padLeft(3, '0')
+        .replaceFirst(RegExp(r'0+$'), '');
+    final sign = value.isNegative ? '-' : '';
+    return '$sign$whole${fraction.isEmpty ? '' : '.$fraction'}';
   }
 
   Future<List<Map<String, Object?>>> products() async =>
@@ -336,13 +878,14 @@ class LocalStore {
         'items': [
           {
             'product_id': productId,
-            'quantity': fromMilli(quantity),
+            'quantity': toApiDecimal(quantity),
             'unit_cost': unitCost,
-          }
+          },
         ],
         'amount_paid': paid,
-        'supplier_name':
-            supplier?.trim().isEmpty == true ? null : supplier?.trim(),
+        'supplier_name': supplier?.trim().isEmpty == true
+            ? null
+            : supplier?.trim(),
       };
 
       await txn.insert('purchases', {
@@ -381,11 +924,13 @@ class LocalStore {
   }
 
   Future<String?> get lastPullAt async {
-    final rows = await db.query('sync_state',
-        columns: ['value'],
-        where: 'key = ?',
-        whereArgs: ['last_pull_at'],
-        limit: 1);
+    final rows = await db.query(
+      'sync_state',
+      columns: ['value'],
+      where: 'key = ?',
+      whereArgs: ['last_pull_at'],
+      limit: 1,
+    );
     return rows.isEmpty ? null : rows.first['value'] as String;
   }
 
@@ -417,56 +962,61 @@ class LocalStore {
     final conflicts = rows('conflicts');
     final rawHasMore = changes['has_more'];
     if (rawHasMore is! Map<String, dynamic> ||
-        !['products', 'sales', 'purchases', 'expenses', 'conflicts']
-            .every((key) => rawHasMore[key] is bool)) {
+        ![
+          'products',
+          'sales',
+          'purchases',
+          'expenses',
+          'conflicts',
+        ].every((key) => rawHasMore[key] is bool)) {
       throw const FormatException(
-          'Indicateurs de pagination serveur absents ou invalides.');
+        'Indicateurs de pagination serveur absents ou invalides.',
+      );
     }
     final hasMore = rawHasMore.values.any((value) => value == true);
 
     await db.transaction((txn) async {
       for (final product in products) {
-        await txn.insert(
-            'products',
-            {
-              'id': product['id'],
-              'name': product['name'],
-              'sku': product['sku'],
-              'category': product['category'],
-              'unit': product['unit'],
-              'purchase_price': _number(product['purchase_price']),
-              'average_cost':
-                  _number(product['average_cost'] ?? product['purchase_price']),
-              'retail_price': _number(product['retail_price']),
-              'wholesale_price': product['wholesale_price'] == null
-                  ? null
-                  : _number(product['wholesale_price']),
-              'stock_milli': toMilli(product['stock_quantity'].toString()),
-              'alert_milli':
-                  toMilli((product['alert_threshold'] ?? '0').toString()),
-              'archived': product['archived'] == true ? 1 : 0,
-              'updated_at': product['updated_at'],
-            },
-            conflictAlgorithm: ConflictAlgorithm.replace);
+        await txn.insert('products', {
+          'id': product['id'],
+          'name': product['name'],
+          'sku': product['sku'],
+          'category': product['category'],
+          'unit': product['unit'],
+          'purchase_price': _number(product['purchase_price']),
+          'average_cost': _number(
+            product['average_cost'] ?? product['purchase_price'],
+          ),
+          'retail_price': _number(product['retail_price']),
+          'wholesale_price': product['wholesale_price'] == null
+              ? null
+              : _number(product['wholesale_price']),
+          'stock_milli': toMilli(product['stock_quantity'].toString()),
+          'alert_milli': toMilli(
+            (product['alert_threshold'] ?? '0').toString(),
+          ),
+          'archived': product['archived'] == true ? 1 : 0,
+          'updated_at': product['updated_at'],
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
       }
 
       for (final sale in sales) {
         final operationId = sale['operation_id'] as String;
-        await txn.insert(
-            'sales',
-            {
-              'id': operationId,
-              'operation_id': operationId,
-              'occurred_at': sale['occurred_at'],
-              'total': _number(sale['total_amount']),
-              'paid': _number(sale['amount_paid']),
-              'payment_method': sale['payment_method'],
-              'customer': sale['customer_name'],
-              'due_date': sale['due_date'],
-            },
-            conflictAlgorithm: ConflictAlgorithm.replace);
-        await txn.delete('sale_items',
-            where: 'sale_id = ?', whereArgs: [operationId]);
+        await txn.insert('sales', {
+          'id': operationId,
+          'operation_id': operationId,
+          'occurred_at': sale['occurred_at'],
+          'total': _number(sale['total_amount']),
+          'paid': _number(sale['amount_paid']),
+          'payment_method': sale['payment_method'],
+          'customer': sale['customer_name'],
+          'due_date': sale['due_date'],
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+        await txn.delete(
+          'sale_items',
+          where: 'sale_id = ?',
+          whereArgs: [operationId],
+        );
         for (final rawItem in sale['items'] as List) {
           final item = Map<String, dynamic>.from(rawItem as Map);
           await txn.insert('sale_items', {
@@ -482,19 +1032,19 @@ class LocalStore {
 
       for (final purchase in purchases) {
         final operationId = purchase['operation_id'] as String;
-        await txn.insert(
-            'purchases',
-            {
-              'id': operationId,
-              'operation_id': operationId,
-              'occurred_at': purchase['occurred_at'],
-              'total': _number(purchase['total_amount']),
-              'paid': _number(purchase['amount_paid']),
-              'supplier': purchase['supplier_name'],
-            },
-            conflictAlgorithm: ConflictAlgorithm.replace);
-        await txn.delete('purchase_items',
-            where: 'purchase_id = ?', whereArgs: [operationId]);
+        await txn.insert('purchases', {
+          'id': operationId,
+          'operation_id': operationId,
+          'occurred_at': purchase['occurred_at'],
+          'total': _number(purchase['total_amount']),
+          'paid': _number(purchase['amount_paid']),
+          'supplier': purchase['supplier_name'],
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+        await txn.delete(
+          'purchase_items',
+          where: 'purchase_id = ?',
+          whereArgs: [operationId],
+        );
         for (final rawItem in purchase['items'] as List) {
           final item = Map<String, dynamic>.from(rawItem as Map);
           await txn.insert('purchase_items', {
@@ -508,34 +1058,29 @@ class LocalStore {
       }
 
       for (final expense in expenses) {
-        await txn.insert(
-            'expenses',
-            {
-              'id': expense['operation_id'],
-              'operation_id': expense['operation_id'],
-              'label': expense['label'],
-              'category': expense['category'],
-              'amount': _number(expense['amount']),
-              'occurred_at': expense['occurred_at'],
-            },
-            conflictAlgorithm: ConflictAlgorithm.replace);
+        await txn.insert('expenses', {
+          'id': expense['operation_id'],
+          'operation_id': expense['operation_id'],
+          'label': expense['label'],
+          'category': expense['category'],
+          'amount': _number(expense['amount']),
+          'occurred_at': expense['occurred_at'],
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
       }
 
       for (final conflict in conflicts) {
-        await txn.insert(
-            'sync_conflicts',
-            {
-              'operation_id': conflict['operation_id'],
-              'entity_type': conflict['entity_type'],
-              'reason': conflict['reason'],
-              'status': conflict['status'],
-            },
-            conflictAlgorithm: ConflictAlgorithm.replace);
+        await txn.insert('sync_conflicts', {
+          'operation_id': conflict['operation_id'],
+          'entity_type': conflict['entity_type'],
+          'reason': conflict['reason'],
+          'status': conflict['status'],
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
       }
       if (!hasMore) {
-        await txn.insert(
-            'sync_state', {'key': 'last_pull_at', 'value': serverTime},
-            conflictAlgorithm: ConflictAlgorithm.replace);
+        await txn.insert('sync_state', {
+          'key': 'last_pull_at',
+          'value': serverTime,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
       }
     });
     return hasMore;
@@ -547,13 +1092,14 @@ class LocalStore {
     _scope = null;
   }
 
-  Future<void> addProduct(
-      {required String name,
-      required String unit,
-      required int cost,
-      required int price,
-      required int stock,
-      required int alert}) async {
+  Future<void> addProduct({
+    required String name,
+    required String unit,
+    required int cost,
+    required int price,
+    required int stock,
+    required int alert,
+  }) async {
     final id = _uuid.v4();
     final now = DateTime.now().toUtc().toIso8601String();
     final payload = {
@@ -563,8 +1109,8 @@ class LocalStore {
       'purchase_price': cost,
       'retail_price': price,
       'wholesale_price': null,
-      'stock_quantity': fromMilli(stock),
-      'alert_threshold': fromMilli(alert)
+      'stock_quantity': toApiDecimal(stock),
+      'alert_threshold': toApiDecimal(alert),
     };
     await db.transaction((txn) async {
       await txn.insert('products', {
@@ -577,21 +1123,121 @@ class LocalStore {
         'wholesale_price': null,
         'stock_milli': stock,
         'alert_milli': alert,
-        'updated_at': now
+        'updated_at': now,
       });
       await txn.insert('outbox', {
         'operation_id': id,
         'type': 'product.create',
         'created_at': now,
-        'payload': jsonEncode(payload)
+        'payload': jsonEncode(payload),
       });
     });
   }
 
-  Future<void> addExpense(
-      {required String label,
-      required String category,
-      required int amount}) async {
+  Future<void> updateProduct({
+    required String productId,
+    required String name,
+    required String unit,
+    required int cost,
+    required int price,
+    required int alert,
+    bool? archived,
+  }) async {
+    final operationId = _uuid.v4();
+    final now = DateTime.now().toUtc().toIso8601String();
+    final payload = <String, Object?>{
+      'product_id': productId,
+      'name': name.trim(),
+      'unit': unit.trim(),
+      'purchase_price': cost,
+      'retail_price': price,
+      'alert_threshold': toApiDecimal(alert),
+      if (archived != null) 'archived': archived,
+    };
+    await db.transaction((txn) async {
+      final rows = await txn.query(
+        'products',
+        where: 'id = ?',
+        whereArgs: [productId],
+        limit: 1,
+      );
+      if (rows.isEmpty) throw StateError('Produit introuvable.');
+      await txn.update(
+        'products',
+        {
+          'name': name.trim(),
+          'unit': unit.trim(),
+          'purchase_price': cost,
+          'retail_price': price,
+          'alert_milli': alert,
+          if (archived != null) 'archived': archived ? 1 : 0,
+          'updated_at': now,
+        },
+        where: 'id = ?',
+        whereArgs: [productId],
+      );
+      await txn.insert('outbox', {
+        'operation_id': operationId,
+        'type': 'product.update',
+        'created_at': now,
+        'payload': jsonEncode(payload),
+      });
+    });
+  }
+
+  Future<void> adjustStock({
+    required String productId,
+    required int quantityDelta,
+    required String note,
+  }) async {
+    if (quantityDelta == 0) {
+      throw StateError('La variation de stock ne peut pas être nulle.');
+    }
+    if (note.trim().length < 3) {
+      throw StateError('Indiquez un motif d’au moins trois caractères.');
+    }
+    final operationId = _uuid.v4();
+    final now = DateTime.now().toUtc().toIso8601String();
+    await db.transaction((txn) async {
+      final rows = await txn.query(
+        'products',
+        where: 'id = ?',
+        whereArgs: [productId],
+        limit: 1,
+      );
+      if (rows.isEmpty) throw StateError('Produit introuvable.');
+      final product = rows.first;
+      if (product['archived'] == 1) {
+        throw StateError('Ce produit est archivé.');
+      }
+      final updatedStock = (product['stock_milli'] as int) + quantityDelta;
+      if (updatedStock < 0) {
+        throw StateError('Le stock ne peut pas devenir négatif.');
+      }
+      await txn.update(
+        'products',
+        {'stock_milli': updatedStock, 'updated_at': now},
+        where: 'id = ?',
+        whereArgs: [productId],
+      );
+      await txn.insert('outbox', {
+        'operation_id': operationId,
+        'type': 'stock.adjust',
+        'created_at': now,
+        'payload': jsonEncode({
+          'product_id': productId,
+          'quantity_delta': toApiDecimal(quantityDelta),
+          'note': note.trim(),
+        }),
+      });
+    });
+  }
+
+  Future<void> addExpense({
+    required String label,
+    required String category,
+    required int amount,
+  }) async {
     final id = _uuid.v4();
     final now = DateTime.now().toUtc().toIso8601String();
     final payload = {
@@ -599,7 +1245,7 @@ class LocalStore {
       'label': label,
       'category': category,
       'amount': amount,
-      'occurred_at': now
+      'occurred_at': now,
     };
     await db.transaction((txn) async {
       await txn.insert('expenses', {
@@ -608,30 +1254,35 @@ class LocalStore {
         'label': label,
         'category': category,
         'amount': amount,
-        'occurred_at': now
+        'occurred_at': now,
       });
       await txn.insert('outbox', {
         'operation_id': id,
         'type': 'expense.create',
         'created_at': now,
-        'payload': jsonEncode(payload)
+        'payload': jsonEncode(payload),
       });
     });
   }
 
-  Future<void> addSale(
-      {required String productId,
-      required int quantity,
-      required int unitPrice,
-      required int paid,
-      required String paymentMethod,
-      String? customer,
-      String? dueDate}) async {
+  Future<void> addSale({
+    required String productId,
+    required int quantity,
+    required int unitPrice,
+    required int paid,
+    required String paymentMethod,
+    String? customer,
+    String? dueDate,
+  }) async {
     final id = _uuid.v4();
     final now = DateTime.now().toUtc().toIso8601String();
     await db.transaction((txn) async {
-      final rows = await txn.query('products',
-          where: 'id = ?', whereArgs: [productId], limit: 1);
+      final rows = await txn.query(
+        'products',
+        where: 'id = ?',
+        whereArgs: [productId],
+        limit: 1,
+      );
       if (rows.isEmpty) throw StateError('Produit introuvable.');
       final product = rows.first;
       final stock = product['stock_milli'] as int;
@@ -644,7 +1295,8 @@ class LocalStore {
       if (paid < total &&
           (customer == null || customer.trim().isEmpty || dueDate == null)) {
         throw StateError(
-            'Pour une vente à crédit, indiquez le client et l’échéance.');
+          'Pour une vente à crédit, indiquez le client et l’échéance.',
+        );
       }
       final payload = {
         'operation_id': id,
@@ -652,14 +1304,14 @@ class LocalStore {
         'items': [
           {
             'product_id': productId,
-            'quantity': fromMilli(quantity),
-            'unit_price': unitPrice
-          }
+            'quantity': toApiDecimal(quantity),
+            'unit_price': unitPrice,
+          },
         ],
         'amount_paid': paid,
         'payment_method': paymentMethod,
         'customer_name': customer,
-        'due_date': dueDate
+        'due_date': dueDate,
       };
       await txn.insert('sales', {
         'id': id,
@@ -669,7 +1321,7 @@ class LocalStore {
         'paid': paid,
         'payment_method': paymentMethod,
         'customer': customer,
-        'due_date': dueDate
+        'due_date': dueDate,
       });
       await txn.insert('sale_items', {
         'sale_id': id,
@@ -677,60 +1329,121 @@ class LocalStore {
         'product_name': product['name'],
         'quantity_milli': quantity,
         'unit_price': unitPrice,
-        'unit_cost': product['average_cost']
+        'unit_cost': product['average_cost'],
       });
       await txn.update(
-          'products', {'stock_milli': stock - quantity, 'updated_at': now},
-          where: 'id = ?', whereArgs: [productId]);
+        'products',
+        {'stock_milli': stock - quantity, 'updated_at': now},
+        where: 'id = ?',
+        whereArgs: [productId],
+      );
       await txn.insert('outbox', {
         'operation_id': id,
         'type': 'sale.create',
         'created_at': now,
-        'payload': jsonEncode(payload)
+        'payload': jsonEncode(payload),
       });
     });
   }
 
-  Future<Map<String, int>> dailySummary() async {
-    final now = DateTime.now().toUtc();
-    final start = DateTime.utc(now.year, now.month, now.day).toIso8601String();
-    final end =
-        DateTime.utc(now.year, now.month, now.day + 1).toIso8601String();
-    final sales = await db.query('sales',
-        where: 'occurred_at >= ? AND occurred_at < ?', whereArgs: [start, end]);
-    final expenses = await db.query('expenses',
-        where: 'occurred_at >= ? AND occurred_at < ?', whereArgs: [start, end]);
-    var revenue = 0, cash = 0, costs = 0, expenseTotal = 0;
+  Future<Map<String, int>> dailySummary({DateTime? now}) async {
+    final date = now ?? DateTime.now().toUtc();
+    return (await periodReport(startDate: date, endDate: date)).summary;
+  }
+
+  Future<ReportPeriodData> periodReport({
+    required DateTime startDate,
+    required DateTime endDate,
+  }) async {
+    final start = DateTime.utc(startDate.year, startDate.month, startDate.day);
+    final inclusiveEnd = DateTime.utc(endDate.year, endDate.month, endDate.day);
+    if (inclusiveEnd.isBefore(start)) {
+      throw ArgumentError('La date de fin doit suivre la date de début.');
+    }
+    if (inclusiveEnd.difference(start).inDays > 365) {
+      throw ArgumentError('La période du rapport ne peut pas dépasser un an.');
+    }
+    final exclusiveEnd = inclusiveEnd.add(const Duration(days: 1));
+    final startIso = start.toIso8601String();
+    final endIso = exclusiveEnd.toIso8601String();
+    final sales = await db.query(
+      'sales',
+      where: 'occurred_at >= ? AND occurred_at < ?',
+      whereArgs: [startIso, endIso],
+      orderBy: 'occurred_at ASC',
+    );
+    final expenses = await db.query(
+      'expenses',
+      where: 'occurred_at >= ? AND occurred_at < ?',
+      whereArgs: [startIso, endIso],
+      orderBy: 'occurred_at ASC',
+    );
+    final saleCosts = sales.isEmpty
+        ? <Map<String, Object?>>[]
+        : await db.rawQuery(
+            '''SELECT i.quantity_milli, i.unit_cost
+               FROM sale_items i
+               JOIN sales s ON s.id = i.sale_id
+               WHERE s.occurred_at >= ? AND s.occurred_at < ?''',
+            [startIso, endIso],
+          );
+
+    var revenue = 0;
+    var cash = 0;
+    var costs = 0;
+    var expenseTotal = 0;
     for (final sale in sales) {
       revenue += sale['total'] as int;
       cash += sale['paid'] as int;
-      final items = await db
-          .query('sale_items', where: 'sale_id = ?', whereArgs: [sale['id']]);
-      for (final item in items) {
-        costs +=
-            ((item['quantity_milli'] as int) * (item['unit_cost'] as int)) ~/
-                1000;
-      }
+    }
+    for (final item in saleCosts) {
+      costs +=
+          ((item['quantity_milli'] as int) * (item['unit_cost'] as int)) ~/
+          1000;
     }
     for (final expense in expenses) {
       expenseTotal += expense['amount'] as int;
     }
     final gross = revenue - costs;
-    return {
-      'revenue': revenue,
-      'cash_received': cash,
-      'receivables': revenue - cash,
-      'expenses': expenseTotal,
-      'gross_profit': gross,
-      'estimated_profit': gross - expenseTotal,
-      'cash_net_flow': cash - expenseTotal,
-      'sales_count': sales.length
-    };
+    return ReportPeriodData(
+      startDate: start,
+      endDate: inclusiveEnd,
+      summary: {
+        'revenue': revenue,
+        'cash_received': cash,
+        'receivables': revenue - cash,
+        'expenses': expenseTotal,
+        'gross_profit': gross,
+        'estimated_profit': gross - expenseTotal,
+        'cash_net_flow': cash - expenseTotal,
+        'sales_count': sales.length,
+      },
+      sales: [
+        for (final sale in sales)
+          ReportPdfSale(
+            occurredAt: DateTime.parse(sale['occurred_at'] as String),
+            total: sale['total'] as int,
+            paid: sale['paid'] as int,
+            paymentMethod: sale['payment_method'] as String,
+            customer: sale['customer'] as String?,
+          ),
+      ],
+      expenses: [
+        for (final expense in expenses)
+          ReportPdfExpense(
+            occurredAt: DateTime.parse(expense['occurred_at'] as String),
+            label: expense['label'] as String,
+            category: expense['category'] as String,
+            amount: expense['amount'] as int,
+          ),
+      ],
+    );
   }
 
   Future<int> pendingCount() async {
-    final result = await db
-        .rawQuery('SELECT COUNT(*) AS count FROM outbox WHERE synced = 0');
+    final result = await db.rawQuery(
+      'SELECT COUNT(*) AS count FROM outbox WHERE synced = 0',
+    );
     return result.first['count'] as int;
   }
 
@@ -743,7 +1456,10 @@ class LocalStore {
       throw StateError('Connectez-vous avant de synchroniser.');
     }
     await syncWithTransport(
-        apiBase: _apiBase, accessToken: token, workspaceId: _workspaceId);
+      apiBase: _apiBase,
+      accessToken: token,
+      workspaceId: _workspaceId,
+    );
   }
 
   Future<void> syncWithTransport({
@@ -764,19 +1480,21 @@ class LocalStore {
         );
         if (queue.isEmpty) break;
         final operations = queue
-            .map((row) => {
-                  'operation_id': row['operation_id'],
-                  'type': row['type'],
-                  'created_at': row['created_at'],
-                  'payload': jsonDecode(row['payload'] as String)
-                })
+            .map(
+              (row) => {
+                'operation_id': row['operation_id'],
+                'type': row['type'],
+                'created_at': row['created_at'],
+                'payload': jsonDecode(row['payload'] as String),
+              },
+            )
             .toList();
         final response = await client.post(
           Uri.parse('$base/api/v1/sync/push'),
           headers: {
             'Authorization': 'Bearer $accessToken',
             if (workspaceId != null) 'X-Workspace-ID': workspaceId,
-            'Content-Type': 'application/json'
+            'Content-Type': 'application/json',
           },
           body: jsonEncode({'operations': operations}),
         );
@@ -792,8 +1510,12 @@ class LocalStore {
             .toSet();
         await db.transaction((txn) async {
           for (final id in accepted) {
-            await txn.update('outbox', {'synced': 1},
-                where: 'operation_id = ?', whereArgs: [id]);
+            await txn.update(
+              'outbox',
+              {'synced': 1},
+              where: 'operation_id = ?',
+              whereArgs: [id],
+            );
           }
         });
         final unacknowledged =
@@ -801,7 +1523,8 @@ class LocalStore {
         if (unacknowledged > 0 || accepted.length != queue.length) {
           final status = data['subscription_status'] ?? '';
           throw StateError(
-              '$unacknowledged opération(s) restent en attente. $status');
+            '$unacknowledged opération(s) restent en attente. $status',
+          );
         }
       }
 
@@ -815,7 +1538,7 @@ class LocalStore {
       };
       final cursors = <String, Map<String, String?>>{
         for (final key in cursorTimeKeys.keys)
-          key: {'timestamp': null, 'id': null}
+          key: {'timestamp': null, 'id': null},
       };
       String? snapshot;
       while (true) {
@@ -833,7 +1556,7 @@ class LocalStore {
           Uri.parse('$base/api/v1/sync/pull').replace(queryParameters: query),
           headers: {
             'Authorization': 'Bearer $accessToken',
-            if (workspaceId != null) 'X-Workspace-ID': workspaceId
+            if (workspaceId != null) 'X-Workspace-ID': workspaceId,
           },
         );
         if (response.statusCode != 200) {
@@ -850,7 +1573,8 @@ class LocalStore {
         final next = body['next_cursors'];
         if (next is! Map<String, dynamic>) {
           throw const FormatException(
-              'Curseurs de pagination serveur absents.');
+            'Curseurs de pagination serveur absents.',
+          );
         }
         for (final key in cursors.keys) {
           final more = (body['has_more'] as Map<String, dynamic>)[key] == true;
@@ -884,9 +1608,16 @@ class LocalStore {
 }
 
 class HomePage extends StatefulWidget {
-  const HomePage({required this.demo, required this.onSignOut, super.key});
+  const HomePage({
+    required this.demo,
+    required this.onSignOut,
+    required this.displaySettings,
+    super.key,
+  });
+
   final bool demo;
   final VoidCallback onSignOut;
+  final DisplaySettingsController displaySettings;
   @override
   State<HomePage> createState() => _HomePageState();
 }
@@ -910,11 +1641,22 @@ class _HomePageState extends State<HomePage> {
     }
     final user = Supabase.instance.client.auth.currentUser;
     if (user == null) throw StateError('Session utilisateur absente.');
-    _workspaces = await _fetchWorkspaces();
+    final root = await getApplicationSupportDirectory();
+    final cachedWorkspace = await WorkspaceCache(root).read(user.id);
+    try {
+      _workspaces = await _fetchWorkspaces();
+    } catch (error) {
+      if (cachedWorkspace == null || !isWorkspaceOfflineFailure(error)) rethrow;
+      _workspace = cachedWorkspace;
+      _workspaces = [cachedWorkspace];
+      await _openWorkspaceDatabase(cachedWorkspace);
+      _notice =
+          'Mode hors ligne : les données locales sont ouvertes. La synchronisation reprendra lorsque le service sera disponible.';
+      return;
+    }
     if (_workspaces.isEmpty) {
       throw StateError('Aucun espace de travail n’est accessible.');
     }
-    final root = await getApplicationSupportDirectory();
     final preference = File(p.join(root.path, 'workspace_${user.id}.txt'));
     final savedId = await preference.exists()
         ? (await preference.readAsString()).trim()
@@ -924,56 +1666,232 @@ class _HomePageState extends State<HomePage> {
     }
     _workspace ??= _workspaces.first;
     await _openWorkspaceDatabase(_workspace!);
+    await _writeWorkspaceCache(root, user.id, _workspace!);
     if (_workspace!['id'] != savedId) {
       await preference.writeAsString(_workspace!['id'] as String);
+    }
+    try {
+      await LocalStore.instance.syncQueue();
+    } catch (_) {
+      _notice =
+          'Synchronisation indisponible. Les données déjà présentes sur cet appareil restent accessibles; reconnectez-vous au réseau pour récupérer les données du compte.';
     }
   }
 
   void _openSupport() {
-    Navigator.of(context).push(MaterialPageRoute<void>(
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
         builder: (_) => AssistanceSupportPage(
-              apiBase: _apiBase,
-              workspaceName: (_workspace?['name'] as String?) ?? '',
-            )));
+          apiBase: _apiBase,
+          workspaceName: (_workspace?['name'] as String?) ?? '',
+        ),
+      ),
+    );
+  }
+
+  void _openDomainTools() {
+    final workspace = _workspace;
+    final accessToken =
+        Supabase.instance.client.auth.currentSession?.accessToken;
+    if (workspace == null || accessToken == null || accessToken.isEmpty) {
+      setState(
+        () => _notice = 'Les outils métier nécessitent une session active.',
+      );
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => DomainToolsPage(
+          apiBase: _apiBase,
+          workspaceId: workspace['id'] as String,
+          accessToken: accessToken,
+          canWrite: (_workspace?['permissions'] as List<dynamic>? ?? [])
+              .cast<String>()
+              .contains('workspace.settings.manage'),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openQuickEntry() async {
+    final workspace = _workspace;
+    final accessToken =
+        Supabase.instance.client.auth.currentSession?.accessToken;
+    if (workspace == null || accessToken == null || accessToken.isEmpty) return;
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => QuickEntryPage(
+          apiBase: _apiBase,
+          workspaceId: workspace['id'] as String,
+          accessToken: accessToken,
+        ),
+      ),
+    );
+    if (saved == true) {
+      try {
+        await LocalStore.instance.syncQueue();
+        await _refresh();
+      } catch (_) {
+        if (mounted) {
+          setState(
+            () => _notice =
+                'Opération enregistrée en ligne. La copie locale sera actualisée lorsque la synchronisation sera disponible.',
+          );
+        }
+      }
+    }
+  }
+
+  Future<void> _linkRecoveryEmail() async {
+    final user = Supabase.instance.client.auth.currentUser;
+    if (user == null) return;
+    final email = TextEditingController(
+      text: user.email?.endsWith('@$_authDomain') == true
+          ? ''
+          : user.email ?? '',
+    );
+    final address = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('E-mail de récupération'),
+        content: TextField(
+          controller: email,
+          keyboardType: TextInputType.emailAddress,
+          decoration: const InputDecoration(
+            labelText: 'Adresse e-mail personnelle',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, email.text.trim()),
+            child: const Text('Envoyer la vérification'),
+          ),
+        ],
+      ),
+    );
+    email.dispose();
+    if (address == null || address.isEmpty || !mounted) return;
+    try {
+      await Supabase.instance.client.auth.updateUser(
+        UserAttributes(email: address),
+        emailRedirectTo: _authRedirect,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Vérifiez votre boîte e-mail. Après confirmation, connectez-vous avec cette adresse et votre mot de passe.',
+            ),
+            duration: Duration(seconds: 7),
+          ),
+        );
+      }
+    } on AuthException catch (error) {
+      if (mounted) setState(() => _notice = error.message);
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _notice =
+              'Impossible d’envoyer le lien de vérification. Réessayez.',
+        );
+      }
+    }
+  }
+
+  Future<void> _manageRecoveryPhone(String? initialPhone) async {
+    final verified = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => PhoneLinkPage(
+          service: PhoneRecoveryService.supabase(),
+          initialPhone: initialPhone,
+        ),
+      ),
+    );
+    if (verified == true && mounted) {
+      setState(
+        () => _notice =
+            'Numéro vérifié. Il pourra recevoir les codes de récupération WhatsApp.',
+      );
+    }
   }
 
   void _showProfile() {
     final user = widget.demo ? null : Supabase.instance.client.auth.currentUser;
     final profileName = user?.userMetadata?['full_name']?.toString();
+    final syntheticEmail = user?.email?.endsWith('@$_authDomain') == true;
     showDialog<void>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-              title: const Text('Mon profil'),
-              content: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(widget.demo
-                        ? 'Session de démonstration'
-                        : profileName?.isNotEmpty == true
-                            ? profileName!
-                            : 'Compte GLUCK ONE'),
-                    if (user?.phone?.isNotEmpty == true)
-                      Text('Téléphone : ${user!.phone}'),
-                    if (user?.email?.isNotEmpty == true)
-                      Text('E-mail : ${user!.email}'),
-                    if (_workspace != null)
-                      Text(
-                          'Espace : ${_workspace!['name']} (${_workspace!['role']})'),
-                  ]),
-              actions: [
-                TextButton(
-                    onPressed: () => Navigator.pop(dialogContext),
-                    child: const Text('Fermer')),
-                FilledButton.icon(
-                    onPressed: () {
-                      Navigator.pop(dialogContext);
-                      _openSupport();
-                    },
-                    icon: const Icon(Icons.support_agent),
-                    label: const Text('Assistance et support')),
-              ],
-            ));
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Mon profil'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              widget.demo
+                  ? 'Session de démonstration'
+                  : profileName?.isNotEmpty == true
+                  ? profileName!
+                  : 'Compte GLUCK ONE',
+            ),
+            if (user?.phone?.isNotEmpty == true)
+              Text('Téléphone vérifié : ${user!.phone}'),
+            if (user?.email?.isNotEmpty == true && !syntheticEmail)
+              Text('E-mail : ${user!.email}'),
+            if (user != null && syntheticEmail)
+              const Text(
+                'Aucun e-mail personnel de récupération n’est lié à ce compte.',
+              ),
+            if (_workspace != null)
+              Text('Espace : ${_workspace!['name']} (${_workspace!['role']})'),
+          ],
+        ),
+        actions: [
+          if (user != null)
+            TextButton.icon(
+              onPressed: () {
+                Navigator.pop(dialogContext);
+                _linkRecoveryEmail();
+              },
+              icon: const Icon(Icons.mark_email_unread_outlined),
+              label: Text(
+                syntheticEmail
+                    ? 'Ajouter un e-mail de récupération'
+                    : 'Modifier l’e-mail du compte',
+              ),
+            ),
+          if (user != null)
+            TextButton.icon(
+              onPressed: () {
+                Navigator.pop(dialogContext);
+                _manageRecoveryPhone(user.phone);
+              },
+              icon: const Icon(Icons.chat_outlined),
+              label: Text(
+                user.phone?.isNotEmpty == true
+                    ? 'Modifier le numéro de récupération'
+                    : 'Ajouter un numéro WhatsApp',
+              ),
+            ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Fermer'),
+          ),
+          FilledButton.icon(
+            onPressed: () {
+              Navigator.pop(dialogContext);
+              _openSupport();
+            },
+            icon: const Icon(Icons.support_agent),
+            label: const Text('Assistance et support'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<List<Map<String, dynamic>>> _fetchWorkspaces() async {
@@ -983,11 +1901,21 @@ class _HomePageState extends State<HomePage> {
     final token = Supabase.instance.client.auth.currentSession?.accessToken;
     if (token == null) throw StateError('Session utilisateur absente.');
     final base = _apiBase.replaceFirst(RegExp(r'/+$'), '');
-    final response = await http.get(Uri.parse('$base/api/v1/workspaces'),
-        headers: {'Authorization': 'Bearer $token'});
+    final response = await http
+        .get(
+          Uri.parse('$base/api/v1/workspaces'),
+          headers: {'Authorization': 'Bearer $token'},
+        )
+        .timeout(const Duration(seconds: 10));
+    if (response.statusCode == 408 ||
+        response.statusCode == 429 ||
+        response.statusCode >= 500) {
+      throw const WorkspaceServiceUnavailableException();
+    }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw StateError(
-          'Chargement des espaces refusé (${response.statusCode}).');
+        'Chargement des espaces refusé (${response.statusCode}).',
+      );
     }
     return (jsonDecode(response.body) as List).cast<Map<String, dynamic>>();
   }
@@ -995,9 +1923,23 @@ class _HomePageState extends State<HomePage> {
   Future<void> _openWorkspaceDatabase(Map<String, dynamic> workspace) async {
     final userId = Supabase.instance.client.auth.currentUser!.id;
     final id = workspace['id'] as String;
-    final scope =
-        workspace['type'] == 'personal' ? userId : '${userId}_workspace_$id';
+    final scope = workspace['type'] == 'personal'
+        ? userId
+        : '${userId}_workspace_$id';
     await LocalStore.instance.open(scope: scope, workspaceId: id);
+  }
+
+  Future<void> _writeWorkspaceCache(
+    Directory root,
+    String userId,
+    Map<String, dynamic> workspace,
+  ) async {
+    try {
+      await WorkspaceCache(root).write(userId, workspace);
+    } on FileSystemException {
+      _notice =
+          'L’espace est ouvert, mais sa reprise hors ligne n’a pas pu être mémorisée.';
+    }
   }
 
   Future<void> _selectWorkspace(String id) async {
@@ -1011,50 +1953,141 @@ class _HomePageState extends State<HomePage> {
     final root = await getApplicationSupportDirectory();
     await File(p.join(root.path, 'workspace_${user.id}.txt')).writeAsString(id);
     await _databaseReady;
+    await _writeWorkspaceCache(root, user.id, selected);
+    try {
+      await LocalStore.instance.syncQueue();
+      await _refresh();
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _notice =
+              'Synchronisation indisponible. Réessayez lorsque le réseau sera accessible.',
+        );
+      }
+    }
   }
 
   Future<void> _createWorkspace() async {
     final name = TextEditingController();
-    final value = await showDialog<String>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-              title: const Text('Créer un espace'),
-              content: TextField(
-                  controller: name,
-                  autofocus: true,
-                  maxLength: 120,
-                  decoration: const InputDecoration(
-                      labelText: 'Nom de l’entreprise ou de l’espace')),
-              actions: [
-                TextButton(
-                    onPressed: () => Navigator.pop(dialogContext),
-                    child: const Text('Annuler')),
-                FilledButton(
-                    onPressed: () =>
-                        Navigator.pop(dialogContext, name.text.trim()),
-                    child: const Text('Créer'))
-              ],
-            ));
+    var workspaceType = 'business';
+    final value = await showDialog<Map<String, String>>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Créer un espace'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: name,
+                autofocus: true,
+                maxLength: 120,
+                decoration: const InputDecoration(
+                  labelText: 'Nom du groupe ou de l’espace',
+                ),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                initialValue: workspaceType,
+                decoration: const InputDecoration(
+                  labelText: 'Type d’espace',
+                  border: OutlineInputBorder(),
+                ),
+                items: const [
+                  DropdownMenuItem(
+                    value: 'business',
+                    child: Text('Entreprise'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'association',
+                    child: Text('Association / tontine'),
+                  ),
+                  DropdownMenuItem(value: 'family', child: Text('Famille')),
+                  DropdownMenuItem(
+                    value: 'agriculture',
+                    child: Text('Agriculture'),
+                  ),
+                  DropdownMenuItem(value: 'livestock', child: Text('Élevage')),
+                  DropdownMenuItem(
+                    value: 'restaurant',
+                    child: Text('Restauration'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'hospitality',
+                    child: Text('Hôtellerie'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'import_export',
+                    child: Text('Import-export'),
+                  ),
+                  DropdownMenuItem(value: 'delivery', child: Text('Livraison')),
+                ],
+                onChanged: (value) {
+                  if (value != null) {
+                    setDialogState(() => workspaceType = value);
+                  }
+                },
+              ),
+              if (workspaceType == 'association')
+                const Padding(
+                  padding: EdgeInsets.only(top: 8),
+                  child: Text(
+                    'Les cotisations et tontines demandent une formule Basique ou supérieure active pour cet espace.',
+                  ),
+                ),
+              if (workspaceType == 'delivery')
+                const Padding(
+                  padding: EdgeInsets.only(top: 8),
+                  child: Text(
+                    'Le suivi de livraison est disponible dès la formule Basique.',
+                  ),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Annuler'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, {
+                'name': name.text.trim(),
+                'type': workspaceType,
+              }),
+              child: const Text('Créer'),
+            ),
+          ],
+        ),
+      ),
+    );
     name.dispose();
-    if (value == null || value.trim().length < 2 || !mounted) return;
+    if (value == null || (value['name'] ?? '').trim().length < 2 || !mounted) {
+      return;
+    }
     try {
       final token = Supabase.instance.client.auth.currentSession?.accessToken;
       if (token == null || _apiBase.isEmpty) {
         throw StateError('Backend ou session indisponible.');
       }
       final base = _apiBase.replaceFirst(RegExp(r'/+$'), '');
-      final response = await http.post(Uri.parse('$base/api/v1/workspaces'),
-          headers: {
-            'Authorization': 'Bearer $token',
-            'Content-Type': 'application/json'
-          },
-          body: jsonEncode({'name': value, 'workspace_type': 'business'}));
+      final response = await http.post(
+        Uri.parse('$base/api/v1/workspaces'),
+        headers: {
+          'Authorization': 'Bearer $token',
+          'Content-Type': 'application/json',
+        },
+        body: jsonEncode({
+          'name': value['name'],
+          'workspace_type': value['type'],
+        }),
+      );
       if (response.statusCode != 201) {
         throw StateError('Création refusée (${response.statusCode}).');
       }
       _workspaces = await _fetchWorkspaces();
       await _selectWorkspace(
-          (jsonDecode(response.body) as Map<String, dynamic>)['id'] as String);
+        (jsonDecode(response.body) as Map<String, dynamic>)['id'] as String,
+      );
     } catch (error) {
       if (mounted) {
         setState(() => _notice = 'Création de l’espace impossible : $error');
@@ -1065,28 +2098,33 @@ class _HomePageState extends State<HomePage> {
   Future<void> _respondToInvitation({required bool accept}) async {
     final controller = TextEditingController();
     final token = await showDialog<String>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-              title: Text(accept
-                  ? 'Accepter une invitation'
-                  : 'Refuser une invitation'),
-              content: TextField(
-                  controller: controller,
-                  autofocus: true,
-                  minLines: 1,
-                  maxLines: 3,
-                  decoration: const InputDecoration(
-                      labelText: 'Code d’invitation reçu')),
-              actions: [
-                TextButton(
-                    onPressed: () => Navigator.pop(dialogContext),
-                    child: const Text('Annuler')),
-                FilledButton(
-                    onPressed: () =>
-                        Navigator.pop(dialogContext, controller.text.trim()),
-                    child: Text(accept ? 'Accepter' : 'Refuser'))
-              ],
-            ));
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(
+          accept ? 'Accepter une invitation' : 'Refuser une invitation',
+        ),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          minLines: 1,
+          maxLines: 3,
+          decoration: const InputDecoration(
+            labelText: 'Code d’invitation reçu',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.pop(dialogContext, controller.text.trim()),
+            child: Text(accept ? 'Accepter' : 'Refuser'),
+          ),
+        ],
+      ),
+    );
     controller.dispose();
     if (token == null || token.length < 32 || !mounted) return;
     try {
@@ -1097,29 +2135,36 @@ class _HomePageState extends State<HomePage> {
       }
       final base = _apiBase.replaceFirst(RegExp(r'/+$'), '');
       final response = await http.post(
-          Uri.parse(
-              '$base/api/v1/workspaces/invitations/${accept ? 'accept' : 'reject'}'),
-          headers: {
-            'Authorization': 'Bearer $accessToken',
-            'Content-Type': 'application/json'
-          },
-          body: jsonEncode({'token': token}));
+        Uri.parse(
+          '$base/api/v1/workspaces/invitations/${accept ? 'accept' : 'reject'}',
+        ),
+        headers: {
+          'Authorization': 'Bearer $accessToken',
+          'Content-Type': 'application/json',
+        },
+        body: jsonEncode({'token': token}),
+      );
       final body = jsonDecode(response.body);
       if (response.statusCode < 200 || response.statusCode >= 300) {
         final detail = body is Map ? body['detail'] : null;
-        throw StateError(detail is Map
-            ? (detail['message'] ?? 'Invitation refusée.')
-            : (detail ?? 'Invitation refusée.'));
+        throw StateError(
+          detail is Map
+              ? (detail['message'] ?? 'Invitation refusée.')
+              : (detail ?? 'Invitation refusée.'),
+        );
       }
       if (accept) {
         _workspaces = await _fetchWorkspaces();
         await _selectWorkspace(
-            (body as Map<String, dynamic>)['workspace_id'] as String);
+          (body as Map<String, dynamic>)['workspace_id'] as String,
+        );
       }
       if (mounted) {
-        setState(() => _notice = accept
-            ? 'Invitation acceptée; vos données personnelles restent séparées.'
-            : 'Invitation refusée.');
+        setState(
+          () => _notice = accept
+              ? 'Invitation acceptée; vos données personnelles restent séparées.'
+              : 'Invitation refusée.',
+        );
       }
     } catch (error) {
       if (mounted) setState(() => _notice = 'Invitation impossible : $error');
@@ -1130,20 +2175,24 @@ class _HomePageState extends State<HomePage> {
     final current = _workspace;
     if (current == null || current['owner'] == true) return;
     if (!(await showDialog<bool>(
-            context: context,
-            builder: (dialogContext) => AlertDialog(
-                  title: const Text('Quitter cette entreprise ?'),
-                  content: const Text(
-                      'Votre accès à cette entreprise sera retiré. Votre compte personnel, ses données et vos autres entreprises resteront conservés.'),
-                  actions: [
-                    TextButton(
-                        onPressed: () => Navigator.pop(dialogContext, false),
-                        child: const Text('Annuler')),
-                    FilledButton(
-                        onPressed: () => Navigator.pop(dialogContext, true),
-                        child: const Text('Quitter'))
-                  ],
-                )) ??
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Quitter cette entreprise ?'),
+            content: const Text(
+              'Votre accès à cette entreprise sera retiré. Votre compte personnel, ses données et vos autres entreprises resteront conservés.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Annuler'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('Quitter'),
+              ),
+            ],
+          ),
+        ) ??
         false)) {
       return;
     }
@@ -1154,17 +2203,19 @@ class _HomePageState extends State<HomePage> {
       }
       final base = _apiBase.replaceFirst(RegExp(r'/+$'), '');
       final response = await http.delete(
-          Uri.parse('$base/api/v1/workspaces/${current['id']}/membership'),
-          headers: {
-            'Authorization': 'Bearer $token',
-            'X-Workspace-ID': current['id'] as String
-          });
+        Uri.parse('$base/api/v1/workspaces/${current['id']}/membership'),
+        headers: {
+          'Authorization': 'Bearer $token',
+          'X-Workspace-ID': current['id'] as String,
+        },
+      );
       if (response.statusCode != 204) {
         throw StateError('Départ refusé (${response.statusCode}).');
       }
       _workspaces = await _fetchWorkspaces();
-      final personal =
-          _workspaces.firstWhere((row) => row['type'] == 'personal');
+      final personal = _workspaces.firstWhere(
+        (row) => row['type'] == 'personal',
+      );
       await _selectWorkspace(personal['id'] as String);
     } catch (error) {
       if (mounted) {
@@ -1184,13 +2235,17 @@ class _HomePageState extends State<HomePage> {
       builder: (context, snapshot) {
         if (snapshot.hasError) {
           return Scaffold(
-              body: Center(
-                  child: Text(
-                      'Ouverture des données impossible : ${snapshot.error}')));
+            body: Center(
+              child: Text(
+                'Ouverture des données impossible : ${snapshot.error}',
+              ),
+            ),
+          );
         }
         if (snapshot.connectionState != ConnectionState.done) {
           return const Scaffold(
-              body: Center(child: CircularProgressIndicator()));
+            body: Center(child: CircularProgressIndicator()),
+          );
         }
         return _buildHome(context);
       },
@@ -1208,20 +2263,46 @@ class _HomePageState extends State<HomePage> {
             'purchases.write',
             'expenses.read',
             'expenses.write',
-            'subscriptions.read'
+            'subscriptions.read',
           }
-        : Set<String>.from((_workspace?['permissions'] as List<dynamic>? ?? [])
-            .cast<String>());
+        : Set<String>.from(
+            (_workspace?['permissions'] as List<dynamic>? ?? []).cast<String>(),
+          );
+    const domainLabels = <String, String>{
+      'family': 'Famille',
+      'business': 'Entreprise',
+      'association': 'Association / tontine',
+      'agriculture': 'Agriculture',
+      'livestock': 'Élevage',
+      'restaurant': 'Restauration',
+      'hospitality': 'Hôtellerie',
+      'import_export': 'Import-export',
+      'delivery': 'Livraison',
+    };
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final compactPhone = screenWidth < 400;
+    final useCompactNavigationLabels = screenWidth < 480;
+    final workspaceType = _workspace?['type']?.toString();
+    final domainLabel = workspaceType == null
+        ? null
+        : domainLabels[workspaceType];
+    final canOpenDomainTools =
+        !widget.demo &&
+        permissions.contains('workspace.read') &&
+        domainLabel != null;
     final destinations =
         <({String key, String label, IconData icon, Widget page})>[];
-    final canReadFinancialSummary = permissions
-        .containsAll({'sales.read', 'purchases.read', 'expenses.read'});
+    final canReadFinancialSummary = permissions.containsAll({
+      'sales.read',
+      'purchases.read',
+      'expenses.read',
+    });
     if (canReadFinancialSummary) {
       destinations.add((
         key: 'home',
         label: 'Accueil',
         icon: Icons.dashboard_outlined,
-        page: DashboardPage(notice: _notice)
+        page: DashboardPage(notice: _notice),
       ));
     }
     if (permissions.contains('products.read')) {
@@ -1230,8 +2311,49 @@ class _HomePageState extends State<HomePage> {
         label: 'Produits',
         icon: Icons.inventory_2_outlined,
         page: ProductsPage(
-            onChanged: _refresh,
-            canWrite: permissions.contains('products.write'))
+          onChanged: _refresh,
+          canWrite: permissions.contains('products.write'),
+        ),
+      ));
+    }
+    final canRecordOperations = permissions.any(
+      (permission) => {
+        'sales.write',
+        'purchases.write',
+        'expenses.write',
+      }.contains(permission),
+    );
+    if (!widget.demo &&
+        permissions.contains('products.read') &&
+        canRecordOperations) {
+      destinations.add((
+        key: 'quick_entry',
+        label: 'Saisie rapide',
+        icon: Icons.mic_none_outlined,
+        page: Center(
+          child: FilledButton.icon(
+            onPressed: _openQuickEntry,
+            icon: const Icon(Icons.mic),
+            label: const Text('Décrire ou dicter une opération'),
+          ),
+        ),
+      ));
+    }
+    if (!widget.demo && workspaceType == 'business') {
+      final token =
+          Supabase.instance.client.auth.currentSession?.accessToken ?? '';
+      destinations.add((
+        key: 'marketplace',
+        label: 'Marché',
+        icon: Icons.storefront_outlined,
+        page: MarketplacePage(
+          apiBase: _apiBase,
+          workspaceId: _workspace!['id'] as String,
+          accessToken: token,
+          canManageListings: permissions.contains('products.write'),
+          canManageDirectory: permissions.contains('workspace.settings.manage'),
+          workspaceName: _workspace!['name'] as String,
+        ),
       ));
     }
     if (permissions.contains('sales.read')) {
@@ -1239,7 +2361,7 @@ class _HomePageState extends State<HomePage> {
         key: 'sales',
         label: 'Ventes',
         icon: Icons.point_of_sale_outlined,
-        page: SalesPage(onChanged: _refresh)
+        page: SalesPage(onChanged: _refresh),
       ));
     }
     if (permissions.contains('purchases.read')) {
@@ -1247,7 +2369,7 @@ class _HomePageState extends State<HomePage> {
         key: 'purchases',
         label: 'Achats',
         icon: Icons.shopping_cart_outlined,
-        page: const PurchasesPage()
+        page: const PurchasesPage(),
       ));
     }
     if (permissions.contains('expenses.read')) {
@@ -1256,8 +2378,9 @@ class _HomePageState extends State<HomePage> {
         label: 'Dépenses',
         icon: Icons.receipt_long_outlined,
         page: ExpensesPage(
-            onChanged: _refresh,
-            canWrite: permissions.contains('expenses.write'))
+          onChanged: _refresh,
+          canWrite: permissions.contains('expenses.write'),
+        ),
       ));
     }
     if (canReadFinancialSummary) {
@@ -1265,7 +2388,7 @@ class _HomePageState extends State<HomePage> {
         key: 'reports',
         label: 'Rapports',
         icon: Icons.bar_chart_outlined,
-        page: const ReportsPage()
+        page: const ReportsPage(),
       ));
     }
     if (permissions.contains('subscriptions.read')) {
@@ -1274,7 +2397,9 @@ class _HomePageState extends State<HomePage> {
         label: 'Abonnement',
         icon: Icons.card_membership_outlined,
         page: SubscriptionPage(
-            demo: widget.demo, workspaceId: _workspace?['id'] as String?)
+          demo: widget.demo,
+          workspaceId: _workspace?['id'] as String?,
+        ),
       ));
     }
     if (!widget.demo && permissions.contains('workspace.members.read')) {
@@ -1283,186 +2408,310 @@ class _HomePageState extends State<HomePage> {
         label: 'Équipe',
         icon: Icons.groups_outlined,
         page: WorkspaceMembersPage(
-            workspaceId: _workspace!['id'] as String,
-            canManage: permissions.contains('workspace.members.manage'),
-            canAssignAdmin: _workspace!['owner'] == true)
+          workspaceId: _workspace!['id'] as String,
+          canManage: permissions.contains('workspace.members.manage'),
+          canAssignAdmin: _workspace!['owner'] == true,
+        ),
       ));
     }
     final selectedIndex = _tab < destinations.length ? _tab : 0;
     final activePage = destinations.isEmpty
         ? const Center(
-            child: Text('Aucune fonction n’est accessible pour ce rôle.'))
+            child: Text('Aucune fonction n’est accessible pour ce rôle.'),
+          )
         : destinations[selectedIndex].page;
     return Scaffold(
       drawer: Drawer(
-          child: SafeArea(
-              child: ListView(children: [
-        const ListTile(
-            title: Text('Menu principal'), subtitle: Text('GLUCK ONE')),
-        for (var index = 0; index < destinations.length; index++)
-          ListTile(
-            leading: Icon(destinations[index].icon),
-            title: Text(destinations[index].label),
-            selected: selectedIndex == index,
-            onTap: () {
-              setState(() => _tab = index);
-              Navigator.pop(context);
-            },
+        child: SafeArea(
+          child: ListView(
+            children: [
+              const ListTile(
+                title: Text('GLUCK ONE'),
+                subtitle: Text('Gestion simple de votre activité'),
+                isThreeLine: true,
+              ),
+              for (var index = 0; index < destinations.length; index++)
+                ListTile(
+                  leading: Icon(destinations[index].icon),
+                  title: Text(destinations[index].label),
+                  selected: selectedIndex == index,
+                  onTap: () {
+                    setState(() => _tab = index);
+                    Navigator.pop(context);
+                  },
+                ),
+              if (canOpenDomainTools)
+                ListTile(
+                  leading: const Icon(Icons.auto_awesome_mosaic_outlined),
+                  title: const Text('Outils métier'),
+                  subtitle: Text(domainLabel),
+                  onTap: () {
+                    Navigator.pop(context);
+                    _openDomainTools();
+                  },
+                ),
+              ListTile(
+                leading: const Icon(Icons.contrast),
+                title: const Text('Affichage'),
+                subtitle: Text(widget.displaySettings.preference.title),
+                onTap: () {
+                  Navigator.pop(context);
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) =>
+                          DisplaySettingsPage(settings: widget.displaySettings),
+                    ),
+                  );
+                },
+              ),
+              const Divider(),
+              ListTile(
+                leading: const Icon(Icons.support_agent),
+                title: const Text('Assistance et Support'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _openSupport();
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.account_circle_outlined),
+                title: const Text('Mon profil'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _showProfile();
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.privacy_tip_outlined),
+                title: const Text('Informations légales'),
+                onTap: () {
+                  Navigator.pop(context);
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const LegalDocumentsPage(),
+                    ),
+                  );
+                },
+              ),
+            ],
           ),
-        const Divider(),
-        ListTile(
-            leading: const Icon(Icons.support_agent),
-            title: const Text('Assistance et Support'),
-            onTap: () {
-              Navigator.pop(context);
-              _openSupport();
-            }),
-        ListTile(
-            leading: const Icon(Icons.account_circle_outlined),
-            title: const Text('Mon profil'),
-            onTap: () {
-              Navigator.pop(context);
-              _showProfile();
-            }),
-      ]))),
+        ),
+      ),
       appBar: AppBar(
-          title: Row(children: [
-            Image.asset('assets/logo.png',
-                width: 102, height: 46, fit: BoxFit.contain),
+        title: Row(
+          children: [
+            Image.asset(
+              'assets/logo.png',
+              width: compactPhone ? 80 : 102,
+              height: 46,
+              fit: BoxFit.contain,
+            ),
             const Spacer(),
             if (!widget.demo && _workspace != null)
               PopupMenuButton<String>(
-                  tooltip: 'Changer d’espace',
-                  onSelected: (value) {
-                    if (value == '__create__') {
-                      _createWorkspace();
-                    } else if (value == '__accept_invitation__') {
-                      _respondToInvitation(accept: true);
-                    } else if (value == '__reject_invitation__') {
-                      _respondToInvitation(accept: false);
-                    } else if (value == '__leave_workspace__') {
-                      _leaveWorkspace();
-                    } else {
-                      _selectWorkspace(value);
-                    }
-                  },
-                  itemBuilder: (context) => [
-                        ..._workspaces.map((item) => PopupMenuItem<String>(
-                            value: item['id'] as String,
-                            child: Text('${item['name']} — ${item['role']}'))),
-                        const PopupMenuDivider(),
-                        const PopupMenuItem<String>(
-                            value: '__accept_invitation__',
-                            child: Text('Accepter une invitation (code)')),
-                        const PopupMenuItem<String>(
-                            value: '__reject_invitation__',
-                            child: Text('Refuser une invitation (code)')),
-                        if (_workspace!['owner'] != true)
-                          const PopupMenuItem<String>(
-                              value: '__leave_workspace__',
-                              child: Text('Quitter cette entreprise')),
-                        const PopupMenuItem<String>(
-                            value: '__create__', child: Text('Créer un espace'))
-                      ],
-                  child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      child: Column(mainAxisSize: MainAxisSize.min, children: [
-                        Text(_workspace!['name'] as String,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                                fontSize: 12, fontWeight: FontWeight.w600)),
-                        Text(_workspace!['role'] as String,
-                            style: const TextStyle(fontSize: 10))
-                      ]))),
-            IconButton(
-                tooltip: 'Synchroniser',
-                onPressed: widget.demo
-                    ? null
-                    : () async {
-                        try {
-                          await LocalStore.instance.syncQueue();
-                          setState(() => _notice = 'Synchronisation terminée.');
-                        } catch (e) {
-                          setState(() => _notice = e.toString());
-                        }
-                        await _refresh();
-                      },
-                icon: const Icon(Icons.sync)),
-            IconButton(
-                tooltip: 'Assistance et support',
-                onPressed: _openSupport,
-                icon: const Icon(Icons.help_outline)),
-            PopupMenuButton<String>(
-                tooltip: 'Profil et compte',
+                tooltip: compactPhone
+                    ? 'Espace : ${_workspace!['name']} — changer d’espace'
+                    : 'Changer d’espace',
                 onSelected: (value) {
-                  if (value == 'profile') {
-                    _showProfile();
-                  } else if (value == 'support') {
-                    _openSupport();
-                  } else if (value == 'signout') {
-                    widget.onSignOut();
+                  if (value == '__create__') {
+                    _createWorkspace();
+                  } else if (value == '__accept_invitation__') {
+                    _respondToInvitation(accept: true);
+                  } else if (value == '__reject_invitation__') {
+                    _respondToInvitation(accept: false);
+                  } else if (value == '__leave_workspace__') {
+                    _leaveWorkspace();
+                  } else {
+                    _selectWorkspace(value);
                   }
                 },
-                itemBuilder: (_) => const [
-                      PopupMenuItem(
-                          value: 'profile',
-                          child: ListTile(
-                              leading: Icon(Icons.person_outline),
-                              title: Text('Mon profil'))),
-                      PopupMenuItem(
-                          value: 'support',
-                          child: ListTile(
-                              leading: Icon(Icons.support_agent),
-                              title: Text('Assistance et Support'))),
-                      PopupMenuDivider(),
-                      PopupMenuItem(
-                          value: 'signout',
-                          child: ListTile(
-                              leading: Icon(Icons.logout),
-                              title: Text('Déconnexion'))),
-                    ],
-                child: const Padding(
-                    padding: EdgeInsets.all(8),
-                    child: Icon(Icons.account_circle_outlined)))
-          ]),
-          bottom: widget.demo
-              ? const PreferredSize(
-                  preferredSize: Size.fromHeight(28),
-                  child: ColoredBox(
-                      color: Color(0xFFFFF1CC),
-                      child: SizedBox(
-                          height: 28,
-                          child: Center(
-                              child: Text(
-                                  'Démonstration locale — aucune donnée n’est synchronisée')))))
-              : null),
+                itemBuilder: (context) => [
+                  ..._workspaces.map(
+                    (item) => PopupMenuItem<String>(
+                      value: item['id'] as String,
+                      child: Text('${item['name']} — ${item['role']}'),
+                    ),
+                  ),
+                  const PopupMenuDivider(),
+                  const PopupMenuItem<String>(
+                    value: '__accept_invitation__',
+                    child: Text('Accepter une invitation (code)'),
+                  ),
+                  const PopupMenuItem<String>(
+                    value: '__reject_invitation__',
+                    child: Text('Refuser une invitation (code)'),
+                  ),
+                  if (_workspace!['owner'] != true)
+                    const PopupMenuItem<String>(
+                      value: '__leave_workspace__',
+                      child: Text('Quitter cette entreprise'),
+                    ),
+                  const PopupMenuItem<String>(
+                    value: '__create__',
+                    child: Text('Créer un espace'),
+                  ),
+                ],
+                child: compactPhone
+                    ? const Padding(
+                        padding: EdgeInsets.all(8),
+                        child: Icon(Icons.business_outlined),
+                      )
+                    : Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              _workspace!['name'] as String,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            Text(
+                              _workspace!['role'] as String,
+                              style: const TextStyle(fontSize: 10),
+                            ),
+                          ],
+                        ),
+                      ),
+              ),
+            IconButton(
+              tooltip: 'Synchroniser',
+              onPressed: widget.demo
+                  ? null
+                  : () async {
+                      try {
+                        await LocalStore.instance.syncQueue();
+                        setState(() => _notice = 'Synchronisation terminée.');
+                      } catch (e) {
+                        setState(() => _notice = e.toString());
+                      }
+                      await _refresh();
+                    },
+              icon: const Icon(Icons.sync),
+            ),
+            if (!compactPhone)
+              IconButton(
+                tooltip: 'Assistance et support',
+                onPressed: _openSupport,
+                icon: const Icon(Icons.help_outline),
+              ),
+            PopupMenuButton<String>(
+              tooltip: 'Profil et compte',
+              onSelected: (value) {
+                if (value == 'profile') {
+                  _showProfile();
+                } else if (value == 'support') {
+                  _openSupport();
+                } else if (value == 'signout') {
+                  widget.onSignOut();
+                }
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(
+                  value: 'profile',
+                  child: ListTile(
+                    leading: Icon(Icons.person_outline),
+                    title: Text('Mon profil'),
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'support',
+                  child: ListTile(
+                    leading: Icon(Icons.support_agent),
+                    title: Text('Assistance et Support'),
+                  ),
+                ),
+                PopupMenuDivider(),
+                PopupMenuItem(
+                  value: 'signout',
+                  child: ListTile(
+                    leading: Icon(Icons.logout),
+                    title: Text('Déconnexion'),
+                  ),
+                ),
+              ],
+              child: const Padding(
+                padding: EdgeInsets.all(8),
+                child: Icon(Icons.account_circle_outlined),
+              ),
+            ),
+          ],
+        ),
+        bottom: widget.demo
+            ? PreferredSize(
+                preferredSize: Size.fromHeight(compactPhone ? 48 : 28),
+                child: Builder(
+                  builder: (context) => ColoredBox(
+                    color: Theme.of(context).colorScheme.secondaryContainer,
+                    child: SizedBox(
+                      height: compactPhone ? 48 : 28,
+                      child: Center(
+                        child: Text(
+                          'Démonstration locale — aucune donnée n’est synchronisée',
+                          textAlign: TextAlign.center,
+                          maxLines: compactPhone ? 2 : 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.onSecondaryContainer,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              )
+            : null,
+      ),
       body: KeyedSubtree(
-          key: ValueKey(_workspace?['id'] ?? 'demo'), child: activePage),
+        key: ValueKey(_workspace?['id'] ?? 'demo'),
+        child: activePage,
+      ),
       bottomNavigationBar: destinations.isEmpty
           ? null
           : NavigationBar(
               selectedIndex: selectedIndex,
               onDestinationSelected: (value) => setState(() => _tab = value),
               destinations: destinations
-                  .map((item) => NavigationDestination(
-                      icon: Icon(item.icon), label: item.label))
-                  .toList()),
-      floatingActionButton: destinations.isNotEmpty &&
+                  .map(
+                    (item) => NavigationDestination(
+                      icon: Icon(item.icon),
+                      label: compactPhone && item.key == 'expenses'
+                          ? 'Dép.'
+                          : compactPhone && item.key == 'reports'
+                          ? 'Rap.'
+                          : useCompactNavigationLabels &&
+                                item.key == 'subscription'
+                          ? 'Abonn.'
+                          : item.label,
+                      tooltip: item.label,
+                    ),
+                  )
+                  .toList(),
+            ),
+      floatingActionButton:
+          destinations.isNotEmpty &&
               destinations[selectedIndex].key == 'sales' &&
               permissions.contains('sales.write')
           ? FloatingActionButton.extended(
               onPressed: () => _saleDialog(context),
               icon: const Icon(Icons.add),
-              label: const Text('Nouvelle vente'))
+              label: const Text('Nouvelle vente'),
+            )
           : destinations.isNotEmpty &&
-                  destinations[selectedIndex].key == 'purchases' &&
-                  permissions.contains('purchases.write')
-              ? FloatingActionButton.extended(
-                  onPressed: () => _purchaseDialog(context),
-                  icon: const Icon(Icons.add),
-                  label: const Text('Nouvel achat'))
-              : null,
+                destinations[selectedIndex].key == 'purchases' &&
+                permissions.contains('purchases.write')
+          ? FloatingActionButton.extended(
+              onPressed: () => _purchaseDialog(context),
+              icon: const Icon(Icons.add),
+              label: const Text('Nouvel achat'),
+            )
+          : null,
     );
   }
 
@@ -1476,7 +2725,8 @@ class _HomePageState extends State<HomePage> {
     String selected = products.first['id'] as String;
     final quantity = TextEditingController(text: '1');
     final unitCost = TextEditingController(
-        text: (products.first['purchase_price'] as int).toString());
+      text: (products.first['purchase_price'] as int).toString(),
+    );
     final paid = TextEditingController();
     final supplier = TextEditingController();
     await showDialog<void>(
@@ -1484,27 +2734,30 @@ class _HomePageState extends State<HomePage> {
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, refresh) => AlertDialog(
           title: const Text('Enregistrer un achat'),
-          content: SizedBox(
-            width: 420,
+          content: ResponsiveDialogBody(
+            maxWidth: 420,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 DropdownButtonFormField<String>(
                   initialValue: selected,
                   items: products
-                      .map((product) => DropdownMenuItem(
-                            value: product['id'] as String,
-                            child: Text(product['name'] as String),
-                          ))
+                      .map(
+                        (product) => DropdownMenuItem(
+                          value: product['id'] as String,
+                          child: Text(product['name'] as String),
+                        ),
+                      )
                       .toList(),
                   onChanged: (value) {
                     if (value != null) {
                       refresh(() {
                         selected = value;
-                        final product =
-                            products.firstWhere((row) => row['id'] == value);
-                        unitCost.text =
-                            (product['purchase_price'] as int).toString();
+                        final product = products.firstWhere(
+                          (row) => row['id'] == value,
+                        );
+                        unitCost.text = (product['purchase_price'] as int)
+                            .toString();
                       });
                     }
                   },
@@ -1513,25 +2766,29 @@ class _HomePageState extends State<HomePage> {
                 TextField(
                   controller: supplier,
                   decoration: const InputDecoration(
-                      labelText: 'Fournisseur (facultatif)'),
+                    labelText: 'Fournisseur (facultatif)',
+                  ),
                 ),
                 TextField(
                   controller: quantity,
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(
-                      labelText: 'Quantité (maximum 3 décimales)'),
+                    labelText: 'Quantité (maximum 3 décimales)',
+                  ),
                 ),
                 TextField(
                   controller: unitCost,
                   keyboardType: TextInputType.number,
-                  decoration:
-                      const InputDecoration(labelText: 'Coût unitaire en FCFA'),
+                  decoration: const InputDecoration(
+                    labelText: 'Coût unitaire en FCFA',
+                  ),
                 ),
                 TextField(
                   controller: paid,
                   keyboardType: TextInputType.number,
-                  decoration:
-                      const InputDecoration(labelText: 'Montant payé en FCFA'),
+                  decoration: const InputDecoration(
+                    labelText: 'Montant payé en FCFA',
+                  ),
                 ),
               ],
             ),
@@ -1554,8 +2811,9 @@ class _HomePageState extends State<HomePage> {
                     productId: selected,
                     quantity: qty,
                     unitCost: cost,
-                    paid:
-                        paid.text.trim().isEmpty ? total : int.parse(paid.text),
+                    paid: paid.text.trim().isEmpty
+                        ? total
+                        : int.parse(paid.text),
                     supplier: supplier.text,
                   );
                   if (!dialogContext.mounted) return;
@@ -1563,8 +2821,10 @@ class _HomePageState extends State<HomePage> {
                   await _refresh();
                   if (mounted) {
                     final productName = product['name'] as String;
-                    setState(() => _notice =
-                        'Achat enregistré; stock mis à jour pour $productName.');
+                    setState(
+                      () => _notice =
+                          'Achat enregistré; stock mis à jour pour $productName.',
+                    );
                   }
                 } catch (error) {
                   if (mounted) setState(() => _notice = error.toString());
@@ -1592,95 +2852,111 @@ class _HomePageState extends State<HomePage> {
     final due = TextEditingController();
     final form = GlobalKey<FormState>();
     await showDialog<void>(
-        context: context,
-        builder: (dialogContext) => StatefulBuilder(
-            builder: (context, refresh) => AlertDialog(
-                    title: const Text('Enregistrer une vente'),
-                    content: SizedBox(
-                        width: 420,
-                        child: Form(
-                            key: form,
-                            child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  DropdownButtonFormField<String>(
-                                      initialValue: selected,
-                                      items: products
-                                          .map((x) => DropdownMenuItem(
-                                              value: x['id'] as String,
-                                              child: Text(
-                                                  '${x['name']} (${LocalStore.fromMilli(x['stock_milli'] as int)})')))
-                                          .toList(),
-                                      onChanged: (v) {
-                                        if (v != null) {
-                                          refresh(() => selected = v);
-                                        }
-                                      },
-                                      decoration: const InputDecoration(
-                                          labelText: 'Produit')),
-                                  TextFormField(
-                                      controller: quantity,
-                                      decoration: const InputDecoration(
-                                          labelText: 'Quantité'),
-                                      keyboardType: TextInputType.number),
-                                  TextFormField(
-                                      controller: paid,
-                                      decoration: const InputDecoration(
-                                          labelText: 'Montant reçu (FCFA)'),
-                                      keyboardType: TextInputType.number),
-                                  TextField(
-                                      controller: customer,
-                                      decoration: const InputDecoration(
-                                          labelText: 'Client (si crédit)')),
-                                  TextField(
-                                      controller: due,
-                                      decoration: const InputDecoration(
-                                          labelText:
-                                              'Échéance (AAAA-MM-JJ, si crédit)')),
-                                ]))),
-                    actions: [
-                      TextButton(
-                          onPressed: () => Navigator.pop(dialogContext),
-                          child: const Text('Annuler')),
-                      FilledButton(
-                          onPressed: () async {
-                            try {
-                              final product = products
-                                  .firstWhere((x) => x['id'] == selected);
-                              final qty = LocalStore.toMilli(quantity.text);
-                              final price = product['retail_price'] as int;
-                              final total = calculateLineTotal(qty, price);
-                              await LocalStore.instance.addSale(
-                                  productId: selected,
-                                  quantity: qty,
-                                  unitPrice: price,
-                                  paid: int.tryParse(paid.text) ?? total,
-                                  paymentMethod: 'cash',
-                                  customer: customer.text.isEmpty
-                                      ? null
-                                      : customer.text,
-                                  dueDate: due.text.isEmpty
-                                      ? null
-                                      : '${due.text}T00:00:00Z');
-                              if (dialogContext.mounted) {
-                                Navigator.pop(dialogContext);
-                              }
-                              await _refresh();
-                            } catch (e) {
-                              setState(() => _notice = e.toString());
-                            }
-                          },
-                          child: const Text('Confirmer la vente'))
-                    ])));
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, refresh) => AlertDialog(
+          title: const Text('Enregistrer une vente'),
+          content: ResponsiveDialogBody(
+            maxWidth: 420,
+            child: Form(
+              key: form,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  DropdownButtonFormField<String>(
+                    initialValue: selected,
+                    items: products
+                        .map(
+                          (x) => DropdownMenuItem(
+                            value: x['id'] as String,
+                            child: Text(
+                              '${x['name']} (${LocalStore.fromMilli(x['stock_milli'] as int)})',
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) {
+                        refresh(() => selected = v);
+                      }
+                    },
+                    decoration: const InputDecoration(labelText: 'Produit'),
+                  ),
+                  TextFormField(
+                    controller: quantity,
+                    decoration: const InputDecoration(labelText: 'Quantité'),
+                    keyboardType: TextInputType.number,
+                  ),
+                  TextFormField(
+                    controller: paid,
+                    decoration: const InputDecoration(
+                      labelText: 'Montant reçu (FCFA)',
+                    ),
+                    keyboardType: TextInputType.number,
+                  ),
+                  TextField(
+                    controller: customer,
+                    decoration: const InputDecoration(
+                      labelText: 'Client (si crédit)',
+                    ),
+                  ),
+                  TextField(
+                    controller: due,
+                    decoration: const InputDecoration(
+                      labelText: 'Échéance (AAAA-MM-JJ, si crédit)',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Annuler'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                try {
+                  final product = products.firstWhere(
+                    (x) => x['id'] == selected,
+                  );
+                  final qty = LocalStore.toMilli(quantity.text);
+                  final price = product['retail_price'] as int;
+                  final total = calculateLineTotal(qty, price);
+                  await LocalStore.instance.addSale(
+                    productId: selected,
+                    quantity: qty,
+                    unitPrice: price,
+                    paid: int.tryParse(paid.text) ?? total,
+                    paymentMethod: 'cash',
+                    customer: customer.text.isEmpty ? null : customer.text,
+                    dueDate: due.text.isEmpty ? null : '${due.text}T00:00:00Z',
+                  );
+                  if (dialogContext.mounted) {
+                    Navigator.pop(dialogContext);
+                  }
+                  await _refresh();
+                } catch (e) {
+                  setState(() => _notice = e.toString());
+                }
+              },
+              child: const Text('Confirmer la vente'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 
 class WorkspaceMembersPage extends StatefulWidget {
-  const WorkspaceMembersPage(
-      {required this.workspaceId,
-      required this.canManage,
-      required this.canAssignAdmin,
-      super.key});
+  const WorkspaceMembersPage({
+    required this.workspaceId,
+    required this.canManage,
+    required this.canAssignAdmin,
+    super.key,
+  });
   final String workspaceId;
   final bool canManage;
   final bool canAssignAdmin;
@@ -1704,30 +2980,36 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
     return {
       'Authorization': 'Bearer $token',
       if (json) 'Content-Type': 'application/json',
-      'X-Workspace-ID': widget.workspaceId
+      'X-Workspace-ID': widget.workspaceId,
     };
   }
 
-  Future<dynamic> _request(String path,
-      {String method = 'GET', Object? body}) async {
+  Future<dynamic> _request(
+    String path, {
+    String method = 'GET',
+    Object? body,
+  }) async {
     final headers = await _headers(json: body != null);
     final uri = Uri.parse('$_base/api/v1$path');
     final response = method == 'GET'
         ? await http.get(uri, headers: headers)
         : method == 'POST'
-            ? await http.post(uri,
-                headers: headers, body: body == null ? null : jsonEncode(body))
-            : method == 'PATCH'
-                ? await http.patch(uri,
-                    headers: headers, body: jsonEncode(body))
-                : await http.delete(uri, headers: headers);
+        ? await http.post(
+            uri,
+            headers: headers,
+            body: body == null ? null : jsonEncode(body),
+          )
+        : method == 'PATCH'
+        ? await http.patch(uri, headers: headers, body: jsonEncode(body))
+        : await http.delete(uri, headers: headers);
     if (response.statusCode == 204) return null;
     final decoded = response.body.isEmpty ? null : jsonDecode(response.body);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       final detail = decoded is Map ? decoded['detail'] : null;
       final message = detail is Map ? detail['message'] : detail;
       throw StateError(
-          (message ?? 'Requête refusée (${response.statusCode}).').toString());
+        (message ?? 'Requête refusée (${response.statusCode}).').toString(),
+      );
     }
     return decoded;
   }
@@ -1747,8 +3029,9 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
     }
     try {
       final seats = await _request('/workspaces/${widget.workspaceId}/seats');
-      final members =
-          await _request('/workspaces/${widget.workspaceId}/members');
+      final members = await _request(
+        '/workspaces/${widget.workspaceId}/members',
+      );
       final invitations = widget.canManage
           ? await _request('/workspaces/${widget.workspaceId}/invitations')
           : <dynamic>[];
@@ -1779,106 +3062,132 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
             'seller',
             'stock_manager',
             'member',
-            'viewer'
+            'viewer',
           ]
         : const ['cashier', 'seller', 'stock_manager', 'member', 'viewer'];
     var role = roles.contains('seller') ? 'seller' : roles.first;
     final form = GlobalKey<FormState>();
     final payload = await showDialog<Map<String, String>>(
-        context: context,
-        builder: (dialogContext) => StatefulBuilder(
-            builder: (context, refresh) => AlertDialog(
-                  title: const Text('Inviter un membre'),
-                  content: SizedBox(
-                      width: 420,
-                      child: Form(
-                          key: form,
-                          child:
-                              Column(mainAxisSize: MainAxisSize.min, children: [
-                            TextFormField(
-                                controller: phone,
-                                keyboardType: TextInputType.phone,
-                                decoration: const InputDecoration(
-                                    labelText:
-                                        'Téléphone international (+226…)'),
-                                validator: (value) => value == null ||
-                                        !RegExp(r'^\+[1-9][0-9]{7,14}$')
-                                            .hasMatch(value.trim())
-                                    ? 'Saisissez un numéro au format international.'
-                                    : null),
-                            DropdownButtonFormField<String>(
-                                initialValue: role,
-                                decoration: const InputDecoration(
-                                    labelText: 'Rôle dans cette entreprise'),
-                                items: roles
-                                    .map((item) => DropdownMenuItem(
-                                        value: item, child: Text(item)))
-                                    .toList(),
-                                onChanged: (value) {
-                                  if (value != null) {
-                                    refresh(() => role = value);
-                                  }
-                                }),
-                            const Padding(
-                                padding: EdgeInsets.only(top: 10),
-                                child: Text(
-                                    'Aucun SMS/e-mail n’est envoyé. Vous recevrez un code à partager manuellement. Le membre doit se connecter avec le numéro invité.',
-                                    style: TextStyle(fontSize: 12))),
-                          ]))),
-                  actions: [
-                    TextButton(
-                        onPressed: () => Navigator.pop(dialogContext),
-                        child: const Text('Annuler')),
-                    FilledButton(
-                        onPressed: () {
-                          if (form.currentState!.validate()) {
-                            Navigator.pop(dialogContext, {
-                              'phone_number': phone.text.trim(),
-                              'role': role
-                            });
-                          }
-                        },
-                        child: const Text('Créer le code'))
-                  ],
-                )));
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, refresh) => AlertDialog(
+          title: const Text('Inviter un membre'),
+          content: ResponsiveDialogBody(
+            maxWidth: 420,
+            child: Form(
+              key: form,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextFormField(
+                    controller: phone,
+                    keyboardType: TextInputType.phone,
+                    decoration: const InputDecoration(
+                      labelText: 'Téléphone international (+226…)',
+                    ),
+                    validator: (value) =>
+                        value == null ||
+                            !RegExp(
+                              r'^\+[1-9][0-9]{7,14}$',
+                            ).hasMatch(value.trim())
+                        ? 'Saisissez un numéro au format international.'
+                        : null,
+                  ),
+                  DropdownButtonFormField<String>(
+                    initialValue: role,
+                    decoration: const InputDecoration(
+                      labelText: 'Rôle dans cette entreprise',
+                    ),
+                    items: roles
+                        .map(
+                          (item) =>
+                              DropdownMenuItem(value: item, child: Text(item)),
+                        )
+                        .toList(),
+                    onChanged: (value) {
+                      if (value != null) {
+                        refresh(() => role = value);
+                      }
+                    },
+                  ),
+                  const Padding(
+                    padding: EdgeInsets.only(top: 10),
+                    child: Text(
+                      'Aucun SMS/e-mail n’est envoyé. Vous recevrez un code à partager manuellement. Le membre doit se connecter avec le numéro invité.',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Annuler'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (form.currentState!.validate()) {
+                  Navigator.pop(dialogContext, {
+                    'phone_number': phone.text.trim(),
+                    'role': role,
+                  });
+                }
+              },
+              child: const Text('Créer le code'),
+            ),
+          ],
+        ),
+      ),
+    );
     phone.dispose();
     if (payload == null || !mounted) return;
     try {
-      final invite = Map<String, dynamic>.from(await _request(
+      final invite = Map<String, dynamic>.from(
+        await _request(
           '/workspaces/${widget.workspaceId}/invitations',
           method: 'POST',
-          body: payload));
+          body: payload,
+        ),
+      );
       final token = invite['token'] as String;
-      final message = 'Invitation GLUCK ONE pour ${invite['role']}. '
+      final message =
+          'Invitation GLUCK ONE pour ${invite['role']}. '
           'Connectez-vous à GLUCK ONE avec ${invite['phone_number']}, choisissez « Saisir un code d’invitation » '
           'dans le menu des espaces et saisissez : $token';
       if (!mounted) return;
       await showDialog<void>(
-          context: context,
-          builder: (dialogContext) => AlertDialog(
-                title:
-                    const Text('Code d’invitation à partager une seule fois'),
-                content: SizedBox(width: 480, child: SelectableText(message)),
-                actions: [
-                  TextButton(
-                      onPressed: () => Navigator.pop(dialogContext),
-                      child: const Text('Fermer')),
-                  FilledButton.icon(
-                      onPressed: () async {
-                        await Clipboard.setData(ClipboardData(text: message));
-                        if (dialogContext.mounted) Navigator.pop(dialogContext);
-                        if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                                content: Text(
-                                    'Message copié; il n’a pas été envoyé.')),
-                          );
-                        }
-                      },
-                      icon: const Icon(Icons.copy),
-                      label: const Text('Copier le message'))
-                ],
-              ));
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Code d’invitation à partager une seule fois'),
+          content: ResponsiveDialogBody(
+            maxWidth: 480,
+            child: SelectableText(message),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Fermer'),
+            ),
+            FilledButton.icon(
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: message));
+                if (dialogContext.mounted) Navigator.pop(dialogContext);
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Message copié; il n’a pas été envoyé.'),
+                    ),
+                  );
+                }
+              },
+              icon: const Icon(Icons.copy),
+              label: const Text('Copier le message'),
+            ),
+          ],
+        ),
+      );
       await _load();
     } catch (error) {
       if (mounted) {
@@ -1891,18 +3200,24 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
 
   Future<void> _renew(Map<String, dynamic> invitation) async {
     try {
-      final renewed = Map<String, dynamic>.from(await _request(
+      final renewed = Map<String, dynamic>.from(
+        await _request(
           '/workspaces/${widget.workspaceId}/invitations/${invitation['id']}/renew',
-          method: 'POST'));
+          method: 'POST',
+        ),
+      );
       final message =
           'Invitation GLUCK ONE pour ${renewed['role']}. Connectez-vous avec '
           '${renewed['phone_number']}, puis saisissez ce nouveau code dans le menu des espaces : ${renewed['token']}';
       await Clipboard.setData(ClipboardData(text: message));
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text(
-              'Nouveau code copié; l’ancien est invalide. Le message n’a pas été envoyé.'),
-        ));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Nouveau code copié; l’ancien est invalide. Le message n’a pas été envoyé.',
+            ),
+          ),
+        );
       }
       await _load();
     } catch (error) {
@@ -1914,8 +3229,11 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
     }
   }
 
-  Future<void> _mutate(String path,
-      {required String method, Object? body}) async {
+  Future<void> _mutate(
+    String path, {
+    required String method,
+    Object? body,
+  }) async {
     try {
       await _request(path, method: method, body: body);
       await _load();
@@ -1933,68 +3251,89 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
     if (_loading) return const Center(child: CircularProgressIndicator());
     if (_error != null) {
       return Center(
-          child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                Text(_error!),
-                const SizedBox(height: 12),
-                FilledButton(onPressed: _load, child: const Text('Réessayer'))
-              ])));
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(_error!),
+              const SizedBox(height: 12),
+              FilledButton(onPressed: _load, child: const Text('Réessayer')),
+            ],
+          ),
+        ),
+      );
     }
     final limit = _seats?['limit'];
     final count = _seats?['used'] ?? 0;
     return RefreshIndicator(
-        onRefresh: _load,
-        child: ListView(padding: const EdgeInsets.all(16), children: [
+      onRefresh: _load,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
           Card(
-              child: ListTile(
-                  leading: const Icon(Icons.groups_outlined),
-                  title: const Text('Membres et sièges'),
-                  subtitle: Text(limit == null
-                      ? '$count membre(s) · quota non configuré; invitations bloquées'
-                      : '$count / $limit siège(s) utilisés'),
-                  trailing: widget.canManage
-                      ? IconButton(
-                          tooltip: 'Inviter un membre',
-                          icon: const Icon(Icons.person_add_alt_1),
-                          onPressed: _createInvitation)
-                      : null)),
+            child: ListTile(
+              leading: const Icon(Icons.groups_outlined),
+              title: const Text('Membres et sièges'),
+              subtitle: Text(
+                limit == null
+                    ? '$count membre(s) · quota non configuré; invitations bloquées'
+                    : '$count / $limit siège(s) utilisés',
+              ),
+              trailing: widget.canManage
+                  ? IconButton(
+                      tooltip: 'Inviter un membre',
+                      icon: const Icon(Icons.person_add_alt_1),
+                      onPressed: _createInvitation,
+                    )
+                  : null,
+            ),
+          ),
           if (_seats?['status'] == 'unconfigured')
             const Padding(
-                padding: EdgeInsets.all(8),
-                child: Text(
-                    'Avant d’ouvrir les invitations, le propriétaire doit valider le plafond de chaque formule et préciser si le propriétaire compte dans ce plafond.',
-                    style: TextStyle(color: Colors.deepOrange))),
+              padding: EdgeInsets.all(8),
+              child: Text(
+                'Avant d’ouvrir les invitations, le propriétaire doit valider le plafond de chaque formule et préciser si le propriétaire compte dans ce plafond.',
+                style: TextStyle(color: Colors.deepOrange),
+              ),
+            ),
           const SizedBox(height: 8),
           Text('Membres', style: Theme.of(context).textTheme.titleLarge),
           if (_members.isEmpty)
             const Card(
-                child: ListTile(title: Text('Aucun membre répertorié.'))),
-          ..._members.map((member) => Card(
+              child: ListTile(title: Text('Aucun membre répertorié.')),
+            ),
+          ..._members.map(
+            (member) => Card(
               child: ListTile(
-                  leading:
-                      const CircleAvatar(child: Icon(Icons.person_outline)),
-                  title: Text(
-                      (member['full_name'] as String?)?.isNotEmpty == true
-                          ? member['full_name'] as String
-                          : (member['phone_number'] as String? ??
-                              member['user_id'] as String)),
-                  subtitle: Text('${member['role']} · ${member['status']}'),
-                  trailing: widget.canManage &&
-                          member['is_owner'] != true &&
-                          member['status'] == 'active'
-                      ? PopupMenuButton<String>(onSelected: (action) {
+                leading: const CircleAvatar(child: Icon(Icons.person_outline)),
+                title: Text(
+                  (member['full_name'] as String?)?.isNotEmpty == true
+                      ? member['full_name'] as String
+                      : (member['phone_number'] as String? ??
+                            member['user_id'] as String),
+                ),
+                subtitle: Text('${member['role']} · ${member['status']}'),
+                trailing:
+                    widget.canManage &&
+                        member['is_owner'] != true &&
+                        member['status'] == 'active'
+                    ? PopupMenuButton<String>(
+                        onSelected: (action) {
                           if (action == '__remove__') {
                             _mutate(
-                                '/workspaces/${widget.workspaceId}/members/${member['id']}',
-                                method: 'DELETE');
+                              '/workspaces/${widget.workspaceId}/members/${member['id']}',
+                              method: 'DELETE',
+                            );
                           } else {
                             _mutate(
-                                '/workspaces/${widget.workspaceId}/members/${member['id']}',
-                                method: 'PATCH',
-                                body: {'role': action});
+                              '/workspaces/${widget.workspaceId}/members/${member['id']}',
+                              method: 'PATCH',
+                              body: {'role': action},
+                            );
                           }
-                        }, itemBuilder: (_) {
+                        },
+                        itemBuilder: (_) {
                           final roles = widget.canAssignAdmin
                               ? [
                                   'admin',
@@ -2003,191 +3342,305 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
                                   'seller',
                                   'stock_manager',
                                   'member',
-                                  'viewer'
+                                  'viewer',
                                 ]
                               : [
                                   'cashier',
                                   'seller',
                                   'stock_manager',
                                   'member',
-                                  'viewer'
+                                  'viewer',
                                 ];
                           return [
                             ...roles
                                 .where((item) => item != member['role'])
-                                .map((item) => PopupMenuItem(
-                                    value: item, child: Text('Rôle : $item'))),
+                                .map(
+                                  (item) => PopupMenuItem(
+                                    value: item,
+                                    child: Text('Rôle : $item'),
+                                  ),
+                                ),
                             const PopupMenuDivider(),
                             const PopupMenuItem(
-                                value: '__remove__',
-                                child: Text('Retirer de l’entreprise'))
+                              value: '__remove__',
+                              child: Text('Retirer de l’entreprise'),
+                            ),
                           ];
-                        })
-                      : null))),
+                        },
+                      )
+                    : null,
+              ),
+            ),
+          ),
           if (widget.canManage) ...[
             const SizedBox(height: 12),
             Text('Invitations', style: Theme.of(context).textTheme.titleLarge),
             if (_invitations.isEmpty)
               const Card(child: ListTile(title: Text('Aucune invitation.'))),
-            ..._invitations.map((invitation) => Card(
+            ..._invitations.map(
+              (invitation) => Card(
                 child: ListTile(
-                    leading: Icon(invitation['status'] == 'pending'
+                  leading: Icon(
+                    invitation['status'] == 'pending'
                         ? Icons.mail_outline
-                        : Icons.mark_email_read_outlined),
-                    title: Text(invitation['phone_number'] as String? ??
-                        'Téléphone non renseigné'),
-                    subtitle: Text(
-                        '${invitation['role']} · ${invitation['status']} · expiration ${invitation['expires_at']}'),
-                    trailing: invitation['status'] == 'pending' ||
-                            invitation['status'] == 'expired'
-                        ? PopupMenuButton<String>(
-                            onSelected: (action) {
-                              if (action == 'renew') {
-                                _renew(invitation);
-                              } else {
-                                _mutate(
-                                    '/workspaces/${widget.workspaceId}/invitations/${invitation['id']}',
-                                    method: 'DELETE');
-                              }
-                            },
-                            itemBuilder: (_) => [
-                                  const PopupMenuItem(
-                                      value: 'renew',
-                                      child:
-                                          Text('Renouveler et copier le code')),
-                                  if (invitation['status'] == 'pending')
-                                    const PopupMenuItem(
-                                        value: 'revoke',
-                                        child: Text('Révoquer'))
-                                ])
-                        : null))),
+                        : Icons.mark_email_read_outlined,
+                  ),
+                  title: Text(
+                    invitation['phone_number'] as String? ??
+                        'Téléphone non renseigné',
+                  ),
+                  subtitle: Text(
+                    '${invitation['role']} · ${invitation['status']} · expiration ${invitation['expires_at']}',
+                  ),
+                  trailing:
+                      invitation['status'] == 'pending' ||
+                          invitation['status'] == 'expired'
+                      ? PopupMenuButton<String>(
+                          onSelected: (action) {
+                            if (action == 'renew') {
+                              _renew(invitation);
+                            } else {
+                              _mutate(
+                                '/workspaces/${widget.workspaceId}/invitations/${invitation['id']}',
+                                method: 'DELETE',
+                              );
+                            }
+                          },
+                          itemBuilder: (_) => [
+                            const PopupMenuItem(
+                              value: 'renew',
+                              child: Text('Renouveler et copier le code'),
+                            ),
+                            if (invitation['status'] == 'pending')
+                              const PopupMenuItem(
+                                value: 'revoke',
+                                child: Text('Révoquer'),
+                              ),
+                          ],
+                        )
+                      : null,
+                ),
+              ),
+            ),
           ],
-        ]));
+        ],
+      ),
+    );
   }
 }
 
 class DashboardPage extends StatelessWidget {
-  const DashboardPage({this.notice, super.key});
+  const DashboardPage({
+    this.notice,
+    this.summaryFuture,
+    this.pendingCountFuture,
+    this.productsFuture,
+    super.key,
+  });
   final String? notice;
+  final Future<Map<String, int>>? summaryFuture;
+  final Future<int>? pendingCountFuture;
+  final Future<List<Map<String, Object?>>>? productsFuture;
   @override
   Widget build(BuildContext context) => FutureBuilder<Map<String, int>>(
-      future: LocalStore.instance.dailySummary(),
-      builder: (context, snapshot) {
-        final data = snapshot.data ?? {};
-        return ListView(padding: const EdgeInsets.all(20), children: [
-          Text('Bonjour 👋',
-              style: Theme.of(context)
-                  .textTheme
-                  .headlineMedium
-                  ?.copyWith(color: _brandGreen, fontWeight: FontWeight.bold)),
+    future: summaryFuture ?? LocalStore.instance.dailySummary(),
+    builder: (context, snapshot) {
+      final data = snapshot.data ?? {};
+      return ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          Text(
+            'Bonjour 👋',
+            style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+              color: Theme.of(context).colorScheme.primary,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
           const Text('Voici les chiffres de votre commerce aujourd’hui.'),
           if (notice != null)
             Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child:
-                    Text(notice!, style: const TextStyle(color: _brandGreen))),
+              padding: const EdgeInsets.only(top: 12),
+              child: Text(
+                notice!,
+                style: TextStyle(color: Theme.of(context).colorScheme.primary),
+              ),
+            ),
           const SizedBox(height: 16),
-          FutureBuilder<int>(
-              future: LocalStore.instance.pendingCount(),
-              builder: (_, pending) => _MetricCard(
-                  title: 'À synchroniser',
-                  value: '${pending.data ?? 0}',
-                  icon: Icons.cloud_upload_outlined,
-                  color: _brandGold)),
-          Wrap(spacing: 12, runSpacing: 12, children: [
-            _MetricCard(
-                title: 'Chiffre d’affaires',
-                value: _money(data['revenue'] ?? 0),
-                icon: Icons.trending_up,
-                color: _growthGreen),
-            _MetricCard(
-                title: 'Argent reçu',
-                value: _money(data['cash_received'] ?? 0),
-                icon: Icons.payments_outlined,
-                color: _brandGreen),
-            _MetricCard(
-                title: 'Créances créées',
-                value: _money(data['receivables'] ?? 0),
-                icon: Icons.person_outline,
-                color: _orange),
-            _MetricCard(
-                title: 'Dépenses',
-                value: _money(data['expenses'] ?? 0),
-                icon: Icons.receipt_long,
-                color: Colors.redAccent),
-            _MetricCard(
-                title: 'Marge brute estimée',
-                value: _money(data['gross_profit'] ?? 0),
-                icon: Icons.show_chart,
-                color: _brandGreen),
-            _MetricCard(
-                title: 'Bénéfice estimé',
-                value: _money(data['estimated_profit'] ?? 0),
-                icon: Icons.savings_outlined,
-                color: _growthGreen),
-          ]),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final columns = constraints.maxWidth >= 760
+                  ? 3
+                  : constraints.maxWidth >= 560
+                  ? 2
+                  : 1;
+              const spacing = 12.0;
+              final metricWidth =
+                  (constraints.maxWidth - spacing * (columns - 1)) / columns;
+              return Wrap(
+                spacing: spacing,
+                runSpacing: spacing,
+                children: [
+                  SizedBox(
+                    width: constraints.maxWidth,
+                    child: FutureBuilder<int>(
+                      future:
+                          pendingCountFuture ??
+                          LocalStore.instance.pendingCount(),
+                      builder: (_, pending) => _MetricCard(
+                        title: 'À synchroniser',
+                        value: '${pending.data ?? 0}',
+                        icon: Icons.cloud_upload_outlined,
+                        color: _brandGold,
+                      ),
+                    ),
+                  ),
+                  SizedBox(
+                    width: metricWidth,
+                    child: _MetricCard(
+                      title: 'Chiffre d’affaires',
+                      value: _money(data['revenue'] ?? 0),
+                      icon: Icons.trending_up,
+                      color: _growthGreen,
+                    ),
+                  ),
+                  SizedBox(
+                    width: metricWidth,
+                    child: _MetricCard(
+                      title: 'Argent reçu',
+                      value: _money(data['cash_received'] ?? 0),
+                      icon: Icons.payments_outlined,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                  ),
+                  SizedBox(
+                    width: metricWidth,
+                    child: _MetricCard(
+                      title: 'Créances créées',
+                      value: _money(data['receivables'] ?? 0),
+                      icon: Icons.person_outline,
+                      color: _orange,
+                    ),
+                  ),
+                  SizedBox(
+                    width: metricWidth,
+                    child: _MetricCard(
+                      title: 'Dépenses',
+                      value: _money(data['expenses'] ?? 0),
+                      icon: Icons.receipt_long,
+                      color: Colors.redAccent,
+                    ),
+                  ),
+                  SizedBox(
+                    width: metricWidth,
+                    child: _MetricCard(
+                      title: 'Marge brute estimée',
+                      value: _money(data['gross_profit'] ?? 0),
+                      icon: Icons.show_chart,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                  ),
+                  SizedBox(
+                    width: metricWidth,
+                    child: _MetricCard(
+                      title: 'Bénéfice estimé',
+                      value: _money(data['estimated_profit'] ?? 0),
+                      icon: Icons.savings_outlined,
+                      color: _growthGreen,
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
           const SizedBox(height: 12),
           Card(
-              child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Text(
-                      'Trésorerie nette du jour : ${_money(data['cash_net_flow'] ?? 0)}\nC’est le mouvement de trésorerie enregistré aujourd’hui, pas le solde total en caisse.',
-                      style: const TextStyle(height: 1.5)))),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(
+                'Trésorerie nette du jour : ${_money(data['cash_net_flow'] ?? 0)}\nC’est le mouvement de trésorerie enregistré aujourd’hui, pas le solde total en caisse.',
+                style: const TextStyle(height: 1.5),
+              ),
+            ),
+          ),
           const SizedBox(height: 12),
           Card(
-              child: ListTile(
-                  leading: const Icon(Icons.inventory_2_outlined,
-                      color: _brandGreen),
-                  title: const Text('Produits en stock'),
-                  trailing: FutureBuilder<List<Map<String, Object?>>>(
-                      future: LocalStore.instance.products(),
-                      builder: (_, value) =>
-                          Text('${value.data?.length ?? 0}')))),
-          Text('Les estimations dépendent des coûts d’achat saisis.',
-              style: Theme.of(context).textTheme.bodySmall),
-        ]);
-      });
+            child: ListTile(
+              leading: Icon(
+                Icons.inventory_2_outlined,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+              title: const Text('Produits en stock'),
+              trailing: FutureBuilder<List<Map<String, Object?>>>(
+                future: productsFuture ?? LocalStore.instance.products(),
+                builder: (_, value) => Text('${value.data?.length ?? 0}'),
+              ),
+            ),
+          ),
+          Text(
+            'Les estimations dépendent des coûts d’achat saisis.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
+      );
+    },
+  );
 }
 
 class _MetricCard extends StatelessWidget {
-  const _MetricCard(
-      {required this.title,
-      required this.value,
-      required this.icon,
-      required this.color});
+  const _MetricCard({
+    required this.title,
+    required this.value,
+    required this.icon,
+    required this.color,
+  });
   final String title, value;
   final IconData icon;
   final Color color;
   @override
-  Widget build(BuildContext context) => SizedBox(
-      width: 245,
-      child: Card(
-          child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(children: [
-                CircleAvatar(
-                    backgroundColor: color.withValues(alpha: .12),
-                    child: Icon(icon, color: color)),
-                const SizedBox(width: 12),
-                Expanded(
-                    child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                      Text(title,
-                          style: const TextStyle(color: Colors.black54)),
-                      const SizedBox(height: 4),
-                      Text(value,
-                          style: const TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                              color: _brandGreen))
-                    ]))
-              ]))));
+  Widget build(BuildContext context) => Card(
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Row(
+        children: [
+          CircleAvatar(
+            backgroundColor: color.withValues(alpha: .12),
+            child: Icon(icon, color: color),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  value,
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 class ProductsPage extends StatefulWidget {
-  const ProductsPage(
-      {required this.onChanged, required this.canWrite, super.key});
+  const ProductsPage({
+    required this.onChanged,
+    required this.canWrite,
+    super.key,
+  });
   final Future<void> Function() onChanged;
   final bool canWrite;
   @override
@@ -2204,140 +3657,502 @@ class _ProductsPageState extends State<ProductsPage> {
         alert = TextEditingController(text: '0');
     final key = GlobalKey<FormState>();
     await showDialog<void>(
-        context: context,
-        builder: (context) => AlertDialog(
-                title: const Text('Ajouter un produit'),
-                content: SizedBox(
-                    width: 400,
-                    child: Form(
-                        key: key,
-                        child:
-                            Column(mainAxisSize: MainAxisSize.min, children: [
-                          TextFormField(
-                              controller: name,
-                              decoration: const InputDecoration(
-                                  labelText: 'Nom du produit'),
-                              validator: (v) => (v == null || v.trim().isEmpty)
-                                  ? 'Nom obligatoire'
-                                  : null),
-                          TextFormField(
-                              controller: unit,
-                              decoration: const InputDecoration(
-                                  labelText: 'Unité (sac, carton…)')),
-                          TextFormField(
-                              controller: cost,
-                              decoration: const InputDecoration(
-                                  labelText: 'Prix d’achat (FCFA)'),
-                              keyboardType: TextInputType.number),
-                          TextFormField(
-                              controller: price,
-                              decoration: const InputDecoration(
-                                  labelText: 'Prix de vente détail (FCFA)'),
-                              keyboardType: TextInputType.number),
-                          TextFormField(
-                              controller: stock,
-                              decoration: const InputDecoration(
-                                  labelText: 'Stock initial'),
-                              keyboardType: TextInputType.number),
-                          TextFormField(
-                              controller: alert,
-                              decoration: const InputDecoration(
-                                  labelText: 'Seuil d’alerte'),
-                              keyboardType: TextInputType.number),
-                        ]))),
-                actions: [
-                  TextButton(
-                      onPressed: () => Navigator.pop(context),
-                      child: const Text('Annuler')),
-                  FilledButton(
-                      onPressed: () async {
-                        if (!key.currentState!.validate()) return;
-                        try {
-                          await LocalStore.instance.addProduct(
-                              name: name.text,
-                              unit: unit.text,
-                              cost: int.parse(cost.text),
-                              price: int.parse(price.text),
-                              stock: LocalStore.toMilli(stock.text),
-                              alert: LocalStore.toMilli(alert.text));
-                          if (!context.mounted) return;
-                          Navigator.pop(context);
-                          await widget.onChanged();
-                          if (!mounted) return;
-                          setState(() {});
-                        } catch (e) {
-                          if (!context.mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text(e.toString())));
-                        }
-                      },
-                      child: const Text('Enregistrer'))
-                ]));
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Ajouter un produit'),
+        content: ResponsiveDialogBody(
+          maxWidth: 400,
+          child: Form(
+            key: key,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextFormField(
+                  controller: name,
+                  decoration: const InputDecoration(
+                    labelText: 'Nom du produit',
+                  ),
+                  validator: (v) => (v == null || v.trim().isEmpty)
+                      ? 'Nom obligatoire'
+                      : null,
+                ),
+                TextFormField(
+                  controller: unit,
+                  decoration: const InputDecoration(
+                    labelText: 'Unité (sac, carton…)',
+                  ),
+                ),
+                TextFormField(
+                  controller: cost,
+                  decoration: const InputDecoration(
+                    labelText: 'Prix d’achat (FCFA)',
+                  ),
+                  keyboardType: TextInputType.number,
+                ),
+                TextFormField(
+                  controller: price,
+                  decoration: const InputDecoration(
+                    labelText: 'Prix de vente détail (FCFA)',
+                  ),
+                  keyboardType: TextInputType.number,
+                ),
+                TextFormField(
+                  controller: stock,
+                  decoration: const InputDecoration(labelText: 'Stock initial'),
+                  keyboardType: TextInputType.number,
+                ),
+                TextFormField(
+                  controller: alert,
+                  decoration: const InputDecoration(
+                    labelText: 'Seuil d’alerte',
+                  ),
+                  keyboardType: TextInputType.number,
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              if (!key.currentState!.validate()) return;
+              try {
+                await LocalStore.instance.addProduct(
+                  name: name.text,
+                  unit: unit.text,
+                  cost: int.parse(cost.text),
+                  price: int.parse(price.text),
+                  stock: LocalStore.toMilli(stock.text),
+                  alert: LocalStore.toMilli(alert.text),
+                );
+                if (!context.mounted) return;
+                Navigator.pop(context);
+                await widget.onChanged();
+                if (!mounted) return;
+                setState(() {});
+              } catch (e) {
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(
+                  context,
+                ).showSnackBar(SnackBar(content: Text(e.toString())));
+              }
+            },
+            child: const Text('Enregistrer'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  int _signedQuantity(String value) {
+    final raw = value.trim().replaceAll(',', '.');
+    final negative = raw.startsWith('-');
+    final magnitude = negative ? raw.substring(1) : raw;
+    if (!RegExp(r'^\d+(\.\d{1,3})?$').hasMatch(magnitude)) {
+      throw const FormatException(
+        'Quantité invalide. Maximum trois décimales.',
+      );
+    }
+    final parsed = LocalStore.toMilli(magnitude);
+    if (parsed == 0) {
+      throw const FormatException('La quantité doit être positive.');
+    }
+    return negative ? -parsed : parsed;
+  }
+
+  Future<void> _edit(Map<String, Object?> product) async {
+    final name = TextEditingController(text: product['name'] as String);
+    final unit = TextEditingController(text: product['unit'] as String);
+    final cost = TextEditingController(text: '${product['purchase_price']}');
+    final price = TextEditingController(text: '${product['retail_price']}');
+    final alert = TextEditingController(
+      text: LocalStore.fromMilli(product['alert_milli'] as int),
+    );
+    final key = GlobalKey<FormState>();
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Modifier le produit'),
+        content: ResponsiveDialogBody(
+          maxWidth: 400,
+          child: Form(
+            key: key,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextFormField(
+                  controller: name,
+                  decoration: const InputDecoration(
+                    labelText: 'Nom du produit',
+                  ),
+                  validator: (value) => value == null || value.trim().isEmpty
+                      ? 'Nom obligatoire'
+                      : null,
+                ),
+                TextFormField(
+                  controller: unit,
+                  decoration: const InputDecoration(labelText: 'Unité'),
+                  validator: (value) => value == null || value.trim().isEmpty
+                      ? 'Unité obligatoire'
+                      : null,
+                ),
+                TextFormField(
+                  controller: cost,
+                  decoration: const InputDecoration(
+                    labelText: 'Prix d’achat (FCFA)',
+                  ),
+                  keyboardType: TextInputType.number,
+                  validator: (value) =>
+                      int.tryParse(value ?? '') == null || int.parse(value!) < 0
+                      ? 'Montant invalide'
+                      : null,
+                ),
+                TextFormField(
+                  controller: price,
+                  decoration: const InputDecoration(
+                    labelText: 'Prix de vente (FCFA)',
+                  ),
+                  keyboardType: TextInputType.number,
+                  validator: (value) =>
+                      int.tryParse(value ?? '') == null || int.parse(value!) < 0
+                      ? 'Montant invalide'
+                      : null,
+                ),
+                TextFormField(
+                  controller: alert,
+                  decoration: const InputDecoration(
+                    labelText: 'Seuil d’alerte stock',
+                  ),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  validator: (value) {
+                    try {
+                      LocalStore.toMilli(value ?? '');
+                      return null;
+                    } on FormatException {
+                      return 'Quantité invalide';
+                    }
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (key.currentState!.validate()) {
+                Navigator.pop(dialogContext, true);
+              }
+            },
+            child: const Text('Enregistrer'),
+          ),
+        ],
+      ),
+    );
+    if (saved == true) {
+      try {
+        await LocalStore.instance.updateProduct(
+          productId: product['id'] as String,
+          name: name.text,
+          unit: unit.text,
+          cost: int.parse(cost.text),
+          price: int.parse(price.text),
+          alert: LocalStore.toMilli(alert.text),
+        );
+        await widget.onChanged();
+        if (mounted) setState(() {});
+      } catch (error) {
+        if (mounted) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(error.toString())));
+        }
+      }
+    }
+    name.dispose();
+    unit.dispose();
+    cost.dispose();
+    price.dispose();
+    alert.dispose();
+  }
+
+  Future<void> _adjustStock(Map<String, Object?> product) async {
+    final quantity = TextEditingController();
+    final note = TextEditingController();
+    final key = GlobalKey<FormState>();
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('Ajuster le stock de ${product['name']}'),
+        content: ResponsiveDialogBody(
+          maxWidth: 400,
+          child: Form(
+            key: key,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextFormField(
+                  controller: quantity,
+                  decoration: const InputDecoration(
+                    labelText: 'Variation (+ entrée, − sortie)',
+                    hintText: 'Ex. 2 ou -0,5',
+                  ),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                    signed: true,
+                  ),
+                  validator: (value) {
+                    try {
+                      _signedQuantity(value ?? '');
+                      return null;
+                    } on FormatException catch (error) {
+                      return error.message;
+                    }
+                  },
+                ),
+                TextFormField(
+                  controller: note,
+                  decoration: const InputDecoration(
+                    labelText: 'Motif de l’ajustement',
+                  ),
+                  validator: (value) => value == null || value.trim().length < 3
+                      ? 'Motif obligatoire (3 caractères minimum)'
+                      : null,
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (key.currentState!.validate()) {
+                Navigator.pop(dialogContext, true);
+              }
+            },
+            child: const Text('Enregistrer'),
+          ),
+        ],
+      ),
+    );
+    if (saved == true) {
+      try {
+        await LocalStore.instance.adjustStock(
+          productId: product['id'] as String,
+          quantityDelta: _signedQuantity(quantity.text),
+          note: note.text,
+        );
+        await widget.onChanged();
+        if (mounted) setState(() {});
+      } catch (error) {
+        if (mounted) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(error.toString())));
+        }
+      }
+    }
+    quantity.dispose();
+    note.dispose();
+  }
+
+  Future<void> _archive(Map<String, Object?> product) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Archiver le produit ?'),
+        content: Text(
+          '${product['name']} ne sera plus proposé pour les nouvelles opérations. '
+          'Son historique reste conservé.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Archiver'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await LocalStore.instance.updateProduct(
+        productId: product['id'] as String,
+        name: product['name'] as String,
+        unit: product['unit'] as String,
+        cost: product['purchase_price'] as int,
+        price: product['retail_price'] as int,
+        alert: product['alert_milli'] as int,
+        archived: true,
+      );
+      await widget.onChanged();
+      if (mounted) setState(() {});
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    }
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-      floatingActionButton: widget.canWrite
-          ? FloatingActionButton.extended(
-              onPressed: _add,
-              icon: const Icon(Icons.add),
-              label: const Text('Ajouter un produit'))
-          : null,
-      body: FutureBuilder<List<Map<String, Object?>>>(
-          future: LocalStore.instance.products(),
-          builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            final rows = snapshot.data ?? [];
-            if (rows.isEmpty) {
-              return const Center(
-                  child: Text('Aucun produit. Ajoutez votre premier article.'));
-            }
-            return ListView(padding: const EdgeInsets.all(16), children: [
-              Text('Mes produits',
-                  style: Theme.of(context).textTheme.headlineSmall),
-              ...rows.map((x) => Card(
-                  child: ListTile(
-                      title: Text(x['name'] as String),
-                      subtitle: Text(
-                          '${x['unit']} • Achat ${_money(x['purchase_price'] as int)} • Vente ${_money(x['retail_price'] as int)}'),
-                      trailing: Text(
-                          '${LocalStore.fromMilli(x['stock_milli'] as int)}\n${x['unit']}',
-                          textAlign: TextAlign.end))))
-            ]);
-          }));
+    floatingActionButton: widget.canWrite
+        ? FloatingActionButton.extended(
+            onPressed: _add,
+            icon: const Icon(Icons.add),
+            label: const Text('Ajouter un produit'),
+          )
+        : null,
+    body: FutureBuilder<List<Map<String, Object?>>>(
+      future: LocalStore.instance.products(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final rows = snapshot.data ?? [];
+        if (rows.isEmpty) {
+          return const Center(
+            child: Text('Aucun produit. Ajoutez votre premier article.'),
+          );
+        }
+        return ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Text(
+              'Mes produits',
+              style: Theme.of(context).textTheme.headlineSmall,
+            ),
+            ...rows.map((x) {
+              final stock = x['stock_milli'] as int;
+              final alert = x['alert_milli'] as int;
+              final isLow = alert > 0 && stock <= alert;
+              return Card(
+                child: ListTile(
+                  leading: Icon(
+                    isLow
+                        ? Icons.warning_amber_rounded
+                        : Icons.inventory_2_outlined,
+                    color: isLow
+                        ? Colors.deepOrange
+                        : Theme.of(context).colorScheme.primary,
+                  ),
+                  title: Text(x['name'] as String),
+                  subtitle: Text(
+                    '${x['unit']} • Achat ${_money(x['purchase_price'] as int)} • Vente ${_money(x['retail_price'] as int)}'
+                    '${isLow ? '\nStock bas · seuil ${LocalStore.fromMilli(alert)} ${x['unit']}' : ''}',
+                  ),
+                  onTap: widget.canWrite ? () => _edit(x) : null,
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '${LocalStore.fromMilli(stock)}\n${x['unit']}',
+                        textAlign: TextAlign.end,
+                      ),
+                      if (widget.canWrite)
+                        PopupMenuButton<String>(
+                          tooltip: 'Actions du produit',
+                          onSelected: (action) {
+                            switch (action) {
+                              case 'edit':
+                                _edit(x);
+                                break;
+                              case 'stock':
+                                _adjustStock(x);
+                                break;
+                              case 'archive':
+                                _archive(x);
+                                break;
+                            }
+                          },
+                          itemBuilder: (context) => const [
+                            PopupMenuItem(
+                              value: 'edit',
+                              child: Text('Modifier'),
+                            ),
+                            PopupMenuItem(
+                              value: 'stock',
+                              child: Text('Ajuster le stock'),
+                            ),
+                            PopupMenuItem(
+                              value: 'archive',
+                              child: Text('Archiver'),
+                            ),
+                          ],
+                        ),
+                    ],
+                  ),
+                ),
+              );
+            }),
+          ],
+        );
+      },
+    ),
+  );
 }
 
 class SalesPage extends StatelessWidget {
   const SalesPage({required this.onChanged, super.key});
   final Future<void> Function() onChanged;
   @override
-  Widget build(BuildContext context) =>
-      FutureBuilder<List<Map<String, Object?>>>(
-          future: LocalStore.instance.sales(),
-          builder: (context, snapshot) {
-            final rows = snapshot.data ?? [];
-            return ListView(padding: const EdgeInsets.all(16), children: [
-              Text('Ventes récentes',
-                  style: Theme.of(context).textTheme.headlineSmall),
-              if (rows.isEmpty)
-                const Padding(
-                    padding: EdgeInsets.all(20),
-                    child: Text('Aucune vente enregistrée.')),
-              ...rows.map((sale) => Card(
-                  child: ListTile(
-                      leading:
-                          const Icon(Icons.point_of_sale, color: _growthGreen),
-                      title: Text(_money(sale['total'] as int)),
-                      subtitle: Text(
-                          '${DateTime.parse(sale['occurred_at'] as String).toLocal()} • reçu ${_money(sale['paid'] as int)}'),
-                      trailing: Text(
-                          (sale['total'] as int) == (sale['paid'] as int)
-                              ? 'Payée'
-                              : 'Crédit'))))
-            ]);
-          });
+  Widget build(
+    BuildContext context,
+  ) => FutureBuilder<List<Map<String, Object?>>>(
+    future: LocalStore.instance.sales(),
+    builder: (context, snapshot) {
+      final rows = snapshot.data ?? [];
+      return ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Text(
+            'Ventes récentes',
+            style: Theme.of(context).textTheme.headlineSmall,
+          ),
+          if (rows.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(20),
+              child: Text('Aucune vente enregistrée.'),
+            ),
+          ...rows.map(
+            (sale) => Card(
+              child: ListTile(
+                leading: const Icon(Icons.point_of_sale, color: _growthGreen),
+                title: Text(_money(sale['total'] as int)),
+                subtitle: Text(
+                  '${DateTime.parse(sale['occurred_at'] as String).toLocal()} • reçu ${_money(sale['paid'] as int)}',
+                ),
+                trailing: Text(
+                  (sale['total'] as int) == (sale['paid'] as int)
+                      ? 'Payée'
+                      : 'Crédit',
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    },
+  );
 }
 
 class PurchasesPage extends StatelessWidget {
@@ -2359,8 +4174,10 @@ class PurchasesPage extends StatelessWidget {
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              Text('Achats et approvisionnements',
-                  style: Theme.of(context).textTheme.headlineSmall),
+              Text(
+                'Achats et approvisionnements',
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
               if (rows.isEmpty)
                 const Padding(
                   padding: EdgeInsets.all(20),
@@ -2377,8 +4194,10 @@ class PurchasesPage extends StatelessWidget {
                 final debtText = _money(total - paid);
                 return Card(
                   child: ListTile(
-                    leading: const Icon(Icons.shopping_cart_outlined,
-                        color: _growthGreen),
+                    leading: const Icon(
+                      Icons.shopping_cart_outlined,
+                      color: _growthGreen,
+                    ),
                     title: Text(_money(total)),
                     subtitle: Text('$supplierLabel • reçu $paidText'),
                     trailing: Text(total == paid ? 'Payé' : 'Dette $debtText'),
@@ -2392,8 +4211,11 @@ class PurchasesPage extends StatelessWidget {
 }
 
 class ExpensesPage extends StatefulWidget {
-  const ExpensesPage(
-      {required this.onChanged, required this.canWrite, super.key});
+  const ExpensesPage({
+    required this.onChanged,
+    required this.canWrite,
+    super.key,
+  });
   final Future<void> Function() onChanged;
   final bool canWrite;
   @override
@@ -2404,107 +4226,371 @@ class _ExpensesPageState extends State<ExpensesPage> {
   Future<void> _add() async {
     final label = TextEditingController(), amount = TextEditingController();
     await showDialog<void>(
-        context: context,
-        builder: (context) => AlertDialog(
-                title: const Text('Nouvelle dépense'),
-                content: Column(mainAxisSize: MainAxisSize.min, children: [
-                  TextField(
-                      controller: label,
-                      decoration: const InputDecoration(
-                          labelText: 'Motif (transport, loyer…)')),
-                  TextField(
-                      controller: amount,
-                      keyboardType: TextInputType.number,
-                      decoration:
-                          const InputDecoration(labelText: 'Montant en FCFA'))
-                ]),
-                actions: [
-                  TextButton(
-                      onPressed: () => Navigator.pop(context),
-                      child: const Text('Annuler')),
-                  FilledButton(
-                      onPressed: () async {
-                        try {
-                          await LocalStore.instance.addExpense(
-                              label: label.text,
-                              category: 'autre',
-                              amount: int.parse(amount.text));
-                          if (!context.mounted) return;
-                          Navigator.pop(context);
-                          await widget.onChanged();
-                          if (!mounted) return;
-                          setState(() {});
-                        } catch (e) {
-                          if (!context.mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text(e.toString())));
-                        }
-                      },
-                      child: const Text('Enregistrer'))
-                ]));
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Nouvelle dépense'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: label,
+              decoration: const InputDecoration(
+                labelText: 'Motif (transport, loyer…)',
+              ),
+            ),
+            TextField(
+              controller: amount,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Montant en FCFA'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              try {
+                await LocalStore.instance.addExpense(
+                  label: label.text,
+                  category: 'autre',
+                  amount: int.parse(amount.text),
+                );
+                if (!context.mounted) return;
+                Navigator.pop(context);
+                await widget.onChanged();
+                if (!mounted) return;
+                setState(() {});
+              } catch (e) {
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(
+                  context,
+                ).showSnackBar(SnackBar(content: Text(e.toString())));
+              }
+            },
+            child: const Text('Enregistrer'),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-      floatingActionButton: widget.canWrite
-          ? FloatingActionButton.extended(
-              onPressed: _add,
-              icon: const Icon(Icons.add),
-              label: const Text('Ajouter une dépense'))
-          : null,
-      body: FutureBuilder<List<Map<String, Object?>>>(
-          future: LocalStore.instance.db
-              .query('expenses', orderBy: 'occurred_at DESC', limit: 100),
-          builder: (context, snapshot) {
-            final rows = snapshot.data ?? [];
-            return ListView(padding: const EdgeInsets.all(16), children: [
-              Text('Dépenses',
-                  style: Theme.of(context).textTheme.headlineSmall),
-              if (rows.isEmpty) const Text('Aucune dépense enregistrée.'),
-              ...rows.map((x) => Card(
-                  child: ListTile(
-                      title: Text(x['label'] as String),
-                      subtitle: Text(x['category'] as String),
-                      trailing: Text(_money(x['amount'] as int)))))
-            ]);
-          }));
+    floatingActionButton: widget.canWrite
+        ? FloatingActionButton.extended(
+            onPressed: _add,
+            icon: const Icon(Icons.add),
+            label: const Text('Ajouter une dépense'),
+          )
+        : null,
+    body: FutureBuilder<List<Map<String, Object?>>>(
+      future: LocalStore.instance.db.query(
+        'expenses',
+        orderBy: 'occurred_at DESC',
+        limit: 100,
+      ),
+      builder: (context, snapshot) {
+        final rows = snapshot.data ?? [];
+        return ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Text('Dépenses', style: Theme.of(context).textTheme.headlineSmall),
+            if (rows.isEmpty) const Text('Aucune dépense enregistrée.'),
+            ...rows.map(
+              (x) => Card(
+                child: ListTile(
+                  title: Text(x['label'] as String),
+                  subtitle: Text(x['category'] as String),
+                  trailing: Text(_money(x['amount'] as int)),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    ),
+  );
 }
 
-class ReportsPage extends StatelessWidget {
-  const ReportsPage({super.key});
+class ReportsPage extends StatefulWidget {
+  const ReportsPage({this.summary, this.report, super.key});
+  final Future<Map<String, int>>? summary;
+  final Future<ReportPeriodData>? report;
+
   @override
-  Widget build(BuildContext context) => FutureBuilder<Map<String, int>>(
-      future: LocalStore.instance.dailySummary(),
-      builder: (context, snapshot) {
-        final data = snapshot.data ?? {};
-        return ListView(padding: const EdgeInsets.all(20), children: [
-          Text('Résumé du jour',
-              style: Theme.of(context).textTheme.headlineSmall),
+  State<ReportsPage> createState() => _ReportsPageState();
+}
+
+class _ReportsPageState extends State<ReportsPage> {
+  late DateTime _rangeStart;
+  late DateTime _rangeEnd;
+  late Future<ReportPeriodData> _reportData;
+  String _periodLabel = 'Aujourd’hui';
+  bool _exporting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadReport();
+  }
+
+  DateTime _dateOnly(DateTime value) =>
+      DateTime.utc(value.year, value.month, value.day);
+
+  void _loadReport() {
+    final today = _dateOnly(DateTime.now().toUtc());
+    _rangeStart = today;
+    _rangeEnd = today;
+    _periodLabel = 'Aujourd’hui';
+    if (widget.report != null) {
+      _reportData = widget.report!;
+    } else if (widget.summary != null) {
+      _reportData = widget.summary!.then(
+        (summary) => ReportPeriodData(
+          startDate: today,
+          endDate: today,
+          summary: summary,
+          sales: const [],
+          expenses: const [],
+        ),
+      );
+    } else {
+      _reportData = LocalStore.instance.periodReport(
+        startDate: today,
+        endDate: today,
+      );
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant ReportsPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.summary != oldWidget.summary ||
+        widget.report != oldWidget.report) {
+      _loadReport();
+    }
+  }
+
+  void _setPeriod(DateTime start, DateTime end, String label) {
+    final startDate = _dateOnly(start);
+    final endDate = _dateOnly(end);
+    setState(() {
+      _rangeStart = startDate;
+      _rangeEnd = endDate;
+      _periodLabel = label;
+      _reportData = LocalStore.instance.periodReport(
+        startDate: startDate,
+        endDate: endDate,
+      );
+    });
+  }
+
+  void _usePreset(String preset) {
+    final today = _dateOnly(DateTime.now().toUtc());
+    switch (preset) {
+      case 'week':
+        _setPeriod(today.subtract(const Duration(days: 6)), today, '7 jours');
+        break;
+      case 'month':
+        _setPeriod(DateTime.utc(today.year, today.month), today, 'Ce mois-ci');
+        break;
+      default:
+        _setPeriod(today, today, 'Aujourd’hui');
+    }
+  }
+
+  Future<void> _chooseCustomPeriod() async {
+    final today = DateTime.now();
+    final range = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2000),
+      lastDate: today,
+      initialDateRange: DateTimeRange(
+        start: DateTime(_rangeStart.year, _rangeStart.month, _rangeStart.day),
+        end: DateTime(_rangeEnd.year, _rangeEnd.month, _rangeEnd.day),
+      ),
+      helpText: 'Choisir la période du rapport',
+      saveText: 'Appliquer',
+    );
+    if (range == null || !mounted) return;
+    final start = DateTime.utc(
+      range.start.year,
+      range.start.month,
+      range.start.day,
+    );
+    final end = DateTime.utc(range.end.year, range.end.month, range.end.day);
+    if (end.difference(start).inDays > 365) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('La période du rapport ne peut pas dépasser un an.'),
+        ),
+      );
+      return;
+    }
+    _setPeriod(start, end, 'Personnalisée');
+  }
+
+  String _displayDate(DateTime value) =>
+      '${value.day.toString().padLeft(2, '0')}/'
+      '${value.month.toString().padLeft(2, '0')}/${value.year}';
+
+  Future<void> _exportPdf(
+    ReportPeriodData report, {
+    required bool share,
+  }) async {
+    if (_exporting) return;
+    setState(() => _exporting = true);
+    final messenger = ScaffoldMessenger.of(context);
+    final filename = periodReportPdfFileName(report.startDate, report.endDate);
+    try {
+      final bytes = await buildPeriodReportPdf(report);
+      if (share) {
+        await Printing.sharePdf(bytes: bytes, filename: filename);
+      } else {
+        await Printing.layoutPdf(name: filename, onLayout: (_) async => bytes);
+      }
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            share
+                ? 'Le rapport PDF est prêt à être partagé.'
+                : 'L’aperçu du rapport PDF est ouvert.',
+          ),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Impossible de préparer le rapport PDF.')),
+      );
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<ReportPeriodData>(
+    future: _reportData,
+    builder: (context, snapshot) {
+      if (snapshot.connectionState != ConnectionState.done) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      if (snapshot.hasError) {
+        return ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            Text('Rapports', style: Theme.of(context).textTheme.headlineSmall),
+            const SizedBox(height: 12),
+            const Text('Le rapport de cette période est indisponible.'),
+            TextButton.icon(
+              onPressed: () => setState(_loadReport),
+              icon: const Icon(Icons.refresh),
+              label: const Text('Réessayer'),
+            ),
+          ],
+        );
+      }
+      final report = snapshot.data!;
+      final data = report.summary;
+      return ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          Text('Rapports', style: Theme.of(context).textTheme.headlineSmall),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              ChoiceChip(
+                label: const Text('Jour'),
+                selected: _periodLabel == 'Aujourd’hui',
+                onSelected: (_) => _usePreset('day'),
+              ),
+              ChoiceChip(
+                label: const Text('7 jours'),
+                selected: _periodLabel == '7 jours',
+                onSelected: (_) => _usePreset('week'),
+              ),
+              ChoiceChip(
+                label: const Text('Mois'),
+                selected: _periodLabel == 'Ce mois-ci',
+                onSelected: (_) => _usePreset('month'),
+              ),
+              OutlinedButton.icon(
+                onPressed: _chooseCustomPeriod,
+                icon: const Icon(Icons.date_range_outlined),
+                label: const Text('Période personnalisée'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '$_periodLabel · du ${_displayDate(_rangeStart)} au '
+            '${_displayDate(_rangeEnd)} UTC',
+          ),
           const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton.icon(
+                onPressed: _exporting
+                    ? null
+                    : () => _exportPdf(report, share: true),
+                icon: const Icon(Icons.share_outlined),
+                label: Text(_exporting ? 'Préparation…' : 'Partager le PDF'),
+              ),
+              OutlinedButton.icon(
+                onPressed: _exporting
+                    ? null
+                    : () => _exportPdf(report, share: false),
+                icon: const Icon(Icons.print_outlined),
+                label: const Text('Imprimer / enregistrer PDF'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Le rapport comprend la synthèse, les ventes et les dépenses. '
+            'Export disponible uniquement au format PDF.',
+          ),
+          const SizedBox(height: 8),
           _ReportLine(
-              label: 'Ventes (chiffre d’affaires)',
-              value: _money(data['revenue'] ?? 0)),
+            label: 'Ventes (chiffre d’affaires)',
+            value: _money(data['revenue'] ?? 0),
+          ),
           _ReportLine(
-              label: 'Argent effectivement reçu',
-              value: _money(data['cash_received'] ?? 0)),
+            label: 'Argent effectivement reçu',
+            value: _money(data['cash_received'] ?? 0),
+          ),
           _ReportLine(
-              label: 'Coût des produits vendus',
-              value:
-                  _money((data['revenue'] ?? 0) - (data['gross_profit'] ?? 0))),
+            label: 'Coût des produits vendus',
+            value: _money((data['revenue'] ?? 0) - (data['gross_profit'] ?? 0)),
+          ),
           _ReportLine(
-              label: 'Marge brute estimée',
-              value: _money(data['gross_profit'] ?? 0)),
+            label: 'Marge brute estimée',
+            value: _money(data['gross_profit'] ?? 0),
+          ),
           _ReportLine(
-              label: 'Dépenses courantes',
-              value: _money(data['expenses'] ?? 0)),
+            label: 'Dépenses courantes',
+            value: _money(data['expenses'] ?? 0),
+          ),
           _ReportLine(
-              label: 'Bénéfice estimé',
-              value: _money(data['estimated_profit'] ?? 0)),
+            label: 'Bénéfice estimé',
+            value: _money(data['estimated_profit'] ?? 0),
+          ),
           const SizedBox(height: 12),
           const Text(
-              'Rapport local simple. Les PDF/CSV et périodes détaillées sont à connecter aux routes Standard/Basique du backend.')
-        ]);
-      });
+            'Résumé local de gestion. Les montants de marge et de bénéfice sont estimatifs; ce document ne remplace pas une comptabilité réglementaire.',
+          ),
+        ],
+      );
+    },
+  );
 }
 
 class _ReportLine extends StatelessWidget {
@@ -2512,16 +4598,25 @@ class _ReportLine extends StatelessWidget {
   final String label, value;
   @override
   Widget build(BuildContext context) => Card(
-      child: ListTile(
-          title: Text(label),
-          trailing: Text(value,
-              style: const TextStyle(
-                  fontWeight: FontWeight.bold, color: _brandGreen))));
+    child: ListTile(
+      title: Text(label),
+      trailing: Text(
+        value,
+        style: TextStyle(
+          fontWeight: FontWeight.bold,
+          color: Theme.of(context).colorScheme.primary,
+        ),
+      ),
+    ),
+  );
 }
 
 class SubscriptionPage extends StatefulWidget {
-  const SubscriptionPage(
-      {required this.demo, required this.workspaceId, super.key});
+  const SubscriptionPage({
+    required this.demo,
+    required this.workspaceId,
+    super.key,
+  });
   final bool demo;
   final String? workspaceId;
   @override
@@ -2559,11 +4654,13 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
     }
     final token = Supabase.instance.client.auth.currentSession?.accessToken;
     if (token == null) throw StateError('Session utilisateur absente.');
-    final response =
-        await http.get(Uri.parse('$_apiBase/api/v1/$path'), headers: {
-      'Authorization': 'Bearer $token',
-      if (widget.workspaceId != null) 'X-Workspace-ID': widget.workspaceId!
-    });
+    final response = await http.get(
+      Uri.parse('$_apiBase/api/v1/$path'),
+      headers: {
+        'Authorization': 'Bearer $token',
+        if (widget.workspaceId != null) 'X-Workspace-ID': widget.workspaceId!,
+      },
+    );
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw StateError('Backend (${response.statusCode}) : ${response.body}');
     }
@@ -2586,12 +4683,18 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
         _subscription = results[0] as Map<String, dynamic>;
         _plans =
             (results[1] as Map<String, dynamic>)['plans'] as List<dynamic>? ??
-                [];
+            [];
         _payments = results[2] as List<dynamic>;
-        _planCode ??= (_plans
-            .cast<Map<String, dynamic>>()
-            .where((p) => p['code'] != 'discovery')
-            .firstOrNull?['code'] as String?);
+        if (_planCode == null) {
+          final initialPlan = _plans
+              .cast<Map<String, dynamic>>()
+              .where((p) => p['code'] != 'discovery')
+              .firstOrNull;
+          _planCode = initialPlan?['code'] as String?;
+          final periodMonths =
+              (initialPlan?['period_months'] as num?)?.toInt() ?? 1;
+          _months = periodMonths == 12 ? 12 : 1;
+        }
       });
     } catch (error) {
       if (mounted) setState(() => _error = error.toString());
@@ -2606,11 +4709,13 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
     }
     final token = Supabase.instance.client.auth.currentSession?.accessToken;
     if (token == null) throw StateError('Session utilisateur absente.');
-    final response =
-        await http.get(Uri.parse('$_apiBase/api/v1/$path'), headers: {
-      'Authorization': 'Bearer $token',
-      if (widget.workspaceId != null) 'X-Workspace-ID': widget.workspaceId!
-    });
+    final response = await http.get(
+      Uri.parse('$_apiBase/api/v1/$path'),
+      headers: {
+        'Authorization': 'Bearer $token',
+        if (widget.workspaceId != null) 'X-Workspace-ID': widget.workspaceId!,
+      },
+    );
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw StateError('Backend (${response.statusCode}) : ${response.body}');
     }
@@ -2623,26 +4728,32 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
         .where((p) => p['code'] == _planCode)
         .firstOrNull;
     if (plan == null || _reference.text.trim().length < 4) {
-      setState(() => _error =
-          'Choisissez une formule et saisissez la référence fournie après le paiement.');
+      setState(
+        () => _error =
+            'Choisissez une formule et saisissez la référence fournie après le paiement.',
+      );
       return;
     }
     final amount = subscriptionAmount(plan, _months);
     final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-              title: const Text('Déclarer le paiement'),
-              content: Text(
-                  'Confirmez-vous avoir payé $amount FCFA pour ${plan['label']} ($_months mois) ? Vérifiez les coordonnées marchand GLUCK ONE avant tout transfert. Cette demande restera en attente de vérification.'),
-              actions: [
-                TextButton(
-                    onPressed: () => Navigator.pop(context, false),
-                    child: const Text('Annuler')),
-                FilledButton(
-                    onPressed: () => Navigator.pop(context, true),
-                    child: const Text('Confirmer'))
-              ],
-            ));
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Déclarer le paiement'),
+        content: Text(
+          'Confirmez-vous avoir payé $amount FCFA pour ${plan['label']} ($_months mois) ? Vérifiez les coordonnées marchand GLUCK ONE avant tout transfert. Cette demande restera en attente de vérification.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Confirmer'),
+          ),
+        ],
+      ),
+    );
     if (confirmed != true || !mounted) return;
     setState(() {
       _loading = true;
@@ -2654,20 +4765,20 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
         throw StateError('Backend ou session utilisateur indisponible.');
       }
       final response = await http.post(
-          Uri.parse('$_apiBase/api/v1/subscription/payment-requests'),
-          headers: {
-            'Authorization': 'Bearer $token',
-            'Content-Type': 'application/json',
-            if (widget.workspaceId != null)
-              'X-Workspace-ID': widget.workspaceId!
-          },
-          body: jsonEncode({
-            'plan_code': _planCode,
-            'months': _months,
-            'amount': amount,
-            'payment_method': _method,
-            'reference': _reference.text.trim()
-          }));
+        Uri.parse('$_apiBase/api/v1/subscription/payment-requests'),
+        headers: {
+          'Authorization': 'Bearer $token',
+          'Content-Type': 'application/json',
+          if (widget.workspaceId != null) 'X-Workspace-ID': widget.workspaceId!,
+        },
+        body: jsonEncode({
+          'plan_code': _planCode,
+          'months': _months,
+          'amount': amount,
+          'payment_method': _method,
+          'reference': _reference.text.trim(),
+        }),
+      );
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw StateError('Backend (${response.statusCode}) : ${response.body}');
       }
@@ -2691,20 +4802,24 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
     }
     final amount = subscriptionAmount(plan, _months);
     final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-              title: const Text('Ouvrir le paiement PayDunya'),
-              content: Text(
-                  'La demande Sandbox sera créée pour $amount FCFA · ${plan['label']} · $_months mois. Le retour depuis PayDunya ne suffit pas à activer l’abonnement; GLUCK ONE vérifiera le statut côté serveur.'),
-              actions: [
-                TextButton(
-                    onPressed: () => Navigator.pop(context, false),
-                    child: const Text('Annuler')),
-                FilledButton(
-                    onPressed: () => Navigator.pop(context, true),
-                    child: const Text('Continuer'))
-              ],
-            ));
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Ouvrir le paiement PayDunya'),
+        content: Text(
+          'La demande Sandbox sera créée pour $amount FCFA · ${plan['label']} · $_months mois. Le retour depuis PayDunya ne suffit pas à activer l’abonnement; GLUCK ONE vérifiera le statut côté serveur.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Continuer'),
+          ),
+        ],
+      ),
+    );
     if (confirmed != true || !mounted) return;
     setState(() {
       _loading = true;
@@ -2716,25 +4831,30 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
         throw StateError('Backend ou session utilisateur indisponible.');
       }
       final response = await http.post(
-          Uri.parse('$_apiBase/api/v1/subscription/payment-intents'),
-          headers: {
-            'Authorization': 'Bearer $token',
-            'Content-Type': 'application/json',
-            if (widget.workspaceId != null)
-              'X-Workspace-ID': widget.workspaceId!,
-          },
-          body: jsonEncode({'plan_code': _planCode, 'months': _months}));
+        Uri.parse('$_apiBase/api/v1/subscription/payment-intents'),
+        headers: {
+          'Authorization': 'Bearer $token',
+          'Content-Type': 'application/json',
+          if (widget.workspaceId != null) 'X-Workspace-ID': widget.workspaceId!,
+        },
+        body: jsonEncode({'plan_code': _planCode, 'months': _months}),
+      );
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw StateError('Backend (${response.statusCode}) : ${response.body}');
       }
       final result = jsonDecode(response.body) as Map<String, dynamic>;
       final checkoutUrl = Uri.tryParse(result['checkout_url'] as String? ?? '');
-      if (checkoutUrl == null || checkoutUrl.scheme != 'https' ||
+      if (checkoutUrl == null ||
+          checkoutUrl.scheme != 'https' ||
           checkoutUrl.host != 'app.paydunya.com') {
-        throw StateError('Le backend n’a pas renvoyé une URL PayDunya autorisée.');
+        throw StateError(
+          'Le backend n’a pas renvoyé une URL PayDunya autorisée.',
+        );
       }
       if (!await launchUrl(checkoutUrl, mode: LaunchMode.externalApplication)) {
-        throw StateError('Impossible d’ouvrir le paiement PayDunya sur cet appareil.');
+        throw StateError(
+          'Impossible d’ouvrir le paiement PayDunya sur cet appareil.',
+        );
       }
       await _load();
     } catch (error) {
@@ -2755,12 +4875,14 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
         throw StateError('Backend ou session utilisateur indisponible.');
       }
       final response = await http.post(
-          Uri.parse('$_apiBase/api/v1/subscription/payments/${Uri.encodeComponent(reference)}/verify'),
-          headers: {
-            'Authorization': 'Bearer $token',
-            if (widget.workspaceId != null)
-              'X-Workspace-ID': widget.workspaceId!,
-          });
+        Uri.parse(
+          '$_apiBase/api/v1/subscription/payments/${Uri.encodeComponent(reference)}/verify',
+        ),
+        headers: {
+          'Authorization': 'Bearer $token',
+          if (widget.workspaceId != null) 'X-Workspace-ID': widget.workspaceId!,
+        },
+      );
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw StateError('Backend (${response.statusCode}) : ${response.body}');
       }
@@ -2768,7 +4890,10 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
       if (result['status'] == 'completed' || result['processed'] == true) {
         await _load();
       } else if (mounted) {
-        setState(() => _error = 'Le paiement est ${result['status'] ?? 'en attente'}. Réessayez la vérification plus tard.');
+        setState(
+          () => _error =
+              'Le paiement est ${result['status'] ?? 'en attente'}. Réessayez la vérification plus tard.',
+        );
       }
     } catch (error) {
       if (mounted) setState(() => _error = error.toString());
@@ -2780,16 +4905,23 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
   @override
   Widget build(BuildContext context) {
     if (widget.demo) {
-      return ListView(padding: const EdgeInsets.all(20), children: [
-        Text('Abonnement', style: Theme.of(context).textTheme.headlineSmall),
-        const Card(
+      return ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          Text('Abonnement', style: Theme.of(context).textTheme.headlineSmall),
+          const Card(
             child: ListTile(
-                leading: Icon(Icons.info_outline),
-                title: Text(
-                    'Données d’abonnement non disponibles en démonstration'),
-                subtitle: Text(
-                    'La démo locale ne contacte pas le backend et ne présente aucun droit ou paiement simulé.'))),
-      ]);
+              leading: Icon(Icons.info_outline),
+              title: Text(
+                'Données d’abonnement non disponibles en démonstration',
+              ),
+              subtitle: Text(
+                'La démo locale ne contacte pas le backend et ne présente aucun droit ou paiement simulé.',
+              ),
+            ),
+          ),
+        ],
+      );
     }
     final current = _subscription;
     final quota = (current?['quota_usage'] as Map<String, dynamic>?) ?? {};
@@ -2799,176 +4931,253 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
         .where((p) => p['code'] == _planCode)
         .firstOrNull;
     return RefreshIndicator(
-        onRefresh: _load,
-        child: ListView(padding: const EdgeInsets.all(16), children: [
-          Row(children: [
-            Expanded(
-                child: Text('Abonnement',
-                    style: Theme.of(context).textTheme.headlineSmall)),
-            IconButton(
+      onRefresh: _load,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Abonnement',
+                  style: Theme.of(context).textTheme.headlineSmall,
+                ),
+              ),
+              IconButton(
                 onPressed: _loading ? null : _load,
                 tooltip: 'Actualiser',
-                icon: const Icon(Icons.refresh))
-          ]),
+                icon: const Icon(Icons.refresh),
+              ),
+            ],
+          ),
           if (_loading) const LinearProgressIndicator(),
           if (_error != null)
             Card(
-                color: Colors.red.shade50,
-                child: Padding(
-                    padding: const EdgeInsets.all(12), child: Text(_error!))),
+              color: Theme.of(context).colorScheme.errorContainer,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text(
+                  _error!,
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.onErrorContainer,
+                  ),
+                ),
+              ),
+            ),
           if (current == null && _error != null)
             const Text('Les données réelles de formule ne sont pas chargées.'),
           if (current != null) ...[
             Card(
-                child: ListTile(
-                    leading:
-                        const Icon(Icons.card_membership, color: _brandGreen),
-                    title: Text(
-                        '${(current['plan'] as Map<String, dynamic>)['label']} · ${_money(((current['plan'] as Map<String, dynamic>)['monthly_price'] as num).toInt())}/${subscriptionPeriodLabel(current['plan'] as Map<String, dynamic>)}'),
-                    subtitle: Text(
-                        'État : ${current['status']}\nÉchéance : ${current['expires_at'] ?? 'aucune'} · Délai de grâce : ${current['grace_days']} jours'),
-                    isThreeLine: true)),
-            Text('Quotas utilisés',
-                style: Theme.of(context).textTheme.titleLarge),
+              child: ListTile(
+                leading: Icon(
+                  Icons.card_membership,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+                title: Text(
+                  '${(current['plan'] as Map<String, dynamic>)['label']} · ${_money(((current['plan'] as Map<String, dynamic>)['monthly_price'] as num).toInt())}/${subscriptionPeriodLabel(current['plan'] as Map<String, dynamic>)}',
+                ),
+                subtitle: Text(
+                  'État : ${current['status']}\nÉchéance : ${current['expires_at'] ?? 'aucune'} · Délai de grâce : ${current['grace_days']} jours',
+                ),
+                isThreeLine: true,
+              ),
+            ),
+            Text(
+              'Quotas utilisés',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
             ...quota.entries.map((entry) {
               final value = entry.value as Map<String, dynamic>;
               return Card(
-                  child: ListTile(
-                      title: Text(_quotaLabel(entry.key)),
-                      trailing: Text(value['used'] == null
-                          ? 'Suivi indisponible'
-                          : '${value['used']} / ${value['limit']}'),
-                      subtitle: Text(value['remaining'] == null
-                          ? '${value['status']}'
-                          : 'Restant : ${value['remaining']}')));
+                child: ListTile(
+                  title: Text(_quotaLabel(entry.key)),
+                  trailing: Text(
+                    value['used'] == null
+                        ? 'Suivi indisponible'
+                        : '${value['used']} / ${value['limit']}',
+                  ),
+                  subtitle: Text(
+                    value['remaining'] == null
+                        ? '${value['status']}'
+                        : 'Restant : ${value['remaining']}',
+                  ),
+                ),
+              );
             }),
-            Text('Fonctionnalités',
-                style: Theme.of(context).textTheme.titleLarge),
+            Text(
+              'Fonctionnalités',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
             ...features.map((raw) {
               final item = raw as Map<String, dynamic>;
-              final implemented = item['technical_status'] == 'available';
               final entitled = item['plan_entitled'] == true;
+              final featureStatus = subscriptionFeatureStatusLabel(
+                entitled: entitled,
+                technicalStatus: item['technical_status']?.toString() ?? '',
+              );
               return ListTile(
-                  dense: true,
-                  leading: Icon(
-                      implemented && entitled
-                          ? Icons.check_circle
-                          : Icons.info_outline,
-                      color:
-                          implemented && entitled ? _growthGreen : Colors.grey),
-                  title: Text(item['description'] as String),
-                  subtitle: Text(
-                      '${entitled ? 'Incluse' : 'Non incluse'} · ${item['status_message']}'));
+                dense: true,
+                leading: Icon(
+                  featureStatus == 'Disponible · incluse'
+                      ? Icons.check_circle
+                      : Icons.info_outline,
+                  color: featureStatus == 'Disponible · incluse'
+                      ? _growthGreen
+                      : Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+                title: Text(item['description'] as String),
+                subtitle: Text('$featureStatus · ${item['status_message']}'),
+              );
             }),
           ],
           const Divider(height: 32),
-          Text('Paiement sécurisé PayDunya',
-              style: Theme.of(context).textTheme.titleLarge),
+          Text(
+            'Paiement sécurisé PayDunya',
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
           const Text(
-              'PayDunya est raccordé au Sandbox. Aucun paiement réel ni abonnement commercial ne sera activé par ces essais. Le statut est confirmé par le backend auprès de PayDunya.'),
+            'PayDunya est raccordé au Sandbox. Aucun paiement réel ni abonnement commercial ne sera activé par ces essais. Le statut est confirmé par le backend auprès de PayDunya.',
+          ),
           FilledButton.icon(
-              onPressed: _loading ? null : _startPayDunyaCheckout,
-              icon: const Icon(Icons.open_in_new),
-              label: const Text('Payer avec PayDunya Sandbox')),
+            onPressed: _loading ? null : _startPayDunyaCheckout,
+            icon: const Icon(Icons.open_in_new),
+            label: const Text('Payer avec PayDunya Sandbox'),
+          ),
           const Divider(height: 32),
-          Text('Demander une formule payante',
-              style: Theme.of(context).textTheme.titleLarge),
+          Text(
+            'Demander une formule payante',
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
           const Text(
-              'Demande de paiement manuel : effectuez le transfert uniquement après avoir confirmé les coordonnées officielles GLUCK ONE, puis saisissez la référence pour vérification par un administrateur.'),
+            'Demande de paiement manuel : effectuez le transfert uniquement après avoir confirmé les coordonnées officielles GLUCK ONE, puis saisissez la référence pour vérification par un administrateur.',
+          ),
           if (_plans.isNotEmpty)
             DropdownButtonFormField<String>(
-                initialValue: _planCode,
-                decoration: const InputDecoration(labelText: 'Formule'),
-                items: _plans
-                    .cast<Map<String, dynamic>>()
-                    .where(
-                        (p) => p['code'] != 'discovery' && p['active'] == true)
-                    .map((p) => DropdownMenuItem(
-                        value: p['code'] as String,
-                        child: Text(
-                            '${p['label']} · ${_money((p['monthly_price'] as num).toInt())}/${subscriptionPeriodLabel(p)}')))
-                    .toList(),
-                onChanged: (value) => setState(() {
-                      _planCode = value;
-                      final plan = _plans
-                          .cast<Map<String, dynamic>>()
-                          .where((p) => p['code'] == value)
-                          .firstOrNull;
-                      final periodMonths =
-                          (plan?['period_months'] as num?)?.toInt() ?? 1;
-                      if (_months % periodMonths != 0) _months = periodMonths;
-                    })),
-          DropdownButtonFormField<int>(
-              initialValue: _months,
-              decoration: const InputDecoration(labelText: 'Durée'),
-              items: List.generate(12, (i) => i + 1)
-                  .where((m) {
-                    final periodMonths =
-                        (selectedPlan?['period_months'] as num?)?.toInt() ?? 1;
-                    return m % periodMonths == 0;
-                  })
+              initialValue: _planCode,
+              decoration: const InputDecoration(labelText: 'Formule'),
+              items: _plans
+                  .cast<Map<String, dynamic>>()
+                  .where((p) => p['code'] != 'discovery' && p['active'] == true)
                   .map(
-                      (m) => DropdownMenuItem(value: m, child: Text('$m mois')))
+                    (p) => DropdownMenuItem(
+                      value: p['code'] as String,
+                      child: Text(
+                        '${p['label']} · ${_money((p['monthly_price'] as num).toInt())}/${subscriptionPeriodLabel(p)}',
+                      ),
+                    ),
+                  )
                   .toList(),
-              onChanged: (value) => setState(() => _months = value ?? 1)),
+              onChanged: (value) => setState(() {
+                _planCode = value;
+                final plan = _plans
+                    .cast<Map<String, dynamic>>()
+                    .where((p) => p['code'] == value)
+                    .firstOrNull;
+                final periodMonths =
+                    (plan?['period_months'] as num?)?.toInt() ?? 1;
+                _months = periodMonths == 12 ? 12 : 1;
+              }),
+            ),
+          DropdownButtonFormField<int>(
+            key: ValueKey('subscription-billing-$_planCode'),
+            initialValue: _months,
+            decoration: const InputDecoration(labelText: 'Périodicité'),
+            items: subscriptionBillingOptions(selectedPlan ?? {})
+                .map(
+                  (months) => DropdownMenuItem(
+                    value: months,
+                    child: Text(
+                      subscriptionBillingOptionLabel(
+                        selectedPlan ?? {},
+                        months,
+                      ),
+                    ),
+                  ),
+                )
+                .toList(),
+            onChanged: (value) => setState(() => _months = value ?? 1),
+          ),
+          if (selectedPlan != null &&
+              _months == 12 &&
+              (selectedPlan['period_months'] as num? ?? 1) == 1)
+            Text(
+              'Paiement annuel : 10 × le tarif mensuel, soit 2 mois offerts. Le montant final est calculé par le backend.',
+            ),
           DropdownButtonFormField<String>(
-              initialValue: _method,
-              decoration: const InputDecoration(labelText: 'Moyen utilisé'),
-              items: const {
-                'orange_money': 'Orange Money',
-                'moov_money': 'Moov Money',
-                'telecel_money': 'Telecel Money',
-                'wave': 'Wave'
-              }
-                  .entries
-                  .map((e) =>
-                      DropdownMenuItem(value: e.key, child: Text(e.value)))
-                  .toList(),
-              onChanged: (value) => setState(() => _method = value ?? _method)),
+            initialValue: _method,
+            decoration: const InputDecoration(labelText: 'Moyen utilisé'),
+            items:
+                const {
+                      'orange_money': 'Orange Money',
+                      'moov_money': 'Moov Money',
+                      'telecel_money': 'Telecel Money',
+                      'wave': 'Wave',
+                    }.entries
+                    .map(
+                      (e) =>
+                          DropdownMenuItem(value: e.key, child: Text(e.value)),
+                    )
+                    .toList(),
+            onChanged: (value) => setState(() => _method = value ?? _method),
+          ),
           TextFormField(
-              controller: _reference,
-              decoration:
-                  const InputDecoration(labelText: 'Référence de transaction'),
-              maxLength: 120),
+            controller: _reference,
+            decoration: const InputDecoration(
+              labelText: 'Référence de transaction',
+            ),
+            maxLength: 120,
+          ),
           if (selectedPlan != null)
             Text(
-                'Montant à déclarer : ${_money(subscriptionAmount(selectedPlan, _months))}'),
+              'Montant à déclarer : ${_money(subscriptionAmount(selectedPlan, _months))}',
+            ),
           FilledButton.icon(
-              onPressed: _loading ? null : _submitPaymentRequest,
-              icon: const Icon(Icons.receipt_long),
-              label: const Text('Déclarer un paiement déjà effectué')),
-          Text('Historique des demandes',
-              style: Theme.of(context).textTheme.titleLarge),
+            onPressed: _loading ? null : _submitPaymentRequest,
+            icon: const Icon(Icons.receipt_long),
+            label: const Text('Déclarer un paiement déjà effectué'),
+          ),
+          Text(
+            'Historique des demandes',
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
           if (_payments.isEmpty) const Text('Aucune demande enregistrée.'),
           ..._payments.map((raw) {
             final payment = raw as Map<String, dynamic>;
             return Card(
-                child: ListTile(
-                    title: Text(
-                        '${payment['plan_code'] ?? '—'} · ${_money((payment['amount'] as num).toInt())}'),
-                    subtitle: Text(
-                        '${payment['payment_method']} · ${payment['reference']} · ${payment['created_at']}'),
-                    trailing: payment['payment_method'] == 'paydunya' &&
-                            payment['status'] == 'pending'
-                        ? TextButton(
-                            onPressed: _loading
-                                ? null
-                                : () => _verifyPayDunyaPayment(
-                                    payment['reference'] as String),
-                            child: const Text('Vérifier'))
-                        : Text(payment['status'] as String)));
+              child: ListTile(
+                title: Text(
+                  '${payment['plan_code'] ?? '—'} · ${_money((payment['amount'] as num).toInt())}',
+                ),
+                subtitle: Text(
+                  '${payment['payment_method']} · ${payment['reference']} · ${payment['created_at']}',
+                ),
+                trailing:
+                    payment['payment_method'] == 'paydunya' &&
+                        payment['status'] == 'pending'
+                    ? TextButton(
+                        onPressed: _loading
+                            ? null
+                            : () => _verifyPayDunyaPayment(
+                                payment['reference'] as String,
+                              ),
+                        child: const Text('Vérifier'),
+                      )
+                    : Text(payment['status'] as String),
+              ),
+            );
           }),
-        ]));
+        ],
+      ),
+    );
   }
 
   String _quotaLabel(String key) => switch (key) {
-        'products' => 'Produits',
-        'operations_month' => 'Opérations ce mois-ci',
-        'open_credits' => 'Crédits clients ouverts',
-        'history_days' => 'Historique',
-        'voice_minutes' => 'Minutes vocales',
-        _ => key,
-      };
+    'products' => 'Produits',
+    'operations_month' => 'Opérations ce mois-ci',
+    'open_credits' => 'Crédits clients ouverts',
+    'history_days' => 'Historique',
+    _ => key,
+  };
 }
 
 String _money(int value) =>

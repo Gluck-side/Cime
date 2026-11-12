@@ -12,7 +12,7 @@
 | Calcul des droits à partir de l’abonnement effectif | **VALIDÉ** | Tests backend, dont accès refusé à une fonction désactivée explicitement. |
 | Limites produits, opérations et crédits ouverts | **PARTIEL** | Vérification et verrouillage de la ligne `profiles` présents côté serveur. Le verrouillage concurrent n’a pas été testé sur un vrai PostgreSQL. |
 | Fenêtre d’historique synchronisée | **VALIDÉ** | Test API : l’historique Découverte n’expose pas une vente vieille de cinq jours. Les produits restent téléchargeables pour préserver l’état courant du stock. |
-| Minutes vocales | **NON VALIDÉ** | Valeur commerciale conservée et affichée, mais aucune consommation n’est mesurée et aucune capture vocale n’est livrée. |
+| Saisie vocale | **DISPONIBLE localement; quota en minutes non appliqué** | L’appareil transcrit la dictée, l’API analyse le texte de façon déterministe et rien n’est enregistré avant confirmation. La présentation V2 propose 10/60/160/300 minutes par mois, mais la grille de formules du 6 novembre ne reprend pas ce plafond. `voice_minutes` n’est pas mesuré ni appliqué; arbitrer les deux documents avant de vendre un quota. |
 | Demande de paiement mobile money | **PARTIEL** | Formulaire Flutter et endpoint créent une demande `pending`; aucun fonds n’est collecté. |
 | Vérification manuelle et activation | **PARTIEL** | Approbation/refus serveur, contrôle du montant, référence unique, transition d’état et audit testés. Aucune preuve de paiement réel n’est disponible. |
 | Paiement YengaPay | **PARTIEL** | Le flux de webhook existant reste réservé à l’attestation fournisseur. Aucun appel ni paiement réel/sandbox n’a été réalisé dans cette mission. |
@@ -77,7 +77,8 @@ La preuve porte sur le catalogue local livré. Une formule déjà enregistrée d
 
 ## Limites fonctionnelles constatées
 
-- `voice_minutes` est conservé dans les quatre formules, mais l’usage reste `null` et porte le statut `not_tracked_feature_not_available`. La saisie vocale, le suivi des minutes et leur blocage par quota restent à développer avant de vendre cette fonction.
+- Le workflow de saisie vocale est maintenant intégré à Flutter; `speech_to_text` s’appuie sur le moteur installé sur le téléphone et le backend utilise un parseur déterministe, sans IA générative. La transcription seule ne crée aucune opération : l’utilisateur vérifie puis confirme.
+- Le champ historique `voice_minutes` est conservé dans le modèle pour compatibilité, mais il n’est pas mesuré, appliqué ou exposé comme quota à l’abonné. La présentation V2 propose 10/60/160/300 minutes mensuelles; la grille de formules du 6 novembre n’en fixe pas. La console ne permet pas de modifier ni de mesurer cette limite. Ne pas la présenter comme disponible avant arbitrage et implémentation.
 - Seul le résumé quotidien est marqué techniquement disponible. Le hors-ligne est partiel ; graphiques, classements, exports PDF/CSV/image, alertes, remboursements/règlements complets, analytique et prévisions restent déclarés non implémentés par le registre. Les drapeaux de plan ne rendent pas ces écrans opérationnels.
 - Les instructions marchand (numéro, nom du bénéficiaire, preuves acceptées, délai de rapprochement) ne sont pas présentes dans le dépôt. L’application ne doit pas inciter un paiement avant publication officielle de ces informations.
 - Le renouvellement de la même formule est permis. Les règles de prorata, montée/descente de formule, rétrofacturation et remboursement ne sont pas définies.
@@ -112,7 +113,7 @@ Une sauvegarde du checkpoint de travail et de ses empreintes SHA-256 se trouve d
 1. Fournir par le gestionnaire de secrets de l’hébergeur, jamais dans Git ni dans cette conversation, les URL et clés publiques appropriées de Supabase ainsi que les paramètres PostgreSQL de production ; faire vérifier le rôle serveur et l’isolation par un audit sur environnement de préproduction.
 2. Publier les coordonnées officielles des marchands et définir les justificatifs acceptables avant d’autoriser les transferts. L’administrateur doit comparer montant, devise et référence au relevé avant l’approbation.
 3. Approuver une politique commerciale pour changements de formule, prorata, renouvellements anticipés, remboursements, paiements partiels et annulations.
-4. Décider si la saisie vocale et ses quotas sont retirés de la première offre commerciale ou développés et testés avant sa vente.
+4. Vérifier la reconnaissance vocale sur les appareils et moteurs français réellement ciblés; les tests automatisés couvrent l’analyse texte et la confirmation, pas la précision du moteur de dictée d’un téléphone physique.
 5. Faire exécuter les tests de charge/verrouillage sur PostgreSQL préproduction, puis appliquer les migrations après sauvegarde vérifiée et autorisation du propriétaire.
 6. Configurer et protéger la clé de signature officielle Android dans l’environnement sécurisé du propriétaire ; décider et mettre en place la signature du paquet Windows avant publication. Ne pas placer de clé privée dans le dépôt.
 
@@ -123,7 +124,7 @@ Une sauvegarde du checkpoint de travail et de ses empreintes SHA-256 se trouve d
 ### Modifications effectivement livrées localement
 
 - Ajout des métadonnées de formule : description, période mensuelle/annuelle, nombre de mois par période, priorité de tri, prix promotionnel et fenêtre promotionnelle, date d’archivage logique.
-- Création dynamique d’une formule par `POST /api/v1/admin/plans`; modification conservée sur `PUT /api/v1/admin/plans/{code}`. Le code est stable après création; les identifiants de fonctionnalités restent bornés au registre connu. Le rôle admin/super_admin est exigé côté backend.
+- Création dynamique d’une formule par `POST /api/v1/admin/plans`; modification conservée sur `PUT /api/v1/admin/plans/{code}`. Le code est stable après création; les identifiants de fonctionnalités restent bornés au registre connu. Le rôle **Super Administrateur uniquement** est exigé côté backend.
 - Les listes publiques n’exposent que les offres actives/non archivées; la liste Admin montre également les offres archivées pour les restaurer ou les inspecter.
 - Le prix est calculé par période; les formules annuelles exigent une durée multiple de 12 mois. Les prix promotionnels ne sont utilisés que dans leur fenêtre configurée.
 - Une demande de paiement conserve `unit_price` et `plan_snapshot`. À l’approbation, le backend valide le devis enregistré et crée l’abonnement avec l’instantané des quotas et fonctionnalités. Les abonnements actifs historiques sans instantané sont figés avant la modification du plan. Archiver un plan ne retire pas les droits d’un abonnement déjà payé.
@@ -150,7 +151,28 @@ Un premier rendu offline a repris le dialecte SQLite du profil local et échoué
 - Les deux migrations ajoutées sont uniquement locales et non appliquées. Jusqu’à leur application validée, une base existante n’a pas les colonnes attendues par ce nouveau code; ne déployer le backend qu’après migration de préproduction et vérification de restauration.
 - Le test de création/modification/archivage utilise SQLite de test. Contraintes et opérations concurrentes n’ont pas été exécutées contre PostgreSQL/Supabase.
 - Les abonnements actifs historiques n’ont pas d’instantané avant la première modification de leur plan; ils suivent donc jusque-là la configuration courante, comme auparavant.
-- Pas de changements futurs programmés, prorata, migration de période, changement de formule en cours de contrat, remboursement, annulation commerciale, paiements partiels ni test Sandbox YengaPay. Les limites vocales ne sont toujours pas consommées.
+- Pas de changements futurs programmés, prorata, migration de période, changement de formule en cours de contrat, remboursement, annulation commerciale, paiements partiels ni test Sandbox YengaPay. Les minutes vocales ne sont pas comptées; aucun quota de minutes n’est promis aux clients.
 - Les tests et builds locaux ne prouvent pas l’accès, les RLS, l’isolation multi-entreprises, la disponibilité ni l’état des données du projet Supabase réel. Aucun paiement, push ou déploiement n’a été fait dans ce lot.
 
 **Décision inchangée : PARTIELLEMENT PRÊT pour démonstration locale, NON PRÊT pour production ou lancement commercial.**
+
+## Vérification de la présentation et de la salle de contrôle — 9 novembre 2026
+
+Source de référence : `GLUCK_ONE_Presentation_Objectifs_Fonctionnalites_Formules_2026-11-06.docx`. Le contrôle porte sur les valeurs par défaut du catalogue, leur application dans le backend et leur édition dans GLUCK ONE ADMIN. Une requête SQL en lecture seule sur Supabase `GLUCK-ONE-STAGING` confirme maintenant les quatre lignes du catalogue et les plafonds Basic/Standard/Complete ci-dessous. Cette lecture ne prouve pas que la console modifiable ou le backend local soient déployés sur Render.
+
+| Formule | Prix mensuel | Produits maximum | Opérations par mois | Créances ouvertes maximum | Membres, propriétaire inclus |
+|---|---:|---:|---:|---:|---:|
+| Découverte | 0 FCFA | 5 | 15 | 5 | Non défini dans la présentation |
+| Basique | 3 000 FCFA | 25 | 150 | 15 | 2 |
+| Standard | 7 500 FCFA | 60 | 500 | 25 | 5 |
+| Complet | 15 000 FCFA | 150 | 1 500 | 50 | 10 |
+
+Les plafonds par défaut de Basique, Standard et Complet correspondent à la présentation, y compris le nombre de membres avec le propriétaire. Les invitations en attente réservent une place. Une baisse de quota ne supprime pas les membres existants. Les opérations mensuelles sont maintenant décomptées selon leur date d’enregistrement serveur (`created_at`) afin qu’une date d’opération antidatée ne contourne pas le plafond.
+
+Les changements de formule sont limités au Super Administrateur dans les deux couches : `POST /api/v1/admin/plans` et `PUT /api/v1/admin/plans/{code}` requièrent le rôle `super_admin`; la console montre les éditeurs au Super Administrateur et une fiche en lecture seule aux autres admins. L’éditeur permet de modifier les prix et périodes, promotions, quotas produits/opérations/créances/membres, inclusion du propriétaire, droits fonctionnels et état d’archivage. Le journal d’audit conserve l’auteur ainsi que les valeurs avant et après modification. Les abonnements actifs ou en période de grâce et les devis en attente conservent un instantané des conditions lors d’une modification; les nouvelles souscriptions et renouvellements utilisent la nouvelle configuration.
+
+Preuves locales : tests backend des valeurs de catalogue, du refus de création/modification par un admin ordinaire, de l’édition Super Admin et de son journal d’audit, du gel des conditions existantes, des sièges et invitations, ainsi que du contournement par antidatage; le build TypeScript/Vite valide la console qui conditionne les éditeurs au rôle et affiche une fiche en lecture seule aux autres admins; `pytest -q` **188 réussis**, `flutter analyze --no-pub` sans problème, `flutter test --no-pub` **52 réussis**, et `pnpm run build` réussi. Ces tests n’attestent pas l’accès au vrai compte Super Administrateur ni la configuration du catalogue d’une base distante.
+
+`history_days` et `voice_minutes` existent aussi comme champs techniques. La présentation V2 propose un quota vocal de 10/60/160/300 minutes par mois; la grille de formules du 6 novembre l’omet. Le code ne compte pas ces minutes et ne les expose pas aux abonnés. La saisie vocale reste un droit fonctionnel disponible; arbitrer les références avant de commercialiser un quota. La limite de membres de Découverte n’est pas définie dans la grille du 6 novembre. L’espace Livraison ajouté à Basique est un ajout demandé séparément.
+
+**Verdict sur les formules : les plafonds documentés sont conformes dans le backend local et dans les lignes du catalogue Supabase staging. Le code local de la console et les routes sont modifiables uniquement par Super Administrateur, avec tests positifs/négatifs; la console et ce backend n’ont pas été déployés sur Render pour un essai d’édition hébergé. Aucune écriture de base ni modification de production n’a eu lieu.**

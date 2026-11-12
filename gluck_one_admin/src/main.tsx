@@ -21,9 +21,10 @@ type AuditEntry = {id:string;actor_id:string|null;actor_name:string|null;action:
 type Integration = {id:string;name:string;configured:boolean;status:string;configuration_source:string|null;test_available:boolean;details:string;environment?:string};
 type Health = {status:string;version:string;checked_at:string;services:{backend:{status:string;checked_at:string};database:{status:string;checked_at:string}}};
 type CheckResult = {service:string;status:string;checked_at:string;message:string};
-type PaymentProvider = {provider:string;active_provider:string|null;enabled_for_new_payments:boolean;environment:string;currency:string;credentials_configured:boolean;live_mode_supported:boolean;live_mode_enabled:boolean;live_credentials_configured:boolean;live_mode_block_reason:string;callback_configuration:{ipn_https_configured:boolean;return_https_configured:boolean;cancel_https_configured:boolean;public_reachability_verified:boolean};payment_counts:{total:number;pending:number;verified:number;rejected:number};last_verified_payment_at:string|null;last_authenticated_ipn_at:string|null;connection_status:string;last_checked_at:string|null;configuration_source:string;payment_methods_status:string;payment_methods_message:string;legacy_providers:{provider:string;new_payments_enabled:boolean;purpose:string}[];updated_at:string|null;updated_by:string|null};
+type PaymentProvider = {provider:string;active_provider:string|null;enabled_for_new_payments:boolean;environment:string;currency:string;credentials_configured:boolean;live_mode_supported:boolean;live_mode_enabled:boolean;live_credentials_configured:boolean;live_mode_block_reason:string|null;callback_configuration:{ipn_https_configured:boolean;return_https_configured:boolean;cancel_https_configured:boolean;public_reachability_verified:boolean};payment_counts:{total:number;pending:number;verified:number;rejected:number};last_verified_payment_at:string|null;last_authenticated_ipn_at:string|null;connection_status:string;last_checked_at:string|null;configuration_source:string;payment_methods_status:string;payment_methods_message:string;legacy_providers:{provider:string;new_payments_enabled:boolean;purpose:string}[];updated_at:string|null;updated_by:string|null};
 type ReadinessStatus = 'VALIDÉ'|'AVERTISSEMENT'|'BLOQUÉ'|'NON VÉRIFIÉ';
 type Tab = 'overview'|'launch'|'integrations'|'payment_configuration'|'subscriptions'|'plans'|'users'|'workspaces'|'payments'|'audit'|'platform';
+const PAYMENT_PAGE_SIZE = 50;
 
 class ApiError extends Error {
   status: number;
@@ -45,6 +46,8 @@ function App() {
   const [supportNumber, setSupportNumber] = useState('');
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [payments, setPayments] = useState<Payment[]>([]);
+  const [paymentOffset, setPaymentOffset] = useState(0);
+  const [paymentHasMore, setPaymentHasMore] = useState(false);
   const [paymentFilters, setPaymentFilters] = useState({reference:'',status:'',payment_method:'',created_from:'',created_to:''});
   const [paymentDetail, setPaymentDetail] = useState<PaymentDetail|null>(null);
   const [paymentDetailBusy, setPaymentDetailBusy] = useState(false);
@@ -84,21 +87,82 @@ function App() {
     return response.json() as Promise<T>;
   }
 
-  async function refresh() {
+  function paymentQuery(filters:typeof paymentFilters, offset:number) {
+    const params = new URLSearchParams({limit:String(PAYMENT_PAGE_SIZE+1),offset:String(offset)});
+    if(filters.reference.trim()) params.set('reference',filters.reference.trim());
+    if(filters.status) params.set('status',filters.status);
+    if(filters.payment_method) params.set('payment_method',filters.payment_method);
+    if(filters.created_from) params.set('created_from',new Date(`${filters.created_from}T00:00:00`).toISOString());
+    if(filters.created_to) params.set('created_to',new Date(`${filters.created_to}T23:59:59.999`).toISOString());
+    return `/admin/payments?${params.toString()}`;
+  }
+
+  async function refresh(target:Tab=tab) {
     if (!token) return;
     setBusy(true);
     setNotice('');
-    setChecks({});
-    const results = await Promise.allSettled([
-      request<Overview>('/admin/overview'), request<Health>('/admin/health'),
-      request<{services:Integration[]}>('/admin/integrations'), request<Plan[]>('/admin/plans'),
-      request<User[]>('/admin/users'), request<Payment[]>('/admin/payments?limit=500'),
-      request<Subscription[]>('/admin/subscriptions'), request<AuditEntry[]>('/admin/audit-log'),
-      request<Feature[]>('/admin/feature-registry'), request<{grace_days:number}>('/admin/subscription-settings'),
-      request<Workspace[]>('/admin/workspaces'),
-      request<AdminProfile>('/me'), request<{configured:boolean;whatsapp_number:string|null}>('/admin/support/contact'),
-      request<PaymentProvider>('/admin/payment-provider'),
-    ]);
+    const jobs:Array<{label:string;promise:Promise<unknown>;apply:(value:unknown)=>void}> = [];
+    const add = <T,>(label:string,path:string,apply:(value:T)=>void) => {
+      jobs.push({label,promise:request<T>(path),apply:value=>apply(value as T)});
+    };
+    switch(target) {
+      case 'overview':
+        add('Vue générale','/admin/overview',setOverview);
+        add('Santé','/admin/health',setHealth);
+        add<{services:Integration[]}>('Intégrations','/admin/integrations',value=>setIntegrations(value.services));
+        break;
+      case 'launch':
+        add('Santé','/admin/health',setHealth);
+        add<{services:Integration[]}>('Intégrations','/admin/integrations',value=>setIntegrations(value.services));
+        add('Formules','/admin/plans',setPlans);
+        add('Profil administrateur','/me',setAdminProfile);
+        add<{configured:boolean;whatsapp_number:string|null}>('Contact assistance','/admin/support/contact',value=>setSupportNumber(value.whatsapp_number||''));
+        add('Configuration des paiements','/admin/payment-provider',setPaymentProvider);
+        break;
+      case 'integrations':
+        add<{services:Integration[]}>('Intégrations','/admin/integrations',value=>setIntegrations(value.services));
+        break;
+      case 'payment_configuration':
+        add('Profil administrateur','/me',setAdminProfile);
+        add('Configuration des paiements','/admin/payment-provider',setPaymentProvider);
+        break;
+      case 'subscriptions':
+        add('Abonnements','/admin/subscriptions',setSubscriptions);
+        add('Utilisateurs','/admin/users',setUsers);
+        add('Espaces de travail','/admin/workspaces',setWorkspaces);
+        add('Formules','/admin/plans',setPlans);
+        break;
+      case 'plans':
+        add('Formules','/admin/plans',setPlans);
+        add('Registre des fonctionnalités','/admin/feature-registry',setFeatures);
+        add<{grace_days:number}>('Période de grâce','/admin/subscription-settings',value=>setGraceDays(value.grace_days));
+        add('Profil administrateur','/me',setAdminProfile);
+        break;
+      case 'users':
+        add('Utilisateurs','/admin/users',setUsers);
+        add('Espaces de travail','/admin/workspaces',setWorkspaces);
+        add('Formules','/admin/plans',setPlans);
+        break;
+      case 'workspaces':
+        add('Espaces de travail','/admin/workspaces',setWorkspaces);
+        break;
+      case 'payments':
+        jobs.push({label:'Paiements',promise:request<Payment[]>(paymentQuery(paymentFilters,0)),apply:value=>{
+          const page=value as Payment[];
+          setPayments(page.slice(0,PAYMENT_PAGE_SIZE));
+          setPaymentOffset(Math.min(page.length,PAYMENT_PAGE_SIZE));
+          setPaymentHasMore(page.length>PAYMENT_PAGE_SIZE);
+        }});
+        break;
+      case 'audit':
+        add('Journal','/admin/audit-log',setAudit);
+        break;
+      case 'platform':
+        add('Profil administrateur','/me',setAdminProfile);
+        add<{configured:boolean;whatsapp_number:string|null}>('Contact assistance','/admin/support/contact',value=>setSupportNumber(value.whatsapp_number||''));
+        break;
+    }
+    const results = await Promise.allSettled(jobs.map(job=>job.promise));
     const expired = results.some(result => result.status === 'rejected' && result.reason instanceof ApiError && result.reason.status === 401);
     if (expired) {
       setNotice('La session a expiré ou a été révoquée. Reconnectez-vous.');
@@ -115,25 +179,11 @@ function App() {
     }
     setAccessDenied(false);
     const errors: string[] = [];
-    const apply = <T,>(index:number, setter:(value:T)=>void, label:string) => {
-      const result = results[index];
-      if (result.status === 'fulfilled') setter(result.value as T);
-      else errors.push(`${label}: ${String(result.reason)}`);
-    };
-    apply(0,setOverview,'Vue générale');
-    apply(1,setHealth,'Santé');
-    apply(2,(value:{services:Integration[]})=>setIntegrations(value.services),'Intégrations');
-    apply(3,setPlans,'Formules');
-    apply(4,setUsers,'Utilisateurs');
-    apply(5,setPayments,'Paiements');
-    apply(6,setSubscriptions,'Abonnements');
-    apply(7,setAudit,'Journal');
-    apply(8,setFeatures,'Registre des fonctionnalités');
-    apply(9,(value:{grace_days:number})=>setGraceDays(value.grace_days),'Période de grâce');
-    apply(10,setWorkspaces,'Espaces de travail');
-    apply(11,setAdminProfile,'Profil administrateur');
-    apply(12,(value:{configured:boolean;whatsapp_number:string|null})=>setSupportNumber(value.whatsapp_number||''),'Contact assistance');
-    apply(13,setPaymentProvider,'Configuration des paiements');
+    results.forEach((result,index) => {
+      const job=jobs[index];
+      if (result.status === 'fulfilled') job.apply(result.value);
+      else errors.push(`${job.label}: ${String(result.reason)}`);
+    });
     if (errors.length) setNotice(`Certaines données ne sont pas disponibles. ${errors.join(' · ')}`);
     setBusy(false);
   }
@@ -145,7 +195,7 @@ function App() {
     const {data:{subscription}} = supabase.auth.onAuthStateChange((_event,current) => setSession(current));
     return () => { active = false; subscription.unsubscribe(); };
   },[]);
-  useEffect(() => { void refresh(); },[token]);
+  useEffect(() => { if (token) void refresh(tab); },[token,tab]);
 
   async function login(event:React.FormEvent) {
     event.preventDefault();
@@ -156,24 +206,20 @@ function App() {
     setPassword(''); setBusy(false);
   }
   async function savePlan(plan:Plan) {
+    if (adminProfile?.role!=='super_admin') {
+      setNotice('La gestion des formules est réservée au Super Administrateur.'); return;
+    }
     try {
-      const body={...plan};
-      if (adminProfile?.role!=='super_admin') {
-        delete (body as Partial<Plan>).max_members;
-        delete (body as Partial<Plan>).owner_counts_toward_member_limit;
-      }
-      await request(`/admin/plans/${plan.code}`,{method:'PUT',body:JSON.stringify(body)});
+      await request(`/admin/plans/${plan.code}`,{method:'PUT',body:JSON.stringify(plan)});
       setNotice(`Formule ${plan.label} enregistrée.`); await refresh();
     } catch(error) { setNotice(String(error)); }
   }
   async function createPlan(plan:Plan) {
+    if (adminProfile?.role!=='super_admin') {
+      setNotice('La gestion des formules est réservée au Super Administrateur.'); return;
+    }
     try {
-      const body={...plan};
-      if (adminProfile?.role!=='super_admin') {
-        delete (body as Partial<Plan>).max_members;
-        delete (body as Partial<Plan>).owner_counts_toward_member_limit;
-      }
-      await request('/admin/plans',{method:'POST',body:JSON.stringify(body)});
+      await request('/admin/plans',{method:'POST',body:JSON.stringify(plan)});
       setNotice(`Formule ${plan.label} créée.`); setDraftPlan(emptyPlan()); await refresh();
     } catch(error) { setNotice(String(error)); }
   }
@@ -199,26 +245,45 @@ function App() {
     finally { setChecking(''); }
   }
   async function savePaydunyaStatus(enabled:boolean) {
-    if (!window.confirm(`${enabled?'Activer':'Désactiver'} PayDunya Sandbox pour les nouvelles demandes de paiement ? Les transactions existantes ne seront pas modifiées.`)) return;
+    const isLive=paymentProvider?.environment==='live';
+    const environment=isLive?'Live':'Sandbox';
+    const impact=isLive?' Cette action autorise de nouveaux paiements réels.':' Les transactions existantes ne seront pas modifiées.';
+    if (!window.confirm(`${enabled?'Activer':'Désactiver'} PayDunya ${environment} pour les nouvelles demandes de paiement ?${impact}`)) return;
     try {
       const result = await request<PaymentProvider>('/admin/payment-provider',{
         method:'PUT',body:JSON.stringify({enabled}),
       });
       setPaymentProvider(result);
-      setNotice(`PayDunya ${enabled?'activé':'désactivé'} pour les nouvelles demandes. Changement journalisé.`);
+      setNotice(`PayDunya ${environment} ${enabled?'activé':'désactivé'} pour les nouvelles demandes. Changement journalisé.`);
       await refresh();
     } catch(error) { setNotice(String(error)); }
   }
   async function searchPayments(event?:React.FormEvent) {
     event?.preventDefault();
-    const params = new URLSearchParams({limit:'500'});
-    if(paymentFilters.reference.trim()) params.set('reference',paymentFilters.reference.trim());
-    if(paymentFilters.status) params.set('status',paymentFilters.status);
-    if(paymentFilters.payment_method) params.set('payment_method',paymentFilters.payment_method);
-    if(paymentFilters.created_from) params.set('created_from',new Date(`${paymentFilters.created_from}T00:00:00`).toISOString());
-    if(paymentFilters.created_to) params.set('created_to',new Date(`${paymentFilters.created_to}T23:59:59.999`).toISOString());
-    try { setPayments(await request<Payment[]>(`/admin/payments?${params.toString()}`)); }
+    await fetchPaymentPage(paymentFilters);
+  }
+  async function fetchPaymentPage(filters:typeof paymentFilters) {
+    setBusy(true); setNotice('');
+    try {
+      const page=await request<Payment[]>(paymentQuery(filters,0));
+      setPayments(page.slice(0,PAYMENT_PAGE_SIZE));
+      setPaymentOffset(Math.min(page.length,PAYMENT_PAGE_SIZE));
+      setPaymentHasMore(page.length>PAYMENT_PAGE_SIZE);
+    }
     catch(error) { setNotice(String(error)); }
+    finally { setBusy(false); }
+  }
+  async function loadMorePayments() {
+    if (!paymentHasMore||busy) return;
+    setBusy(true); setNotice('');
+    try {
+      const page=await request<Payment[]>(paymentQuery(paymentFilters,paymentOffset));
+      setPayments(previous=>[...previous,...page.slice(0,PAYMENT_PAGE_SIZE)]);
+      setPaymentOffset(previous=>previous+Math.min(page.length,PAYMENT_PAGE_SIZE));
+      setPaymentHasMore(page.length>PAYMENT_PAGE_SIZE);
+    }
+    catch(error) { setNotice(String(error)); }
+    finally { setBusy(false); }
   }
   async function showPaymentDetail(payment:Payment) {
     setPaymentDetail(null); setPaymentDetailBusy(true); setNotice('');
@@ -296,6 +361,8 @@ function App() {
     <main className="content">
       <header><div><span className="eyebrow">ESPACE SÉCURISÉ · {health?.status==='healthy'?'API DISPONIBLE':'ÉTAT API À VÉRIFIER'}</span><h1>{titles[tab]}</h1><p className="subheading">Administration des services GLUCK ONE</p></div><button className="quiet" disabled={busy} onClick={()=>void refresh()}>{busy?'Actualisation…':'Actualiser les données'}</button></header>
       {notice&&<div className="notice" role="status"><span>{notice}</span><button onClick={()=>setNotice('')}>×</button></div>}
+      {busy&&<section className="panel" role="status" aria-live="polite">Chargement des données de {titles[tab]}…</section>}
+      <div hidden={busy}>
       {tab==='overview'&&<>
         <div className="cards">
           <Metric label="Comptes inscrits" value={overview?.users_total??'—'} hint="Données backend"/>
@@ -321,8 +388,8 @@ function App() {
         <section className="panel"><h2>Services non intégrés</h2><p>Notifications, demandes d’assistance, annonces et sauvegarde/restauration ne sont pas connectées à un fournisseur ou à un service backend. Aucun bouton de test ou d’action n’est proposé pour ces fonctions.</p></section>
       </>}
       {tab==='payment_configuration'&&<>
-        <section className="panel info-panel"><span className="eyebrow">PRESTATAIRE ACTUEL</span><h2>PayDunya · Sandbox</h2>
-          <p>Cette console peut uniquement activer ou suspendre PayDunya pour les nouvelles demandes. L’environnement Live n’est pas disponible ici et les clés restent dans l’environnement sécurisé du backend.</p>
+        <section className="panel info-panel"><span className="eyebrow">PRESTATAIRE ACTUEL</span><h2>PayDunya · {paymentProvider?.environment?.toUpperCase()||'INCONNU'}</h2>
+          <p>Cette console peut activer ou suspendre les nouvelles demandes. Le mode Live exige les variables PayDunya Live dans l’environnement serveur de production et le garde-fou PAYDUNYA_LIVE_ENABLED=true. Les clés restent côté backend; aucune transaction réelle n’est créée par cette page.</p>
           {paymentProvider&&<div className="provider-status-grid">
             <div><span>Prestataire actif</span><strong>{paymentProvider.active_provider||'Aucun'}</strong></div>
             <div><span>Nouvelles demandes</span><strong>{paymentProvider.enabled_for_new_payments?'Activées':'Désactivées'}</strong></div>
@@ -336,28 +403,31 @@ function App() {
           {paymentProvider&&<p className="muted">URLs HTTPS configurées (format uniquement) : IPN {paymentProvider.callback_configuration.ipn_https_configured?'oui':'non'} · retour {paymentProvider.callback_configuration.return_https_configured?'oui':'non'} · annulation {paymentProvider.callback_configuration.cancel_https_configured?'oui':'non'}. La disponibilité publique n’est pas testée depuis la console.</p>}
           {paymentProvider&&<><p>{paymentProvider.payment_methods_message}</p><p className="muted">Méthodes de paiement : disponibilité non vérifiée. {paymentProvider.configuration_source}.</p>
             {paymentProvider.updated_at&&<p className="muted">Dernière modification du réglage : {formatDate(paymentProvider.updated_at)} · {paymentProvider.updated_by||'administrateur'}</p>}
-            {adminProfile?.role==='super_admin'?<button disabled={!paymentProvider.enabled_for_new_payments&&!paymentProvider.credentials_configured} title={!paymentProvider.enabled_for_new_payments&&!paymentProvider.credentials_configured?'Configurez les identifiants Sandbox côté serveur avant activation.':''} onClick={()=>void savePaydunyaStatus(!paymentProvider.enabled_for_new_payments)}>{paymentProvider.enabled_for_new_payments?'Désactiver PayDunya pour les nouveaux paiements':'Activer PayDunya pour les nouveaux paiements'}</button>:<p className="muted">La modification est réservée au Super Administrateur.</p>}
+            {adminProfile?.role==='super_admin'?<button disabled={!paymentProvider.enabled_for_new_payments&&!paymentProvider.credentials_configured} title={!paymentProvider.enabled_for_new_payments&&!paymentProvider.credentials_configured?'Configurez les identifiants PayDunya côté serveur avant activation.':''} onClick={()=>void savePaydunyaStatus(!paymentProvider.enabled_for_new_payments)}>{paymentProvider.enabled_for_new_payments?'Désactiver PayDunya pour les nouveaux paiements':'Activer PayDunya pour les nouveaux paiements'}</button>:<p className="muted">La modification est réservée au Super Administrateur.</p>}
           </>}
         </section>
-        <section className="panel"><h2>Clés et état du compte marchand</h2><p>Les clés ne sont ni reçues ni affichées dans le navigateur. Leur configuration ou rotation nécessite l’accès sécurisé à l’hébergement du backend. La connexion PayDunya n’est pas testée automatiquement car l’API Sandbox ne fournit pas de test neutre ici; créer une facture pendant ce contrôle déclencherait un véritable flux Sandbox.</p><p>Les moyens de paiement proposés par PayDunya dépendent du compte marchand et doivent être confirmés dans le tableau de bord fournisseur. YengaPay est conservé pour l’historique et reste désactivé pour les nouveaux paiements.</p></section>
+        <section className="panel"><h2>Clés et état du compte marchand</h2><p>Les clés ne sont ni reçues ni affichées dans le navigateur. Leur configuration ou rotation nécessite l’accès sécurisé à l’hébergement du backend. Aucun contrôle de connexion PayDunya ne crée automatiquement de facture.</p><p>Les moyens de paiement proposés par PayDunya dépendent du compte marchand et doivent être confirmés dans le tableau de bord fournisseur. YengaPay est conservé pour l’historique et reste désactivé pour les nouveaux paiements.</p></section>
       </>}
-      {tab==='subscriptions'&&<section className="panel table-wrap"><table><thead><tr><th>Compte / entreprise</th><th>Formule</th><th>Statut</th><th>Début</th><th>Expiration</th><th>Grâce</th><th>Action</th></tr></thead><tbody>{subscriptions.map(item=><tr key={item.id}><td>{item.full_name||item.phone_number||item.user_id}<small>{workspaces.find(space=>space.id===item.workspace_id)?.name||item.workspace_id||'Espace personnel historique'}</small></td><td>{item.plan_code}</td><td><StatusBadge value={item.status}/></td><td>{formatDate(item.started_at)}</td><td>{formatDate(item.expires_at)}</td><td>{item.grace_days} j</td><td><button className="small" onClick={()=>{const user=users.find(row=>row.id===item.user_id);if(user){setActivationUser(user);setActivationWorkspaceId(item.workspace_id||'');setPlanCode(item.plan_code);setMonths(1);setAmount(plans.find(plan=>plan.code===item.plan_code)?.monthly_price||0);}}}>Renouveler</button></td></tr>)}</tbody></table>{subscriptions.length===0&&<Empty>Pas d’abonnement enregistré.</Empty>}</section>}
-      {tab==='plans'&&<><div className="info-banner">Les quotas de membres sont globaux, stockés en base et modifiables uniquement par le Super Administrateur. Ils s’appliquent immédiatement aux nouvelles invitations; une baisse ne retire aucun membre existant. Les droits commerciaux souscrits restent figés. Délai de grâce : <strong>{graceDays??'—'} jours</strong>.</div><section className="plan-grid"><PlanEditor key="new-plan" plan={draftPlan} features={features} onSave={createPlan} canManageSeats={adminProfile?.role==='super_admin'} create/>{plans.map(plan=><PlanEditor key={plan.code} plan={plan} features={features} onSave={savePlan} canManageSeats={adminProfile?.role==='super_admin'}/>)}</section></>}
+      {tab==='subscriptions'&&<section className="panel table-wrap"><table><thead><tr><th>Compte / entreprise</th><th>Formule</th><th>Statut</th><th>Début</th><th>Expiration</th><th>Grâce</th><th>Action</th></tr></thead><tbody>{subscriptions.map(item=><tr key={item.id}><td>{item.full_name||item.phone_number||item.user_id}<small>{workspaces.find(space=>space.id===item.workspace_id)?.name||item.workspace_id||'Espace personnel historique'}</small></td><td>{item.plan_code}</td><td><StatusBadge value={item.status}/></td><td>{formatDate(item.started_at)}</td><td>{formatDate(item.expires_at)}</td><td>{item.grace_days} j</td><td><button className="small" onClick={()=>{const user=users.find(row=>row.id===item.user_id);if(user){const selected=plans.find(plan=>plan.code===item.plan_code);const months=selected?.period_months===12?12:1;setActivationUser(user);setActivationWorkspaceId(item.workspace_id||'');setPlanCode(item.plan_code);setMonths(months);setAmount(selected?planAmount(selected,months):0);}}}>Renouveler</button></td></tr>)}</tbody></table>{subscriptions.length===0&&<Empty>Pas d’abonnement enregistré.</Empty>}</section>}
+      {tab==='plans'&&<><div className="info-banner">Prix, promotions, plafonds et droits sont modifiables uniquement par le Super Administrateur. Une nouvelle souscription reçoit la nouvelle configuration; les abonnements déjà vendus conservent leurs conditions enregistrées. Délai de grâce : <strong>{graceDays??'—'} jours</strong>.</div><section className="plan-grid">{adminProfile?.role==='super_admin'?<><PlanEditor key="new-plan" plan={draftPlan} features={features} onSave={createPlan} canManageSeats create/>{plans.map(plan=><PlanEditor key={plan.code} plan={plan} features={features} onSave={savePlan} canManageSeats/>)}</>:plans.map(plan=><PlanSummary key={plan.code} plan={plan}/>)}</section>{adminProfile?.role!=='super_admin'&&<p className="muted">Consultation seule. La modification est réservée au Super Administrateur.</p>}</>}
       {tab==='users'&&<section className="panel table-wrap"><table><thead><tr><th>Nom</th><th>Téléphone</th><th>Rôle backend</th><th>Inscription</th><th>Action</th></tr></thead><tbody>{users.map(user=><tr key={user.id}><td>{user.full_name||'—'}</td><td>{user.phone_number||'—'}</td><td><StatusBadge value={user.role}/></td><td>{formatDate(user.created_at)}</td><td className="actions"><button className="small" onClick={()=>{setActivationUser(user);setActivationWorkspaceId(workspaces.find(space=>space.owner_user_id===user.id&&space.type==='personal')?.id||'');setPlanCode('basic');setMonths(1);setAmount(plans.find(plan=>plan.code==='basic')?.monthly_price||3000);}}>Abonner</button><button className="small secondary" onClick={()=>void resetPin(user)}>Réinitialiser PIN</button></td></tr>)}</tbody></table>{users.length===0&&<Empty>Aucun compte disponible.</Empty>}<p className="muted">Les rôles sont lus depuis les profils backend. Cette interface ne permet pas de s’attribuer ni d’attribuer un rôle.</p></section>}
       {tab==='workspaces'&&<section className="panel table-wrap"><p className="muted">Vue de supervision. Les changements de membres restent sous le contrôle du propriétaire de chaque espace; les quotas non définis restent bloqués.</p><table><thead><tr><th>Entreprise</th><th>Propriétaire</th><th>Abonnement</th><th>Membres actifs</th><th>Invitations en attente</th><th>Limite configurée</th></tr></thead><tbody>{workspaces.map(item=><tr key={item.id}><td><strong>{item.name}</strong><small>{item.type} · {item.id}</small></td><td>{item.owner_name||'—'}<small>{item.owner_phone||item.owner_user_id}</small></td><td>{item.plan_code} · {item.subscription_status}</td><td>{item.active_members}</td><td>{item.pending_invitations}</td><td>{item.max_members===null?'Non configurée':`${item.max_members} · propriétaire ${item.owner_counts_toward_member_limit===true?'inclus':item.owner_counts_toward_member_limit===false?'exclu':'à définir'}`}</td></tr>)}</tbody></table>{workspaces.length===0&&<Empty>Aucun espace enregistré.</Empty>}</section>}
-      {tab==='payments'&&<section className="panel table-wrap"><p className="muted">Les résultats proviennent de l’API admin. PayDunya utilise le Sandbox et le backend confirme le statut avant activation. Le journal d’audit disponible n’est pas un flux exhaustif des notifications du fournisseur. Les demandes manuelles doivent être rapprochées extérieurement avant approbation.</p>
+      {tab==='payments'&&<section className="panel table-wrap"><p className="muted">Les résultats proviennent de l’API admin. PayDunya confirme le statut côté backend avant activation. Le journal d’audit disponible n’est pas un flux exhaustif des notifications du fournisseur. Les demandes manuelles doivent être rapprochées extérieurement avant approbation.</p>
         <form className="payment-filters" onSubmit={event=>void searchPayments(event)}>
           <label>Référence<input value={paymentFilters.reference} maxLength={120} onChange={event=>setPaymentFilters({...paymentFilters,reference:event.target.value})} placeholder="Rechercher une référence"/></label>
           <label>Prestataire<select value={paymentFilters.payment_method} onChange={event=>setPaymentFilters({...paymentFilters,payment_method:event.target.value})}><option value="">Tous</option><option value="paydunya">PayDunya</option><option value="yengapay">YengaPay historique</option><option value="manual">Manuel</option></select></label>
           <label>Statut<select value={paymentFilters.status} onChange={event=>setPaymentFilters({...paymentFilters,status:event.target.value})}><option value="">Tous</option><option value="pending">En attente</option><option value="verified">Vérifié</option><option value="rejected">Refusé</option></select></label>
           <label>Du<input type="date" value={paymentFilters.created_from} onChange={event=>setPaymentFilters({...paymentFilters,created_from:event.target.value})}/></label>
           <label>Au<input type="date" value={paymentFilters.created_to} onChange={event=>setPaymentFilters({...paymentFilters,created_to:event.target.value})}/></label>
-          <div className="payment-filter-actions"><button type="submit">Filtrer</button><button type="button" className="quiet" onClick={()=>{const cleared={reference:'',status:'',payment_method:'',created_from:'',created_to:''};setPaymentFilters(cleared);void request<Payment[]>('/admin/payments?limit=500').then(setPayments).catch(error=>setNotice(String(error)));}}>Effacer</button></div>
+          <div className="payment-filter-actions"><button type="submit" disabled={busy}>Filtrer</button><button type="button" className="quiet" disabled={busy} onClick={()=>{const cleared={reference:'',status:'',payment_method:'',created_from:'',created_to:''};setPaymentFilters(cleared);void fetchPaymentPage(cleared);}}>Effacer</button></div>
         </form>
-        <p className="muted">{payments.length} transaction(s) affichée(s), maximum 500 par recherche.</p>
-        <table><thead><tr><th>Date</th><th>Client / espace</th><th>Référence</th><th>Formule</th><th>Moyen</th><th>Montant</th><th>État</th><th>Actions</th></tr></thead><tbody>{payments.map(payment=><tr key={payment.id}><td>{formatDate(payment.created_at)}</td><td>{payment.full_name||payment.phone_number||payment.user_id}<small>{payment.workspace_name||payment.workspace_id||'Aucun espace rattaché'}</small></td><td>{payment.reference}</td><td>{payment.plan_code||'—'} · {payment.months} mois</td><td>{payment.payment_method}</td><td>{payment.amount.toLocaleString('fr-FR')} FCFA</td><td><StatusBadge value={payment.status}/></td><td className="actions"><button className="small quiet" onClick={()=>void showPaymentDetail(payment)}>Détail</button>{payment.status==='pending'&&['orange_money','moov_money','telecel_money','wave'].includes(payment.payment_method)&&<><button className="small" onClick={()=>{setReviewPayment(payment);setReviewDecision('approve');}}>Approuver</button><button className="small secondary" onClick={()=>{setReviewPayment(payment);setReviewDecision('reject');}}>Refuser</button></>}</td></tr>)}</tbody></table>{payments.length===0&&<Empty>Aucun paiement ne correspond aux filtres.</Empty>}</section>}
+        <p className="muted">{payments.length} transaction(s) affichée(s) · pages de {PAYMENT_PAGE_SIZE} maximum.</p>
+        <table><thead><tr><th>Date</th><th>Client / espace</th><th>Référence</th><th>Formule</th><th>Moyen</th><th>Montant</th><th>État</th><th>Actions</th></tr></thead><tbody>{payments.map(payment=><tr key={payment.id}><td>{formatDate(payment.created_at)}</td><td>{payment.full_name||payment.phone_number||payment.user_id}<small>{payment.workspace_name||payment.workspace_id||'Aucun espace rattaché'}</small></td><td>{payment.reference}</td><td>{payment.plan_code||'—'} · {payment.months} mois</td><td>{payment.payment_method}</td><td>{payment.amount.toLocaleString('fr-FR')} FCFA</td><td><StatusBadge value={payment.status}/></td><td className="actions"><button className="small quiet" onClick={()=>void showPaymentDetail(payment)}>Détail</button>{payment.status==='pending'&&['orange_money','moov_money','telecel_money','wave'].includes(payment.payment_method)&&<><button className="small" onClick={()=>{setReviewPayment(payment);setReviewDecision('approve');}}>Approuver</button><button className="small secondary" onClick={()=>{setReviewPayment(payment);setReviewDecision('reject');}}>Refuser</button></>}</td></tr>)}</tbody></table>{payments.length===0&&<Empty>Aucun paiement ne correspond aux filtres.</Empty>}
+        {paymentHasMore&&<button className="quiet" disabled={busy} onClick={()=>void loadMorePayments()}>{busy?'Chargement…':'Charger les paiements suivants'}</button>}
+      </section>}
       {tab==='audit'&&<section className="panel table-wrap"><p className="muted">Journal backend des actions enregistrées. Les changements de quotas montrent les valeurs avant/après, l’auteur, la date et la formule.</p><table><thead><tr><th>Date</th><th>Administrateur</th><th>Action</th><th>Cible / formule</th><th>Justification</th><th>Valeurs</th></tr></thead><tbody>{audit.map(entry=><tr key={entry.id}><td>{formatDate(entry.created_at)}</td><td>{entry.actor_name||entry.actor_id||'système'}</td><td><code>{entry.action}</code></td><td>{entry.target_id}</td><td className="justification">{entry.justification}</td><td><code>{JSON.stringify({avant:entry.old_value,apres:entry.new_value})}</code></td></tr>)}</tbody></table>{audit.length===0&&<Empty>Aucune entrée de journal.</Empty>}</section>}
       {tab==='platform'&&<><section className="panel"><span className="eyebrow">ASSISTANCE</span><h2>Contact WhatsApp Business</h2><p>Ce numéro est public aux utilisateurs de GLUCK ONE. Aucun numéro par défaut n’est fourni. Utilisez le format international E.164.</p>{adminProfile?.role==='super_admin'?<form onSubmit={saveSupportContact}><label>Numéro WhatsApp<input type="tel" inputMode="tel" placeholder="+226XXXXXXXX" pattern="[+][1-9][0-9]{7,14}" value={supportNumber} onChange={event=>setSupportNumber(event.target.value)} aria-describedby="support-number-help"/></label><small id="support-number-help">+ puis le code pays et le numéro, sans espaces ni tirets. Laisser vide pour désactiver le contact.</small><button type="submit">Enregistrer le contact</button></form>:<p><strong>{supportNumber||'Aucun numéro configuré'}</strong><br/>Modification réservée au Super Administrateur.</p>}</section><section className="panel"><h2>Historique de configuration</h2><p>Les modifications sont journalisées avec le numéro précédent, le nouveau numéro, l’administrateur et la date.</p><button className="quiet" onClick={()=>setTab('audit')}>Consulter le journal</button></section></>}
+      </div>
     </main>
     {(paymentDetailBusy||paymentDetail)&&<div className="modal-backdrop" role="presentation" onClick={event=>{if(event.target===event.currentTarget){setPaymentDetail(null);setPaymentDetailBusy(false);}}}><section className="modal payment-detail-modal" role="dialog" aria-modal="true" aria-labelledby="payment-detail-title"><button className="modal-close" aria-label="Fermer" onClick={()=>{setPaymentDetail(null);setPaymentDetailBusy(false);}}>×</button><span className="eyebrow">TRANSACTION · DONNÉES BACKEND</span><h2 id="payment-detail-title">Détail du paiement</h2>{paymentDetailBusy?<p role="status">Chargement du détail…</p>:paymentDetail&&<><div className="payment-detail-grid"><div><small>Référence</small><strong>{paymentDetail.reference}</strong></div><div><small>Prestataire</small><strong>{paymentDetail.payment_method}</strong></div><div><small>Statut enregistré</small><StatusBadge value={paymentDetail.status}/></div><div><small>Montant</small><strong>{paymentDetail.amount.toLocaleString('fr-FR')} {paymentDetail.currency}</strong></div><div><small>Formule</small><strong>{paymentDetail.plan_code||'—'} · {paymentDetail.months} mois</strong></div><div><small>Créé le</small><strong>{formatDate(paymentDetail.created_at)}</strong></div><div><small>Client</small><strong>{paymentDetail.customer.name||paymentDetail.customer.phone_number||paymentDetail.customer.id}</strong></div><div><small>Espace</small><strong>{paymentDetail.workspace?.name||'Aucun espace rattaché'}</strong></div><div><small>Identifiant prestataire</small><strong>{paymentDetail.provider_transaction_id||'Non disponible'}</strong></div><div><small>Abonnement lié</small><strong>{paymentDetail.subscription_id||'Non activé'}</strong></div></div><h3>Événements d’audit enregistrés</h3>{paymentDetail.audit_events.length?<ul className="payment-audit-events">{paymentDetail.audit_events.map((entry,index)=><li key={`${entry.action}-${entry.created_at}-${index}`}><strong>{entry.action}</strong><small>{formatDate(entry.created_at)} · {entry.actor_id||'service webhook'}</small><p>{entry.justification}</p></li>)}</ul>:<p className="muted">Aucun événement d’audit associé à cette transaction.</p>}<p className="muted">Le backend ne conserve pas un historique complet des notifications PayDunya anciennes. Seules les notifications authentifiées reçues après déploiement de la journalisation apparaîtront ici. Aucun lien de paiement ni secret n’est exposé.</p></>}</section></div>}
     {reviewPayment&&reviewDecision&&<div className="modal-backdrop" role="presentation" onClick={event=>{if(event.target===event.currentTarget){setReviewPayment(null);setReviewDecision(null);}}}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="review-title"><button className="modal-close" aria-label="Fermer" onClick={()=>{setReviewPayment(null);setReviewDecision(null);}}>×</button><span className="eyebrow">REVUE DE PAIEMENT</span><h2 id="review-title">{reviewDecision==='approve'?'Approuver la demande':'Refuser la demande'}</h2><p>{reviewPayment.reference} · {reviewPayment.amount.toLocaleString('fr-FR')} FCFA · {reviewPayment.payment_method}</p><form onSubmit={decidePayment}><label>Justification à journaliser<textarea value={reviewJustification} onChange={event=>setReviewJustification(event.target.value)} maxLength={500} rows={3} required/></label><div className="modal-actions"><button type="button" className="quiet" onClick={()=>{setReviewPayment(null);setReviewDecision(null);}}>Annuler</button><button type="submit">{reviewDecision==='approve'?'Confirmer l’approbation':'Confirmer le refus'}</button></div></form></section></div>}
@@ -365,6 +435,7 @@ function App() {
       <label>Espace bénéficiaire<select value={activationWorkspaceId} onChange={event=>setActivationWorkspaceId(event.target.value)}><option value="">Espace personnel (créé si absent)</option>{workspaces.filter(space=>space.owner_user_id===activationUser.id).map(space=><option key={space.id} value={space.id}>{space.name} · {space.type}</option>)}</select></label>
       <label>Formule<select value={planCode} onChange={event=>{const chosen=plans.find(plan=>plan.code===event.target.value);setPlanCode(event.target.value);const period=chosen?.period_months||1;const count=months%period===0?months:period;setMonths(count);setAmount(chosen?planAmount(chosen,count):0);}}>{plans.filter(plan=>plan.active&&!plan.archived).map(plan=><option value={plan.code} key={plan.code}>{plan.label} — {plan.monthly_price.toLocaleString('fr-FR')} FCFA/{plan.period_months===12?'12 mois':'mois'}</option>)}</select></label>
       <label>Durée (mois)<input type="number" min={plans.find(plan=>plan.code===planCode)?.period_months||1} max="24" step={plans.find(plan=>plan.code===planCode)?.period_months||1} value={months} onChange={event=>{const count=Number(event.target.value);setMonths(count);const selected=plans.find(plan=>plan.code===planCode);setAmount(selected?planAmount(selected,count):0);}} required/></label>
+      {months>0&&months%12===0&&plans.find(plan=>plan.code===planCode)?.period_months===1&&<p className="muted">Tarif annuel appliqué : 10 mensualités facturées pour 12 mois d’accès.</p>}
       <label>Montant reçu (FCFA)<input type="number" min="0" step="1" value={amount} onChange={event=>setAmount(Number(event.target.value))} required/></label>
       <label>Référence vérifiée<input value={reference} onChange={event=>setReference(event.target.value)} maxLength={120} required/></label>
       <label>Justification<input value={justification} onChange={event=>setJustification(event.target.value)} maxLength={500} required/></label>
@@ -380,6 +451,7 @@ function planAmount(plan:Plan,months:number) {
   const now=Date.now(), starts=plan.promo_starts_at?Date.parse(plan.promo_starts_at):Number.NEGATIVE_INFINITY;
   const ends=plan.promo_ends_at?Date.parse(plan.promo_ends_at):Number.POSITIVE_INFINITY;
   const price=plan.promo_price!==null&&now>=starts&&now<ends?plan.promo_price:plan.monthly_price;
+  if(plan.period_months===1)return price*(Math.floor(months/12)*10+(months%12));
   return price*(months/plan.period_months);
 }
 function emptyPlan():Plan { return {code:'',label:'',description:'',monthly_price:0,billing_period:'monthly',period_months:1,sort_order:100,promo_price:null,promo_starts_at:null,promo_ends_at:null,archived:false,max_products:0,max_operations_month:0,max_open_credits:0,history_days:0,voice_minutes:0,max_members:null,owner_counts_toward_member_limit:null,features:{},active:true}; }
@@ -408,7 +480,7 @@ function LaunchReadiness({health,integrations,paymentProvider,plans,adminProfile
     {title:'Notifications répétées et idempotence',status:'NON VÉRIFIÉ',risk:'CRITIQUE',detail:'Les répétitions sont auditées après déploiement; cette console ne rejoue pas de webhook et ne prétend pas avoir éprouvé le cas en production.',action:'Vérifier le test automatisé de callback répété et confirmer qu’un seul abonnement est créé.',checkedAt:paymentProvider?.last_authenticated_ipn_at||undefined,source:'Audit runtime incomplet avant déploiement de cette version'},
     {title:'Montant et devise XOF',status:paymentProvider?.currency==='XOF'?'AVERTISSEMENT':'BLOQUÉ',risk:'CRITIQUE',detail:`Devise backend : ${paymentProvider?.currency||'inconnue'}. L’affichage ne remplace pas la comparaison serveur avec la facture confirmée.`,action:'Conserver le contrôle exact du montant XOF côté serveur et exécuter les tests de mismatch.',source:'API réelle /admin/payment-provider; scénario de mismatch à tester'},
     {title:'Délais, erreurs et rapprochement',status:'AVERTISSEMENT',risk:'ÉLEVÉ',detail:'Le client réseau a un délai borné; aucun rejeu automatique n’est activé. Une issue réseau inconnue exige un rapprochement par référence pour éviter une double facture.',action:'Exercer les erreurs réseau Sandbox et suivre la procédure de rapprochement avant toute nouvelle demande.',source:'Configuration et comportement backend; aucun test réseau externe dans la console'},
-    {title:'Credentials Live isolés et protégés',status:paymentProvider?.live_mode_supported?'NON VÉRIFIÉ':'BLOQUÉ',risk:'CRITIQUE',detail:paymentProvider?.live_mode_block_reason||'Le backend n’expose pas de gestion Live séparée. Aucune clé Live n’est lue ni requise.',action:'Après KYC, définir la séparation côté hébergeur avec le responsable technique; ne jamais coller les clés dans cette console.',source:'Garde-fou backend; Live non pris en charge'},
+    {title:'Configuration Live et clés marchandes',status:paymentProvider?.live_credentials_configured?'NON VÉRIFIÉ':'BLOQUÉ',risk:'CRITIQUE',detail:paymentProvider?.live_mode_block_reason||'Le mode Live exige une configuration séparée côté serveur; aucune clé n’est lue dans cette console.',action:'Après les validations Sandbox et l’accord de lancement, déposer les clés Live uniquement dans l’environnement de production; ne jamais les coller dans cette console.',source:'Garde-fou backend; clés non lues et fournisseur non appelé'},
     {title:'URL IPN de production HTTPS',status:'BLOQUÉ',risk:'CRITIQUE',detail:paymentProvider?.callback_configuration.ipn_https_configured?'Une URL HTTPS est configurée pour le Sandbox; sa disponibilité publique et une URL Live distincte ne sont pas vérifiées.':'Aucune URL IPN HTTPS n’est configurée.',action:'Configurer puis tester l’URL IPN Live sur l’hébergement après obtention du compte marchand.',source:'Configuration backend; reachability indiquée séparément'},
     {title:'URL de retour et d’annulation de production',status:'BLOQUÉ',risk:'ÉLEVÉ',detail:'Les URLs Sandbox ne constituent pas une configuration de retour Live; aucune URL Live distincte n’est activée.',action:'Valider les URLs publiques de production et leur comportement avec l’application avant le basculement.',source:'Pas de configuration Live dans le backend'},
     {title:'Statuts et historique des commandes',status:'AVERTISSEMENT',risk:'ÉLEVÉ',detail:`${paymentProvider?.payment_counts.total??0} paiement(s) PayDunya connus · ${paymentProvider?.payment_counts.pending??0} en attente · ${paymentProvider?.payment_counts.verified??0} vérifié(s) · ${paymentProvider?.payment_counts.rejected??0} refusé(s). Aucun statut remboursement distinct n’est implémenté.`,action:'Valider le rapprochement des statuts et le traitement des remboursements dans le compte marchand avant ouverture commerciale.',checkedAt:paymentProvider?.last_verified_payment_at||undefined,source:'Agrégats réels de subscription_payments; seules les transitions existantes sont affichées'},
@@ -432,11 +504,17 @@ function HealthItem({name,status,detail}:{name:string;status?:string;detail:stri
 function IntegrationCard({item,result,checking,onCheck}:{item:Integration;result?:CheckResult;checking:boolean;onCheck:()=>void}) { return <article className="panel integration-card"><div className="section-heading"><div><span className="eyebrow">{item.id.toUpperCase()}</span><h2>{item.name}</h2></div><span className={`status ${result?.status==='reachable'?'good':item.configured?'warn':'bad'}`}>{statusLabel(result?.status||item.status,item.configured)}</span></div><p>{item.details}</p><dl><div><dt>Configuration</dt><dd>{item.configuration_source||'Aucun fournisseur configuré'}</dd></div>{item.environment&&<div><dt>Environnement</dt><dd>{item.environment}</dd></div>}<div><dt>Dernier test dans cette session</dt><dd>{result?formatDate(result.checked_at):'Aucun'}</dd></div></dl>{result&&<p className="check-message">{result.message}</p>}{item.test_available&&<button disabled={checking} onClick={onCheck}>{checking?'Vérification…':'Tester la connexion'}</button>}</article>; }
 function StatusBadge({value}:{value:string}) { const kind=['healthy','reachable','active','verified','super_admin','admin'].includes(value)?'good':['pending','configured_not_checked','expired','suspended'].includes(value)?'warn':'neutral';return <span className={`status ${kind}`}>{value}</span>; }
 function Empty({children}:{children:React.ReactNode}) { return <div className="empty">{children}</div>; }
+function PlanSummary({plan}:{plan:Plan}) {
+  const seats=plan.max_members===null?'non défini':`${plan.max_members} · propriétaire ${plan.owner_counts_toward_member_limit===true?'inclus':plan.owner_counts_toward_member_limit===false?'exclu':'non défini'}`;
+  const enabled=Object.entries(plan.features).filter(([,value])=>value).map(([key])=>key);
+  return <article className="panel plan"><div><span className="eyebrow">{plan.code.toUpperCase()}</span><h2>{plan.label}</h2></div><p>{plan.monthly_price.toLocaleString('fr-FR')} FCFA / {plan.period_months} mois · {plan.active?'Active':'Inactive'}{plan.archived?' · Archivée':''}</p><p>Produits : {plan.max_products===0?'illimités':plan.max_products} · Opérations/mois : {plan.max_operations_month===0?'illimitées':plan.max_operations_month} · Créances ouvertes : {plan.max_open_credits===0?'illimitées':plan.max_open_credits}</p><p>Membres : {seats} · Historique : {plan.history_days} jours · Voix : {plan.features.voice_input ? 'incluse (minutes non mesurées)' : 'non incluse'}</p><small>Droits activés : {enabled.length?enabled.join(', '):'aucun'}</small></article>;
+}
+
 function PlanEditor({plan,features,onSave,canManageSeats,create=false}:{plan:Plan;features:Feature[];onSave:(plan:Plan)=>void;canManageSeats:boolean;create?:boolean}) {
   const [value,setValue]=useState(plan); useEffect(()=>setValue(plan),[plan]);
-  const number=(key:'monthly_price'|'promo_price'|'sort_order'|'max_products'|'max_operations_month'|'max_open_credits'|'history_days'|'voice_minutes'|'max_members',label:string)=><label>{label}<input type="number" min={key==='promo_price'||key==='max_members'?1:0} value={value[key]??''} onChange={event=>setValue({...value,[key]:(key==='promo_price'||key==='max_members')&&event.target.value===''?null:Number(event.target.value)})}/></label>;
+  const number=(key:'monthly_price'|'promo_price'|'sort_order'|'max_products'|'max_operations_month'|'max_open_credits'|'history_days'|'max_members',label:string)=><label>{label}<input type="number" min={key==='promo_price'||key==='max_members'?1:0} value={value[key]??''} onChange={event=>setValue({...value,[key]:(key==='promo_price'||key==='max_members')&&event.target.value===''?null:Number(event.target.value)})}/></label>;
   const dateValue=(value:string|null)=>value?new Date(value).toISOString().slice(0,16):'';
-  return <article className="panel plan"><div><span className="eyebrow">{create?'NOUVELLE FORMULE':value.code.toUpperCase()}</span><h2>{create?'Créer une formule':value.label}</h2></div>{create&&<label>Code (lettres minuscules, chiffres, _ ou -)<input value={value.code} maxLength={24} pattern="[a-z0-9][a-z0-9_-]{1,23}" onChange={event=>setValue({...value,code:event.target.value})}/></label>}<label>Nom<input value={value.label} maxLength={60} onChange={event=>setValue({...value,label:event.target.value})}/></label><label>Description<textarea value={value.description} maxLength={500} onChange={event=>setValue({...value,description:event.target.value})}/></label><label>Période<select value={value.billing_period} onChange={event=>{const billing_period=event.target.value as Plan['billing_period'];setValue({...value,billing_period,period_months:billing_period==='annual'?12:1});}}><option value="monthly">Mensuelle</option><option value="annual">Annuelle</option></select></label>{number('monthly_price',`Prix par période (${value.period_months} mois, FCFA)`)}{number('promo_price','Prix promotionnel par période (FCFA)')}{number('sort_order','Ordre d’affichage')}{number('max_products','Produits maximum (0 = illimité)')}{number('max_operations_month','Opérations par mois (0 = illimité)')}{number('max_open_credits','Crédits ouverts (0 = illimité)')}{canManageSeats?<>{number('max_members','Membres maximum') }<label>Le propriétaire compte dans ce quota ?<select value={value.owner_counts_toward_member_limit===null?'':String(value.owner_counts_toward_member_limit)} onChange={event=>setValue({...value,owner_counts_toward_member_limit:event.target.value===''?null:event.target.value==='true'})}><option value="">À configurer</option><option value="true">Oui</option><option value="false">Non</option></select></label></>:<p className="muted">Quota membres : {value.max_members??'non configuré'} · propriétaire {value.owner_counts_toward_member_limit===true?'inclus':value.owner_counts_toward_member_limit===false?'exclu':'non configuré'} · modification Super Administrateur uniquement.</p>}{number('history_days','Historique (jours)')}{number('voice_minutes','Minutes vocales')}<label>Début promotion<input type="datetime-local" value={dateValue(value.promo_starts_at)} onChange={event=>setValue({...value,promo_starts_at:event.target.value?new Date(event.target.value).toISOString():null})}/></label><label>Fin promotion<input type="datetime-local" value={dateValue(value.promo_ends_at)} onChange={event=>setValue({...value,promo_ends_at:event.target.value?new Date(event.target.value).toISOString():null})}/></label><label className="check"><input type="checkbox" checked={value.active} disabled={value.archived} onChange={event=>setValue({...value,active:event.target.checked})}/>Formule active</label>{!create&&<label className="check"><input type="checkbox" checked={value.archived} onChange={event=>setValue({...value,archived:event.target.checked,active:event.target.checked?false:value.active})}/>Archiver (masquer les nouvelles souscriptions)</label>}<details className="feature-editor"><summary>Droits et état technique ({features.length})</summary>{features.map(feature=><label className="feature-row" key={feature.id}><input type="checkbox" checked={Boolean(value.features[feature.id])} onChange={event=>setValue({...value,features:{...value.features,[feature.id]:event.target.checked}})}/><span><strong>{feature.description}</strong><small>{feature.id} · {feature.technical_status} · {feature.status_message}</small></span></label>)}</details><button onClick={()=>{if(window.confirm(`${create?'Créer':'Enregistrer'} la formule ${value.label} ?`))onSave(value);}}>{create?'Créer la formule':'Enregistrer les changements'}</button></article>;
+  return <article className="panel plan"><div><span className="eyebrow">{create?'NOUVELLE FORMULE':value.code.toUpperCase()}</span><h2>{create?'Créer une formule':value.label}</h2></div>{create&&<label>Code (lettres minuscules, chiffres, _ ou -)<input value={value.code} maxLength={24} pattern="[a-z0-9][a-z0-9_-]{1,23}" onChange={event=>setValue({...value,code:event.target.value})}/></label>}<label>Nom<input value={value.label} maxLength={60} onChange={event=>setValue({...value,label:event.target.value})}/></label><label>Description<textarea value={value.description} maxLength={500} onChange={event=>setValue({...value,description:event.target.value})}/></label><label>Période<select value={value.billing_period} onChange={event=>{const billing_period=event.target.value as Plan['billing_period'];setValue({...value,billing_period,period_months:billing_period==='annual'?12:1});}}><option value="monthly">Mensuelle</option><option value="annual">Annuelle</option></select></label>{number('monthly_price',`Prix par période (${value.period_months} mois, FCFA)`)}{number('promo_price','Prix promotionnel par période (FCFA)')}{number('sort_order','Ordre d’affichage')}{number('max_products','Produits maximum (0 = illimité)')}{number('max_operations_month','Opérations par mois (0 = illimité)')}{number('max_open_credits','Crédits ouverts (0 = illimité)')}{canManageSeats?<>{number('max_members','Membres maximum') }<label>Le propriétaire compte dans ce quota ?<select value={value.owner_counts_toward_member_limit===null?'':String(value.owner_counts_toward_member_limit)} onChange={event=>setValue({...value,owner_counts_toward_member_limit:event.target.value===''?null:event.target.value==='true'})}><option value="">À configurer</option><option value="true">Oui</option><option value="false">Non</option></select></label></>:<p className="muted">Quota membres : {value.max_members??'non configuré'} · propriétaire {value.owner_counts_toward_member_limit===true?'inclus':value.owner_counts_toward_member_limit===false?'exclu':'non configuré'} · modification Super Administrateur uniquement.</p>}{number('history_days','Historique (jours)')}<p className="muted">La V2 proposait des quotas vocaux; la grille du 6 novembre ne les reprend pas. Aucun quota vocal n'est mesuré ni appliqué.</p><label>Début promotion<input type="datetime-local" value={dateValue(value.promo_starts_at)} onChange={event=>setValue({...value,promo_starts_at:event.target.value?new Date(event.target.value).toISOString():null})}/></label><label>Fin promotion<input type="datetime-local" value={dateValue(value.promo_ends_at)} onChange={event=>setValue({...value,promo_ends_at:event.target.value?new Date(event.target.value).toISOString():null})}/></label><label className="check"><input type="checkbox" checked={value.active} disabled={value.archived} onChange={event=>setValue({...value,active:event.target.checked})}/>Formule active</label>{!create&&<label className="check"><input type="checkbox" checked={value.archived} onChange={event=>setValue({...value,archived:event.target.checked,active:event.target.checked?false:value.active})}/>Archiver (masquer les nouvelles souscriptions)</label>}<details className="feature-editor"><summary>Droits et état technique ({features.length})</summary>{features.map(feature=><label className="feature-row" key={feature.id}><input type="checkbox" checked={Boolean(value.features[feature.id])} onChange={event=>setValue({...value,features:{...value.features,[feature.id]:event.target.checked}})}/><span><strong>{feature.description}</strong><small>{feature.id} · {feature.technical_status} · {feature.status_message}</small></span></label>)}</details><button onClick={()=>{if(window.confirm(`${create?'Créer':'Enregistrer'} la formule ${value.label} ?`))onSave(value);}}>{create?'Créer la formule':'Enregistrer les changements'}</button></article>;
 }
 
 createRoot(document.getElementById('root')!).render(<React.StrictMode><App/></React.StrictMode>);

@@ -40,3 +40,53 @@ def test_production_configuration_rejects_yengapay_sandbox_endpoint():
             supabase_url="https://project-ref.supabase.co",
             supabase_jwt_issuer="https://project-ref.supabase.co/auth/v1",
             cors_origins=["https://admin.example.com"])
+
+
+def test_paydunya_live_requires_production_and_explicit_enable_flag():
+    production = {
+        "app_env": "production",
+        "database_url": "postgresql+psycopg://db.example/gluck",
+        "supabase_url": "https://project-ref.supabase.co",
+        "supabase_jwt_issuer": "https://project-ref.supabase.co/auth/v1",
+        "cors_origins": ["https://admin.example.com"],
+        "yengapay_base_url": "https://api.yengapay.com/api/v1",
+    }
+    with pytest.raises(ValidationError, match="PAYDUNYA_LIVE_ENABLED=true"):
+        Settings(**production, paydunya_mode="live")
+
+    with pytest.raises(ValidationError, match="APP_ENV=production"):
+        Settings(app_env="staging", paydunya_mode="live", paydunya_live_enabled=True)
+
+    live = Settings(**production, paydunya_mode="live", paydunya_live_enabled=True,
+        paydunya_currency="XOF", paydunya_master_key="live-test-master",
+        paydunya_private_key="live-test-private", paydunya_token="live-test-token",
+        paydunya_callback_url="https://api.example.com/api/v1/webhooks/paydunya")
+    assert live.paydunya_mode == "live"
+    assert live.paydunya_live_enabled is True
+
+
+def test_paydunya_live_requires_credentials_xof_and_https_ipn():
+    with pytest.raises(ValidationError, match="trois clés PayDunya Live"):
+        Settings(app_env="production", paydunya_mode="live", paydunya_live_enabled=True)
+
+    production = {
+        "app_env": "production",
+        "database_url": "postgresql+psycopg://db.example/gluck",
+        "supabase_url": "https://project-ref.supabase.co",
+        "supabase_jwt_issuer": "https://project-ref.supabase.co/auth/v1",
+        "cors_origins": ["https://admin.example.com"],
+        "yengapay_base_url": "https://api.yengapay.com/api/v1",
+        "paydunya_mode": "live",
+        "paydunya_live_enabled": True,
+        "paydunya_currency": "XOF",
+        "paydunya_master_key": "live-test-master",
+        "paydunya_private_key": "live-test-private",
+        "paydunya_token": "live-test-token",
+    }
+    with pytest.raises(ValidationError, match="CALLBACK_URL"):
+        Settings(**production, paydunya_callback_url="http://localhost/ipn")
+
+
+def test_live_enable_flag_cannot_be_set_while_mode_is_test():
+    with pytest.raises(ValidationError, match="PAYDUNYA_MODE=live"):
+        Settings(paydunya_mode="test", paydunya_live_enabled=True)

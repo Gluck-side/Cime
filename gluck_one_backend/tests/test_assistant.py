@@ -77,6 +77,30 @@ def test_parse_only_proposes_values_without_saving():
     assert result["total"] == 45000
 
 
+def test_vendor_phrase_with_explicit_unit_price_is_parsed_for_quick_sale():
+    result = parse_operation(
+        "j'ai vendu 5 sacs du riz à 25000 francs l'unité", [RICE])
+    assert result["product_id"] == str(RICE.id)
+    assert result["quantity"] == "5"
+    assert result["unit_price"] == 25000
+    assert result["total"] == 125000
+    assert not result["ambiguities"]
+
+
+def test_purchase_of_packaged_oil_keeps_packaging_and_quantity_distinct():
+    oil = SimpleNamespace(id=uuid.uuid4(), name="huile 20 litres",
+                          unit="bidon de 20 litres")
+    result = parse_operation(
+        "j'ai acheté pour mettre en stock où j'ai acheté tout simplement 2 bidons d'huile de 20 litres chacun environ 20000 francs l'unité",
+        [oil])
+    assert result["product_id"] == str(oil.id)
+    assert result["quantity"] == "2"
+    assert result["unit"] == "bidon de 20 litres"
+    assert result["unit_price"] == 20000
+    assert result["total"] == 40000
+    assert not result["ambiguities"]
+
+
 def test_api_parse_is_read_only_until_explicit_confirmation(client):
     product = client.post("/api/v1/products", json={"name": "riz", "unit": "sac",
         "purchase_price": 10000, "retail_price": 15000, "stock_quantity": 5}).json()

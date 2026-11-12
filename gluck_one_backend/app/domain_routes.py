@@ -1,6 +1,6 @@
 """Workspace-scoped operational tools for GLUCK ONE business domains."""
 from datetime import datetime, timezone
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, ROUND_DOWN, ROUND_HALF_UP
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -16,7 +16,8 @@ from app.domain_schemas import (
     RECORD_LABELS, RECORD_MODELS,
 )
 from app.models import Product, Sale, Workspace, WorkspaceDomainRecord, WorkspaceMember
-from app.plans import STANDARD_OR_HIGHER_PLAN_CODES, assert_limit, state_for_workspace
+from app.plans import (BASIC_OR_HIGHER_PLAN_CODES, STANDARD_OR_HIGHER_PLAN_CODES,
+                       assert_limit, state_for_workspace)
 from app.workspace_routes import (
     ActiveWorkspace, _fresh_write_context, require_workspace_permission,
 )
@@ -25,6 +26,7 @@ from app.workspace_routes import (
 router = APIRouter(prefix="/api/v1/domain", tags=["outils métier"])
 
 PREMIUM_DOMAIN_FEATURES = {
+    "association": "workspace_association",
     "restaurant": "workspace_restaurant",
     "hospitality": "workspace_hospitality",
     "import_export": "workspace_import_export",
@@ -33,11 +35,13 @@ PREMIUM_DOMAIN_FEATURES = {
 DOMAIN_DESCRIPTIONS = {
     "family": "Budgets et tâches du foyer, sans comptabilité réglementaire.",
     "business": "Contacts et devis en complément des ventes, achats et stocks existants.",
+    "association": "Participants, cotisations, tontines et partage des bénéfices. Les écritures enregistrent le suivi du groupe; aucun paiement n’est encaissé ou transféré.",
     "agriculture": "Parcelles, cycles de culture, travaux et récoltes.",
     "livestock": "Registre extensible de toutes les espèces, lots, éclosions, santé observée et bien-être.",
     "restaurant": "Menus, recettes, commandes de service liées aux ventes et contrôles consignés.",
     "hospitality": "Chambres, réservations sans chevauchement et maintenance.",
     "import_export": "Expéditions, coûts convertis à partir d’un taux saisi et références documentaires.",
+    "delivery": "Suivi des courses, destinataires, adresses, frais et statuts saisis manuellement; aucun paiement ni service de navigation n’est effectué.",
 }
 
 
@@ -56,13 +60,17 @@ def _require_domain(domain: str, workspace_id: uuid.UUID, db: Session) -> None:
     required_feature = PREMIUM_DOMAIN_FEATURES.get(domain)
     if required_feature:
         state = state_for_workspace(workspace_id, db)
-        if (state.plan.code not in STANDARD_OR_HIGHER_PLAN_CODES
+        allowed_plans = (BASIC_OR_HIGHER_PLAN_CODES if domain == "association"
+                         else STANDARD_OR_HIGHER_PLAN_CODES)
+        if (state.plan.code not in allowed_plans
                 or not state.plan.features.get(required_feature, False)):
             raise HTTPException(403, {
                 "code": "plan_required",
                 "feature": required_feature,
-                "minimum_plan": "standard",
-                "message": "Les outils de ce domaine nécessitent une formule Standard ou Complet.",
+                "minimum_plan": "basic" if domain == "association" else "standard",
+                "message": ("Cet espace nécessite la formule Basique ou supérieure."
+                    if domain == "association" else
+                    "Les outils de ce domaine nécessitent une formule Standard ou Complet."),
             })
 
 
@@ -118,7 +126,7 @@ def _require_record_reference(db: Session, workspace_id: uuid.UUID, record_id,
 
 
 def _validate_references(db: Session, workspace_id: uuid.UUID, domain: str,
-                         record_type: str, data: dict) -> None:
+                         record_type: str, data: dict, *, exclude_id=None) -> None:
     record_refs = {
         ("agriculture", "crop_cycle", "plot_id"): "plot",
         ("agriculture", "activity", "crop_cycle_id"): "crop_cycle",
@@ -192,6 +200,214 @@ def _validate_references(db: Session, workspace_id: uuid.UUID, domain: str,
                 raise HTTPException(422, {"code": "domain_reference_unavailable",
                     "message": "Un ingrédient référencé n’appartient pas à cet espace."})
 
+    if domain == "association":
+        _validate_association_references(db, workspace_id, record_type, data,
+                                         exclude_id=exclude_id)
+
+
+def _association_records(db: Session, workspace_id: uuid.UUID,
+                         record_type: str) -> list[WorkspaceDomainRecord]:
+    return db.scalars(select(WorkspaceDomainRecord).where(
+        WorkspaceDomainRecord.workspace_id == workspace_id,
+        WorkspaceDomainRecord.domain == "association",
+        WorkspaceDomainRecord.record_type == record_type,
+        WorkspaceDomainRecord.archived.is_(False))).all()
+
+
+def _association_named_record(db: Session, workspace_id: uuid.UUID,
+                              record_type: str, field: str, value: str):
+    wanted = value.strip().casefold()
+    return next((row for row in _association_records(db, workspace_id, record_type)
+        if str((row.data or {}).get(field, "")).strip().casefold() == wanted), None)
+
+
+def _association_require_participant(db: Session, workspace_id: uuid.UUID,
+                                     participant_name: str, *, active: bool = False):
+    participant = _association_named_record(db, workspace_id, "participant",
+                                            "display_name", participant_name)
+    if participant is None or (active and (participant.data or {}).get("status") != "active"):
+        raise HTTPException(422, {"code": "association_participant_unavailable",
+            "message": "Ce participant est absent du groupe ou inactif."})
+    return participant
+
+
+def _validate_association_references(db: Session, workspace_id: uuid.UUID,
+                                     record_type: str, data: dict, *, exclude_id=None) -> None:
+    if record_type == "participant":
+        return
+    if record_type == "contribution":
+        _association_require_participant(db, workspace_id, data["participant_name"])
+        if data["category"] == "tontine":
+            cycle = _association_named_record(db, workspace_id, "tontine_cycle",
+                                              "cycle_code", data["cycle_code"])
+            if cycle is None or (cycle.data or {}).get("status") != "active":
+                raise HTTPException(422, {"code": "tontine_cycle_unavailable",
+                    "message": "Le cycle de tontine est absent ou inactif."})
+            cycle_data = cycle.data or {}
+            if data["currency_code"] != cycle_data["currency_code"]:
+                raise HTTPException(422, {"code": "tontine_currency_mismatch",
+                    "message": "La devise de la cotisation doit correspondre à celle du cycle."})
+            if int(data["period_number"]) > int(cycle_data["total_periods"]):
+                raise HTTPException(422, {"code": "tontine_period_out_of_range",
+                    "message": "Le numéro de période dépasse la durée du cycle."})
+            if str(data["participant_name"]).strip().casefold() not in {
+                    str(name).strip().casefold() for name in cycle_data["members"]}:
+                raise HTTPException(422, {"code": "tontine_member_unavailable",
+                    "message": "Ce participant ne fait pas partie de ce cycle de tontine."})
+    elif record_type == "tontine_cycle":
+        for name in data["members"]:
+            _association_require_participant(db, workspace_id, name, active=True)
+        if exclude_id is not None:
+            previous = db.get(WorkspaceDomainRecord, exclude_id)
+            old_data = (previous.data or {}) if previous else {}
+            old_code = str(old_data.get("cycle_code", ""))
+            if old_code:
+                has_activity = any(
+                    str((row.data or {}).get("cycle_code", "")).casefold() == old_code.casefold()
+                    for kind in ("contribution", "tontine_period")
+                    for row in _association_records(db, workspace_id, kind))
+                schedule_fields = ("cycle_code", "mode", "contribution_amount",
+                    "currency_code", "frequency", "starts_on", "total_periods",
+                    "members", "beneficiary_order")
+                if has_activity and any(old_data.get(field) != data.get(field)
+                                        for field in schedule_fields):
+                    raise HTTPException(409, {"code": "tontine_cycle_in_use",
+                        "message": "Le calendrier d’un cycle ayant déjà des cotisations ou périodes ne peut plus être changé."})
+    elif record_type == "tontine_period":
+        cycle = _association_named_record(db, workspace_id, "tontine_cycle",
+                                          "cycle_code", data["cycle_code"])
+        if cycle is None or (cycle.data or {}).get("status") != "active":
+            raise HTTPException(422, {"code": "tontine_cycle_unavailable",
+                "message": "Le cycle de tontine est absent ou inactif."})
+        cycle_data = cycle.data or {}
+        period_number = int(data["period_number"])
+        if period_number > int(cycle_data["total_periods"]):
+            raise HTTPException(422, {"code": "tontine_period_out_of_range",
+                "message": "Le numéro de période dépasse la durée du cycle."})
+        names = [str(name).strip().casefold() for name in cycle_data["members"]]
+        recipient = str(data["recipient_name"]).strip().casefold()
+        if recipient not in names:
+            raise HTTPException(422, {"code": "tontine_member_unavailable",
+                "message": "Le bénéficiaire ne fait pas partie de ce cycle."})
+        if cycle_data["mode"] == "fixed_order":
+            order = [str(name).strip().casefold()
+                     for name in cycle_data["beneficiary_order"]]
+            expected = order[(period_number - 1) % len(order)]
+            if recipient != expected:
+                raise HTTPException(422, {"code": "tontine_fixed_order_mismatch",
+                    "expected_beneficiary": cycle_data["beneficiary_order"][(period_number - 1) % len(order)],
+                    "message": "Le bénéficiaire ne respecte pas l’ordre fixe de ce cycle."})
+        existing = [row for row in _association_records(db, workspace_id, "tontine_period")
+                    if row.id != exclude_id
+                    and str((row.data or {}).get("cycle_code", "")).casefold()
+                        == str(data["cycle_code"]).casefold()
+                    and int((row.data or {}).get("period_number", 0)) == period_number]
+        if existing:
+            raise HTTPException(409, {"code": "tontine_period_exists",
+                "message": "Cette période possède déjà une fiche de bénéficiaire."})
+    elif record_type == "profit_rule":
+        if data["method"] == "custom_percentages":
+            for share in data["custom_shares"]:
+                _association_require_participant(db, workspace_id,
+                    share["participant_name"], active=True)
+    elif record_type == "profit_distribution":
+        rule = _association_named_record(db, workspace_id, "profit_rule",
+                                         "rule_name", data["rule_name"])
+        if rule is None:
+            raise HTTPException(422, {"code": "profit_rule_unavailable",
+                "message": "La formule de partage indiquée n’existe pas dans ce groupe."})
+        if ((rule.data or {}).get("method") == "contribution_weighted"
+                and (data.get("period_start") is None or data.get("period_end") is None)):
+            raise HTTPException(422, {"code": "profit_period_required",
+                "message": "Cette formule exige la période des cotisations à prendre en compte."})
+
+
+def _association_calculate_tontine_period(db: Session, workspace_id: uuid.UUID,
+                                          data: dict) -> dict:
+    cycle = _association_named_record(db, workspace_id, "tontine_cycle",
+                                      "cycle_code", data["cycle_code"])
+    if cycle is None:
+        return data
+    paid = Decimal("0")
+    for contribution in _association_records(db, workspace_id, "contribution"):
+        item = contribution.data or {}
+        if (item.get("category") == "tontine"
+                and str(item.get("cycle_code", "")).casefold()
+                    == str(data["cycle_code"]).casefold()
+                and int(item.get("period_number", 0)) == int(data["period_number"])):
+            paid += Decimal(str(item.get("amount", 0)))
+    data["expected_amount"] = int(cycle.data["contribution_amount"]) * len(cycle.data["members"])
+    data["collected_amount"] = int(paid)
+    data["payout_amount"] = int(paid)
+    data["currency_code"] = cycle.data["currency_code"]
+    if data["status"] == "paid" and (paid <= 0 or data.get("paid_out_on") is None):
+        raise HTTPException(422, {"code": "tontine_payout_not_ready",
+            "message": "Pour marquer la période payée, saisissez la date de versement après avoir enregistré des cotisations."})
+    return data
+
+
+def _association_calculate_profit_distribution(db: Session, workspace_id: uuid.UUID,
+                                               data: dict) -> dict:
+    rule = _association_named_record(db, workspace_id, "profit_rule",
+                                     "rule_name", data["rule_name"])
+    if rule is None:
+        return data
+    rule_data = rule.data or {}
+    method = rule_data["method"]
+    if method == "custom_percentages":
+        weights = [(str(item["participant_name"]).strip(),
+                    Decimal(str(item["percentage"])))
+                   for item in rule_data["custom_shares"]]
+    elif method == "equal":
+        members = [row for row in _association_records(db, workspace_id, "participant")
+                   if (row.data or {}).get("status") == "active"]
+        weights = [(str(row.data["display_name"]), Decimal("1"))
+                   for row in sorted(members,
+                       key=lambda row: str(row.data["display_name"]).casefold())]
+    else:
+        start, end = str(data["period_start"]), str(data["period_end"])
+        weights_by_name: dict[str, Decimal] = {}
+        labels_by_name: dict[str, str] = {}
+        for contribution in _association_records(db, workspace_id, "contribution"):
+            item = contribution.data or {}
+            paid_on = item.get("paid_on")
+            if paid_on and start <= str(paid_on) <= end:
+                if item.get("currency_code", "XOF") != data.get("currency_code", "XOF"):
+                    continue
+                key = str(item["participant_name"]).strip().casefold()
+                weights_by_name[key] = weights_by_name.get(key, Decimal("0")) + Decimal(str(item["amount"]))
+                labels_by_name[key] = str(item["participant_name"]).strip()
+        weights = [(labels_by_name[key], weight) for key, weight in sorted(weights_by_name.items())
+                   if weight > 0]
+        if not weights:
+            raise HTTPException(422, {"code": "profit_contributions_missing",
+                "message": "Aucune cotisation n’a été enregistrée pour la période sélectionnée."})
+    if not weights:
+        raise HTTPException(422, {"code": "profit_participants_missing",
+            "message": "Ajoutez des participants actifs avant de répartir un bénéfice."})
+
+    gross = Decimal(str(data["profit_amount"]))
+    reserve_percent = Decimal(str(rule_data.get("reserve_percentage", "0")))
+    reserve = (gross * reserve_percent / Decimal("100")).quantize(
+        Decimal("1"), rounding=ROUND_HALF_UP)
+    distributable = gross - reserve
+    total_weight = sum((weight for _, weight in weights), Decimal("0"))
+    allocations = []
+    allocated = 0
+    for index, (name, weight) in enumerate(weights):
+        amount = (int(distributable) - allocated if index == len(weights) - 1 else
+            int((distributable * weight / total_weight).quantize(
+                Decimal("1"), rounding=ROUND_DOWN)))
+        allocated += amount
+        allocations.append({"participant_name": name,
+            "percentage": str((weight * 100 / total_weight).quantize(
+                Decimal("0.01"), rounding=ROUND_HALF_UP)),
+            "amount": amount})
+    data["reserve_amount"] = int(reserve)
+    data["distributed_amount"] = int(distributable)
+    data["allocations"] = allocations
+    return data
+
 
 def _ensure_unique_key(db: Session, workspace_id: uuid.UUID, domain: str,
                        record_type: str, data: dict, *, exclude_id=None) -> None:
@@ -200,6 +416,12 @@ def _ensure_unique_key(db: Session, workspace_id: uuid.UUID, domain: str,
         unique_field = "room_code"
     elif (domain, record_type) == ("livestock", "animal"):
         unique_field = "identification"
+    elif (domain, record_type) == ("association", "participant"):
+        unique_field = "display_name"
+    elif (domain, record_type) == ("association", "tontine_cycle"):
+        unique_field = "cycle_code"
+    elif (domain, record_type) == ("association", "profit_rule"):
+        unique_field = "rule_name"
     if not unique_field or not data.get(unique_field):
         return
     rows = db.scalars(select(WorkspaceDomainRecord).where(
@@ -251,10 +473,15 @@ def _validate_reservation_room(db: Session, workspace_id: uuid.UUID, data: dict,
 def _prepare_data(db: Session, workspace_id: uuid.UUID, domain: str,
                   record_type: str, raw_data: dict, *, exclude_id=None) -> dict:
     data = _validate_payload(domain, record_type, raw_data)
-    _validate_references(db, workspace_id, domain, record_type, data)
+    _validate_references(db, workspace_id, domain, record_type, data,
+                         exclude_id=exclude_id)
     _ensure_unique_key(db, workspace_id, domain, record_type, data, exclude_id=exclude_id)
     if domain == "hospitality" and record_type == "reservation":
         _validate_reservation_room(db, workspace_id, data, exclude_id=exclude_id)
+    elif domain == "association" and record_type == "tontine_period":
+        data = _association_calculate_tontine_period(db, workspace_id, data)
+    elif domain == "association" and record_type == "profit_distribution":
+        data = _association_calculate_profit_distribution(db, workspace_id, data)
     return data
 
 
@@ -327,7 +554,37 @@ def list_domain_records(profile: CurrentProfile, workspace: ActiveWorkspace,
         query = query.where(WorkspaceDomainRecord.archived.is_(False))
     rows = db.scalars(query.order_by(WorkspaceDomainRecord.created_at.desc(),
         WorkspaceDomainRecord.id).limit(limit).offset(offset)).all()
-    return [_read_record(row) for row in rows]
+    results = []
+    for row in rows:
+        item = _read_record(row)
+        if (domain == "association" and row.record_type == "tontine_period"
+                and (row.data or {}).get("status") != "paid"):
+            item["data"] = _association_calculate_tontine_period(
+                db, workspace.id, dict(row.data or {}))
+        results.append(item)
+    return results
+
+
+@router.get("/summary")
+def domain_summary(profile: CurrentProfile, workspace: ActiveWorkspace,
+                   db: Session = Depends(get_db)):
+    require_workspace_permission(workspace, "workspace.read")
+    domain = _workspace_domain(workspace.id, db)
+    _require_domain(domain, workspace.id, db)
+    if domain != "association":
+        raise HTTPException(404, "Aucun résumé financier n’est disponible pour cet espace.")
+    totals: dict[tuple[str, str], dict] = {}
+    for row in _association_records(db, workspace.id, "contribution"):
+        data = row.data or {}
+        key = (str(data.get("category", "other")),
+               str(data.get("currency_code", "XOF")))
+        item = totals.setdefault(key, {"category": key[0], "currency_code": key[1],
+                                       "amount": 0, "entries": 0})
+        item["amount"] += int(data.get("amount", 0))
+        item["entries"] += 1
+    by_source = sorted(totals.values(),
+        key=lambda item: (item["currency_code"], item["category"]))
+    return {"workspace_id": str(workspace.id), "contributions_by_source": by_source}
 
 
 @router.post("/records", status_code=201)

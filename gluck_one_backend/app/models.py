@@ -139,6 +139,84 @@ class Product(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
 
+class MarketplaceListing(Base):
+    __tablename__ = "marketplace_listings"
+    __table_args__ = (
+        CheckConstraint("price >= 0", name="marketplace_listing_price_nonnegative"),
+        CheckConstraint("listing_kind IN ('product','service')",
+                        name="marketplace_listing_kind_check"),
+        CheckConstraint("status IN ('active','paused','removed')",
+                        name="marketplace_listing_status_check"),
+        Index("ix_marketplace_listings_status_created", "status", "created_at"),
+        Index("ix_marketplace_listings_workspace_status", "workspace_id", "status"),
+        Index("ix_marketplace_listings_created_by", "created_by"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=new_id)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    created_by: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("profiles.id"), nullable=False)
+    title: Mapped[str] = mapped_column(String(120), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    category: Mapped[str | None] = mapped_column(String(80))
+    unit: Mapped[str] = mapped_column(String(32), nullable=False)
+    price: Mapped[int] = mapped_column(Integer, nullable=False)
+    currency_code: Mapped[str] = mapped_column(String(3), default="XOF", nullable=False)
+    listing_kind: Mapped[str] = mapped_column(String(16), default="product", nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="active", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class MarketplaceConversation(Base):
+    __tablename__ = "marketplace_conversations"
+    __table_args__ = (
+        Index("uq_marketplace_listing_buyer_workspace_user", "listing_id", "buyer_workspace_id",
+              "buyer_user_id", unique=True, postgresql_where=text("listing_id IS NOT NULL"),
+              sqlite_where=text("listing_id IS NOT NULL")),
+        Index("uq_marketplace_directory_contact", "seller_workspace_id", "buyer_workspace_id",
+              "buyer_user_id", unique=True, postgresql_where=text("listing_id IS NULL"),
+              sqlite_where=text("listing_id IS NULL")),
+        Index("ix_marketplace_conversations_listing_id", "listing_id"),
+        Index("ix_marketplace_conversations_seller_updated", "seller_workspace_id", "updated_at"),
+        Index("ix_marketplace_conversations_buyer_workspace_id", "buyer_workspace_id"),
+        Index("ix_marketplace_conversations_buyer_user_updated", "buyer_user_id", "updated_at"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=new_id)
+    listing_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("marketplace_listings.id", ondelete="CASCADE"))
+    seller_workspace_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    buyer_workspace_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    buyer_user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
+    subject: Mapped[str] = mapped_column(String(120), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class MarketplaceMessage(Base):
+    __tablename__ = "marketplace_messages"
+    __table_args__ = (
+        CheckConstraint("length(body) BETWEEN 1 AND 2000",
+                        name="marketplace_message_body_length_check"),
+        Index("ix_marketplace_messages_conversation_created", "conversation_id", "created_at", "id"),
+        Index("ix_marketplace_messages_sender_workspace_id", "sender_workspace_id"),
+        Index("ix_marketplace_messages_sender_user_id", "sender_user_id"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=new_id)
+    conversation_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("marketplace_conversations.id", ondelete="CASCADE"), nullable=False)
+    sender_workspace_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    sender_user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class MarketplaceBusinessProfile(Base):
+    __tablename__ = "marketplace_business_profiles"
+    workspace_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), primary_key=True)
+    public_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    category: Mapped[str | None] = mapped_column(String(80))
+    description: Mapped[str | None] = mapped_column(Text)
+    accepts_service_offers: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
 class PaymentMethod(str, enum.Enum):
     cash = "cash"
     orange_money = "orange_money"
@@ -384,7 +462,7 @@ class WorkspaceDomainRecord(Base):
     __tablename__ = "workspace_domain_records"
     __table_args__ = (
         CheckConstraint(
-            "domain IN ('family','business','agriculture','livestock','restaurant','hospitality','import_export')",
+            "domain IN ('family','business','association','agriculture','livestock','restaurant','hospitality','import_export','delivery')",
             name="workspace_domain_records_domain_check"),
         CheckConstraint("revision >= 1", name="workspace_domain_records_revision_check"),
         UniqueConstraint("workspace_id", "idempotency_key",

@@ -146,6 +146,31 @@ def test_paydunya_sandbox_invoice_response_is_validated_without_provider_network
     settings.cache_clear()
 
 
+def test_paydunya_annual_checkout_uses_discounted_ten_month_total(
+        client, database, monkeypatch):
+    settings.cache_clear()
+    captured = {}
+
+    async def synthetic_invoice(**kwargs):
+        captured.update(kwargs)
+        return {"token": "annual_sandbox_token",
+            "checkout_url": "https://app.paydunya.com/sandbox-checkout/invoice/annual_sandbox_token"}
+
+    monkeypatch.setattr("app.payment_routes.create_invoice", synthetic_invoice)
+    response = client.post("/api/v1/subscription/payment-intents",
+        json={"plan_code": "basic", "months": 12})
+    assert response.status_code == 200, response.text
+    assert response.json()["amount"] == 30000
+    assert captured["months"] == 12 and captured["amount"] == 30000
+    db = database()
+    payment = db.scalar(select(SubscriptionPayment).where(
+        SubscriptionPayment.reference == response.json()["reference"]))
+    assert payment is not None and payment.amount == 30000
+    assert payment.plan_snapshot["monthly_price"] == 3000
+    db.close()
+    settings.cache_clear()
+
+
 def test_signed_non_success_yengapay_event_does_not_activate_subscription(
         client, database, monkeypatch):
     secret = "webhook-test-secret"

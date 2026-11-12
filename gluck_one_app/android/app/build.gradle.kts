@@ -4,6 +4,31 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+val releaseKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
+val releaseKeyAlias = System.getenv("ANDROID_KEY_ALIAS")
+val releaseKeystorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+val releaseKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+val releaseSigningValues = listOf(
+    releaseKeystorePath,
+    releaseKeyAlias,
+    releaseKeystorePassword,
+    releaseKeyPassword,
+)
+val configuredReleaseSigningValues = releaseSigningValues.count { !it.isNullOrBlank() }
+val hasReleaseSigning = configuredReleaseSigningValues == releaseSigningValues.size
+
+if (configuredReleaseSigningValues != 0 && !hasReleaseSigning) {
+    throw GradleException(
+        "Android release signing is incomplete. Set all four ANDROID_KEYSTORE_PATH, " +
+            "ANDROID_KEY_ALIAS, ANDROID_KEYSTORE_PASSWORD and ANDROID_KEY_PASSWORD values, " +
+            "or leave all four unset for an unsigned local validation build."
+    )
+}
+
+if (hasReleaseSigning && !file(releaseKeystorePath!!).isFile) {
+    throw GradleException("ANDROID_KEYSTORE_PATH does not point to an existing keystore file.")
+}
+
 android {
     namespace = "com.gluckone.gluck_one_app"
     compileSdk = flutter.compileSdkVersion
@@ -19,7 +44,8 @@ android {
         applicationId = "com.gluckone.gluck_one_app"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
-        minSdk = flutter.minSdkVersion
+        // Flutter 3.47's supported Android platform floor is API 24.
+        minSdk = 24
         targetSdk = flutter.targetSdkVersion
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
         // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
@@ -29,11 +55,26 @@ android {
         versionName = flutter.versionName
     }
 
+    if (hasReleaseSigning) {
+        signingConfigs {
+            create("release") {
+                storeFile = file(releaseKeystorePath!!)
+                keyAlias = releaseKeyAlias!!
+                storePassword = releaseKeystorePassword!!
+                keyPassword = releaseKeyPassword!!
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // Never ship a release build signed with the publicly known debug key.
+            // Supply all four ANDROID_* signing variables in the protected build environment.
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            } else {
+                signingConfig = null
+            }
         }
     }
 }

@@ -1,12 +1,12 @@
 # Préparation PayDunya Live — GLUCK ONE
 
-Dernière mise à jour : 4 novembre 2026
+Dernière mise à jour : 10 novembre 2026
 
 ## Décision de sécurité
 
-PayDunya Live **n’est ni activé ni pris en charge par le backend actuel**. Le client PayDunya utilise uniquement l’API Sandbox, `PAYDUNYA_MODE` n’accepte que `test`, et la création automatique de paiement est refusée lorsque `APP_ENV=production`. Cette garde reste en place. La Salle de Supercontrôle prépare le contrôle opérationnel, mais n’offre aucun bouton de bascule Live.
+PayDunya Live est maintenant **pris en charge par le code local, mais demeure désactivé**. Le mode par défaut reste Sandbox (`PAYDUNYA_MODE=test`, `PAYDUNYA_LIVE_ENABLED=false`). Le backend refuse le Sandbox en production et refuse Live hors production. Pour accepter une facture Live, il faut simultanément `APP_ENV=production`, `PAYDUNYA_MODE=live`, `PAYDUNYA_LIVE_ENABLED=true`, trois clés marchandes Live, `PAYDUNYA_CURRENCY=XOF`, un callback HTTPS et un enregistrement d’activation séparé créé par le Super Administrateur. L’absence de cet enregistrement garde les nouvelles demandes bloquées. Ces changements n’ont pas été poussés ou déployés; aucun compte marchand ni transaction externe n’a été testé.
 
-Le passage en production constitue une opération financière réelle. Il exigera le compte marchand activé, les clés Live déposées dans le coffre de l’hébergement, les URL de production vérifiées, les tests Sandbox concluants, puis une autorisation humaine distincte. Aucune clé ni donnée de compte ne doit être transmise dans le chat, dans cette documentation ou dans Git.
+Le passage en production constitue une opération financière réelle. Il exige le compte marchand activé, les clés Live déposées uniquement dans le coffre de l’hébergement, les URL publiques vérifiées, le parcours Sandbox de bout en bout réussi et une autorisation humaine avant la première activation. Le drapeau serveur et le réglage Super Administrateur sont deux garde-fous séparés. Aucune clé ni donnée de compte ne doit être transmise dans le chat, dans cette documentation ou dans Git.
 
 ## Intégration constatée
 
@@ -26,18 +26,19 @@ Le modèle Sandbox existant accepte les variables serveur suivantes, sans valeur
 
 | Variable | Usage |
 |---|---|
-| `PAYDUNYA_MODE` | Doit rester `test` dans cette version. Toute autre valeur est rejetée. |
+| `PAYDUNYA_MODE` | `test` par défaut; `live` uniquement en production avec les garde-fous ci-dessous. |
+| `PAYDUNYA_LIVE_ENABLED` | `false` par défaut; `true` requis avec `APP_ENV=production` et `PAYDUNYA_MODE=live`. |
 | `PAYDUNYA_CURRENCY` | `XOF` seulement. |
-| `PAYDUNYA_MASTER_KEY` | Secret serveur utilisé par l’API et la vérification IPN. |
-| `PAYDUNYA_PRIVATE_KEY` | Secret serveur de l’intégration Sandbox. |
-| `PAYDUNYA_TOKEN` | Secret serveur de l’intégration Sandbox. |
-| `PAYDUNYA_CALLBACK_URL` | URL IPN Sandbox HTTPS. Son format est indiqué dans la console; sa joignabilité publique n’y est pas testée. |
-| `PAYDUNYA_RETURN_URL` | Retour après paiement Sandbox. |
-| `PAYDUNYA_CANCEL_URL` | Retour après annulation Sandbox. |
+| `PAYDUNYA_MASTER_KEY` | Secret serveur utilisé par l’API et la vérification IPN; valeur Sandbox en staging, valeur Live en production. |
+| `PAYDUNYA_PRIVATE_KEY` | Secret serveur de l’application PayDunya dans l’environnement correspondant. |
+| `PAYDUNYA_TOKEN` | Secret serveur de l’application PayDunya dans l’environnement correspondant. |
+| `PAYDUNYA_CALLBACK_URL` | URL IPN HTTPS; obligatoire au démarrage lorsque le mode Live est autorisé. Sa joignabilité reste à tester. |
+| `PAYDUNYA_RETURN_URL` | URL de retour HTTPS facultative. |
+| `PAYDUNYA_CANCEL_URL` | URL d’annulation HTTPS facultative. |
 
 La présence des trois identifiants ne prouve pas leur validité. L’API PayDunya documente la création et la confirmation de facture, mais aucun contrôle neutre de connexion n’est utilisé par la console. La page ne crée donc pas de facture « de test » cachée.
 
-Référence officielle : [documentation PayDunya HTTP/JSON](https://developers.paydunya.com/doc/FR/http_json). Elle distingue les endpoints de test `/sandbox-api/v1/` et de production `/api/v1/`, décrit la confirmation par token, le callback IPN et les statuts fournisseur. Les moyens de paiement disponibles doivent être vérifiés dans le compte marchand; ils ne sont pas déduits du code de GLUCK ONE.
+Références officielles : [documentation PayDunya HTTP/JSON](https://developers.paydunya.com/doc/FR/http_json) et [documentation SoftPay](https://developers.paydunya.com/doc/FR/softpay). Elles distinguent les endpoints de test `/sandbox-api/v1/` et de production `/api/v1/`, ainsi que les chemins de checkout Sandbox et Live. Elles décrivent la confirmation par token, le callback IPN et les statuts fournisseur. Les moyens de paiement disponibles doivent être vérifiés dans le compte marchand; ils ne sont pas déduits du code de GLUCK ONE.
 
 ## Salle de Supercontrôle
 
@@ -55,28 +56,28 @@ La console n’affirme pas enregistrer les erreurs du prestataire : aucun journa
 
 | Contrôle | État à la clôture de cette mission | Preuve / action restante |
 |---|---|---|
-| Verrou Sandbox | Validé dans le code | Mode `test`, endpoint Sandbox, Live rejeté. |
+| Garde-fous Live | Validés par tests locaux simulés | Mode par défaut `test`, flag Live faux par défaut, blocage hors production, clés XOF et callback HTTPS requis, réglage Super Administrateur explicite en production. Aucun changement d’hébergement n’a été fait. |
 | Présence des clés Sandbox | À vérifier dans l’environnement d’hébergement | Indicateur sans valeurs; une présence ne vaut pas test réseau. |
 | Création de facture | Tests simulés disponibles; test marchand à faire | Un test Sandbox volontaire est nécessaire pour la preuve fournisseur. |
 | Authentification IPN | Couverture automatisée locale | Tester l’URL publique avec le compte Sandbox; aucun callback Live. |
 | Doublons | Test automatisé ajouté | Une notification répétée ne doit produire qu’un abonnement. |
 | Montant/devise/workspace | Contrôles et tests backend | Tester les scénarios négatifs Sandbox; XOF uniquement. |
 | Timeout et rapprochement | Partiel | Délai borné; pas de rejeu automatique. Une issue inconnue est rapprochée avant toute nouvelle facture. |
-| Credentials Live isolés | Bloqué volontairement | Cette version ne lit pas de clés Live et ne prend pas en charge le mode Live. |
-| IPN Live HTTPS | Bloqué | À configurer et vérifier après l’hébergement de production. |
-| URLs Live de retour/annulation | Bloqué | À définir puis tester sur les domaines de production. |
+| Credentials Live isolés | Non configuré | Déposer les valeurs Live uniquement dans le coffre de l’environnement de production; présence et validité non vérifiées. |
+| IPN Live HTTPS | Non vérifié | URL exigée par le garde-fou mais sa disponibilité publique et la réception réelle restent à tester. |
+| URLs Live de retour/annulation | Non vérifiées | À définir puis tester sur les domaines de production. |
 | Statuts / remboursements | Partiel | Les états locaux sont limités aux statuts implémentés; le remboursement nécessite une procédure et API validées. |
 | Permissions admin | Couverture automatisée locale | La CI du commit livré et les tests négatifs sur l’environnement cible restent requis. |
 | Parcours Sandbox bout en bout | Non vérifié | Tests simulés seulement; un essai du compte marchand reste nécessaire. |
 | Compte marchand et formalités | Intervention humaine | Le représentant habilité valide compte, conditions, méthodes, règlements et éventuels frais auprès de PayDunya. |
-| Autorisation Live finale | Intervention humaine distincte | La console ne peut pas activer Live dans cette version. |
+| Autorisation Live finale | En attente du Go/No-Go global | La fonctionnalité Live est désactivée; aucun paiement réel n’a été créé. N’activer le drapeau serveur et le réglage Super Administrateur qu’après validation de staging et autorisation du propriétaire. |
 
 ## Actions humaines regroupées
 
 1. Dans l’espace PayDunya Business, confirmer l’activation du compte marchand, les formalités, la devise XOF, les méthodes de paiement, les conditions commerciales et l’accès Sandbox.
 2. Déposer les clés Sandbox exclusivement dans le coffre de secrets de l’hébergement de staging et renseigner une URL IPN HTTPS accessible. Ne pas copier les clés vers le navigateur ni vers Git.
 3. Après déploiement de cette version en staging, réaliser avec le compte marchand un paiement Sandbox réussi et un scénario d’échec/annulation, puis comparer les statuts et événements dans la Salle de Supercontrôle.
-4. Avant toute vente réelle, demander une décision séparée sur le lancement Live. Cette mission ne prépare pas les secrets Live, ne bascule aucun mode, ne crée aucune facture réelle et ne déploie rien en production.
+4. Avant toute vente réelle, obtenir la décision finale de lancement Live après les tests de staging, définir les secrets/URLs dans l’environnement de production, puis activer séparément le drapeau serveur et le réglage Super Administrateur. Cette revalidation n’a préparé aucun secret, n’a pas basculé de mode, n’a créé aucune facture réelle et n’a rien déployé en production.
 
 ## Références techniques
 
@@ -103,3 +104,8 @@ Référence : [documentation PayDunya HTTP/JSON — réponse de confirmation](ht
 ## Test devise et CI finale — 4 novembre 2026
 
 Le test négatif de devise explicite incompatible (`USD`) est présent dans `tests/test_paydunya.py` et vérifié par le run [GitHub Actions quality #27](https://github.com/Gluck-side/GLUCK-ONE/actions/runs/41799122249), réussi sur `ffb5cf0a051a4511735b01ad10e06417ad2c766e`. Les jobs Python/sécurité, Admin, Flutter et Gitleaks sont verts. Ceci reste un test simulé : l’exemple officiel de réponse HTTP/JSON ne garantit pas un champ devise obligatoire, donc le représentant marchand doit confirmer XOF dans le compte PayDunya. Aucun essai réel Sandbox ou Live n’a été réalisé.
+
+
+## Revalidation locale du code à garde-fous Live — 10 novembre 2026
+
+Le code local sélectionne maintenant les endpoints et URLs checkout officiels selon `PAYDUNYA_MODE`, valide que le token correspond à l’URL et refuse Live hors production. Une confirmation dont le champ `mode` diffère de l’environnement actif est également rejetée; le champ est obligatoire dans les réponses Live. En production, Live exige `PAYDUNYA_LIVE_ENABLED=true`, les trois identifiants, XOF et un callback HTTPS. Le backend exige aussi un enregistrement Super Admin audité en mode Live; une activation Sandbox héritée n’est pas réutilisée. Les tests couvrent les appels avec faux transport et le tarif annuel de 10 mois; **202 tests backend** passent, Bandit ne remonte aucun constat et `pip check` est propre. Le build Admin TypeScript/Vite réussit. Aucun secret Live, appel PayDunya, paiement Sandbox, paiement Live, déploiement ou modification de service n’a été réalisé. Le `pnpm audit --prod` de recontrôle n’a pas abouti à cause d’une erreur DNS; le contrôle antérieur du jour était propre et les dépendances n’ont pas changé.

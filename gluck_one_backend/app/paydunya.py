@@ -1,4 +1,4 @@
-"""PayDunya checkout API adapter (sandbox only until a separate live approval)."""
+"""PayDunya checkout adapter with Live support gated off by default."""
 
 import hashlib
 import hmac
@@ -12,6 +12,7 @@ from app.config import settings
 
 
 SANDBOX_API = "https://app.paydunya.com/sandbox-api/v1"
+LIVE_API = "https://app.paydunya.com/api/v1"
 _TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{4,120}$")
 
 
@@ -33,14 +34,23 @@ def amount_matches(value: object, expected: int) -> bool:
     return parsed.is_finite() and parsed == Decimal(expected)
 
 
-def _configured_headers() -> dict[str, str]:
-    cfg = settings()
+def _api_base(mode: str) -> str:
+    if mode == "test":
+        return SANDBOX_API
+    if mode == "live":
+        return LIVE_API
+    raise PayDunyaError("L’environnement PayDunya configuré n’est pas pris en charge.")
+
+
+def _configured_headers(cfg=None) -> dict[str, str]:
+    cfg = cfg or settings()
     if cfg.paydunya_currency != "XOF":
-        raise PayDunyaError("Confirmez la devise XOF du compte Sandbox avec l’administrateur PayDunya.")
+        raise PayDunyaError("Confirmez la devise XOF du compte PayDunya avec l’administrateur.")
     if not all((cfg.paydunya_master_key and cfg.paydunya_master_key.get_secret_value().strip(),
                 cfg.paydunya_private_key and cfg.paydunya_private_key.get_secret_value().strip(),
                 cfg.paydunya_token and cfg.paydunya_token.get_secret_value().strip())):
-        raise PayDunyaError("Les clés PayDunya Sandbox ne sont pas configurées côté serveur.")
+        environment = "Sandbox" if cfg.paydunya_mode == "test" else "Live"
+        raise PayDunyaError(f"Les clés PayDunya {environment} ne sont pas configurées côté serveur.")
     return {
         "Content-Type": "application/json",
         "PAYDUNYA-MASTER-KEY": cfg.paydunya_master_key.get_secret_value(),
@@ -49,11 +59,23 @@ def _configured_headers() -> dict[str, str]:
     }
 
 
-def valid_checkout_url(value: str) -> bool:
-    parsed = urlparse(value)
+def valid_checkout_url(value: str, mode: str = "test",
+                       expected_token: str | None = None) -> bool:
+    try:
+        parsed = urlparse(value)
+        port = parsed.port
+    except (TypeError, ValueError):
+        return False
+    path_prefix = ("/sandbox-checkout/invoice/" if mode == "test"
+                   else "/checkout/invoice/" if mode == "live" else None)
+    if path_prefix is None:
+        return False
+    token = parsed.path.removeprefix(path_prefix)
     return (parsed.scheme == "https" and parsed.hostname == "app.paydunya.com"
-            and parsed.path.startswith("/sandbox-checkout/invoice/")
-            and bool(parsed.path.removeprefix("/sandbox-checkout/invoice/")))
+            and port in (None, 443) and not parsed.username and not parsed.password
+            and not parsed.query and not parsed.fragment
+            and _TOKEN_RE.fullmatch(token) is not None
+            and (expected_token is None or token == expected_token))
 
 
 def verify_ipn_hash(received_hash: object, master_key: str) -> bool:
@@ -65,8 +87,8 @@ def verify_ipn_hash(received_hash: object, master_key: str) -> bool:
 
 async def create_invoice(*, reference: str, workspace_id: str, plan_code: str,
                          months: int, amount: int, description: str) -> dict[str, str]:
-    headers = _configured_headers()
     cfg = settings()
+    headers = _configured_headers(cfg)
     invoice: dict = {
         "total_amount": amount,
         "description": description,
@@ -96,7 +118,8 @@ async def create_invoice(*, reference: str, workspace_id: str, plan_code: str,
     try:
         async with httpx.AsyncClient(timeout=20) as client:
             response = await client.post(
-                f"{SANDBOX_API}/checkout-invoice/create", headers=headers, json=payload)
+                f"{_api_base(cfg.paydunya_mode)}/checkout-invoice/create",
+                headers=headers, json=payload)
     except httpx.HTTPError as exc:
         raise PayDunyaTransportError(
             "PayDunya n’a pas confirmé la création de la facture; rapprochez la référence avant de recommencer.") from exc
@@ -110,19 +133,21 @@ async def create_invoice(*, reference: str, workspace_id: str, plan_code: str,
     checkout_url = data.get("response_text")
     if data.get("response_code") != "00" or not isinstance(token, str) or not _TOKEN_RE.fullmatch(token):
         raise PayDunyaError("PayDunya n’a pas confirmé la création de facture.")
-    if not isinstance(checkout_url, str) or not valid_checkout_url(checkout_url):
-        raise PayDunyaError("PayDunya n’a pas renvoyé une URL Sandbox autorisée.")
+    if not isinstance(checkout_url, str) or not valid_checkout_url(
+            checkout_url, cfg.paydunya_mode, token):
+        raise PayDunyaError("PayDunya n’a pas renvoyé une URL de paiement autorisée.")
     return {"token": token, "checkout_url": checkout_url}
 
 
 async def confirm_invoice(token: str) -> dict:
     if not isinstance(token, str) or not _TOKEN_RE.fullmatch(token):
         raise PayDunyaError("Le token de facture PayDunya est invalide.")
-    headers = _configured_headers()
+    cfg = settings()
+    headers = _configured_headers(cfg)
     try:
         async with httpx.AsyncClient(timeout=20) as client:
             response = await client.get(
-                f"{SANDBOX_API}/checkout-invoice/confirm/{quote(token, safe='')}",
+                f"{_api_base(cfg.paydunya_mode)}/checkout-invoice/confirm/{quote(token, safe='')}",
                 headers=headers)
     except httpx.HTTPError as exc:
         raise PayDunyaTransportError(
@@ -135,7 +160,11 @@ async def confirm_invoice(token: str) -> dict:
         raise PayDunyaError("La réponse de statut PayDunya n’est pas un JSON valide.") from exc
     if not isinstance(data, dict) or data.get("response_code") != "00":
         raise PayDunyaError("PayDunya n’a pas confirmé la facture demandée.")
-    cfg = settings()
+    response_mode = data.get("mode")
+    if response_mode is not None and str(response_mode).strip().lower() != cfg.paydunya_mode:
+        raise PayDunyaError("Le mode de la facture confirmée ne correspond pas à l’environnement PayDunya actif.")
+    if cfg.paydunya_mode == "live" and response_mode is None:
+        raise PayDunyaError("PayDunya n’a pas précisé le mode Live de la facture confirmée.")
     if not cfg.paydunya_master_key or not verify_ipn_hash(
             data.get("hash"), cfg.paydunya_master_key.get_secret_value()):
         raise PayDunyaError("La réponse de confirmation PayDunya n’a pas une empreinte valide.")

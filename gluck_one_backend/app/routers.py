@@ -1,4 +1,5 @@
 import uuid
+import httpx
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from zoneinfo import ZoneInfo
@@ -7,13 +8,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.auth import CurrentProfile
+from app.auth import AuthenticatedProfile, CurrentProfile
+from app.config import settings
 from app.db import get_db
-from app.models import Expense, Product, Purchase, PurchaseItem, Sale, SaleItem, StockMovement
+from app.models import Expense, Product, Profile, Purchase, PurchaseItem, Sale, SaleItem, StockMovement
 from app.plans import assert_limit
 from app.schemas import (ExpenseCreate, ExpenseRead, ProductCreate, ProductRead,
                          ProductUpdate, PurchaseCreate, PurchaseRead, SaleCreate, SaleRead,
-                         StockAdjustment, SummaryRead)
+                         StockAdjustment, SummaryRead, TemporaryPasswordChange)
 from app.workspace_routes import ActiveWorkspace, require_workspace_permission
 
 router = APIRouter(prefix="/api/v1", tags=["activité"])
@@ -27,9 +29,48 @@ def _sale_read(sale: Sale) -> SaleRead:
 
 
 @router.get("/me")
-def read_me(profile: CurrentProfile) -> dict[str, str | bool]:
+def read_me(profile: AuthenticatedProfile) -> dict[str, str | bool]:
     return {"id": str(profile.id), "name": profile.full_name or "",
             "role": profile.role.value, "must_change_pin": profile.must_change_pin}
+
+
+@router.post("/me/change-password")
+def change_temporary_password(
+    payload: TemporaryPasswordChange,
+    profile: AuthenticatedProfile,
+    db: Session = Depends(get_db),
+) -> dict[str, bool | str]:
+    account = db.scalar(select(Profile).where(Profile.id == profile.id).with_for_update())
+    if account is None:
+        raise HTTPException(404, {"code": "account_not_found", "message": "Compte introuvable."})
+    if not account.must_change_pin:
+        raise HTTPException(409, {
+            "code": "password_change_not_required",
+            "message": "Aucun mot de passe temporaire ne doit être remplacé.",
+        })
+    cfg = settings()
+    if not cfg.supabase_service_role_key:
+        raise HTTPException(503, {
+            "code": "auth_admin_unconfigured",
+            "message": "La mise à jour sécurisée du compte n’est pas configurée.",
+        })
+    key = cfg.supabase_service_role_key.get_secret_value()
+    try:
+        response = httpx.put(
+            f"{cfg.supabase_url.rstrip('/')}/auth/v1/admin/users/{profile.id}",
+            headers={"apikey": key, "Authorization": f"Bearer {key}"},
+            json={"password": payload.new_password.get_secret_value()},
+            timeout=10,
+        )
+        response.raise_for_status()
+    except httpx.HTTPError as exc:
+        raise HTTPException(502, {
+            "code": "auth_admin_failed",
+            "message": "Le mot de passe n’a pas pu être mis à jour. Réessayez.",
+        }) from exc
+    account.must_change_pin = False
+    db.commit()
+    return {"status": "updated", "must_change_pin": False}
 
 
 @router.get("/products", response_model=list[ProductRead])

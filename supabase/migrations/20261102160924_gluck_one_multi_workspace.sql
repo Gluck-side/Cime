@@ -305,18 +305,19 @@ CREATE POLICY workspace_settings_manage ON public.workspace_settings FOR UPDATE 
   WITH CHECK (private.has_workspace_permission(workspace_id, 'workspace.settings.manage'));
 CREATE POLICY workspace_permissions_read ON public.workspace_role_permissions FOR SELECT TO authenticated USING (true);
 
--- Remove the baseline per-user SELECT policies; they would bypass workspace-role checks if table
--- grants are introduced later. Workspace-scoped policies below become the only business-data path.
-DROP POLICY IF EXISTS products_read_self ON public.products;
-DROP POLICY IF EXISTS sales_read_self ON public.sales;
-DROP POLICY IF EXISTS sale_items_read_self ON public.sale_items;
-DROP POLICY IF EXISTS purchases_read_self ON public.purchases;
-DROP POLICY IF EXISTS purchase_items_read_self ON public.purchase_items;
-DROP POLICY IF EXISTS stock_read_self ON public.stock_movements;
-DROP POLICY IF EXISTS expenses_read_self ON public.expenses;
-DROP POLICY IF EXISTS subscriptions_read_self ON public.subscriptions;
-DROP POLICY IF EXISTS sub_payments_read_self ON public.subscription_payments;
-DROP POLICY IF EXISTS sync_conflicts_read_self ON public.sync_conflicts;
+-- Disable the baseline per-user policies; they would bypass workspace-role checks if table
+-- grants are introduced later. Keep them deny-all so workspace-scoped policies below become the
+-- only business-data path without dropping policy objects during deployment.
+ALTER POLICY products_read_self ON public.products USING (false);
+ALTER POLICY sales_read_self ON public.sales USING (false);
+ALTER POLICY sale_items_read_self ON public.sale_items USING (false);
+ALTER POLICY purchases_read_self ON public.purchases USING (false);
+ALTER POLICY purchase_items_read_self ON public.purchase_items USING (false);
+ALTER POLICY stock_read_self ON public.stock_movements USING (false);
+ALTER POLICY expenses_read_self ON public.expenses USING (false);
+ALTER POLICY subscriptions_read_self ON public.subscriptions USING (false);
+ALTER POLICY sub_payments_read_self ON public.subscription_payments USING (false);
+ALTER POLICY sync_conflicts_read_self ON public.sync_conflicts USING (false);
 
 -- Apply table/operation RLS checks. Direct Data API privileges stay revoked: current Flutter uses
 -- the Python backend, which must enforce workspace membership and field-level permissions itself.

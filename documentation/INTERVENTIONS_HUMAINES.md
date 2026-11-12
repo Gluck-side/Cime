@@ -7,26 +7,26 @@ GLUCK ONE reste en **préproduction**. Ces étapes demandent des comptes, des d�
 ### Supabase — authentification et base distante
 
 - **Lien officiel :** [Supabase Dashboard](https://supabase.com/dashboard)
-- **Action :** créer un projet de préproduction distinct de la production et confirmer sa version PostgreSQL. Ne lancez pas manuellement le script initial ni les migrations de production : l’ordre des migrations Supabase/Alembic sera d’abord vérifié localement, puis appliqué au staging par l’équipe après confirmation de la cible.
-- **Informations nécessaires :** choix du propriétaire du projet, région autorisée pour les données, domaine d’application, règles d’inscription/confirmation et politique de conservation.
-- **Résultat attendu :** identifiant/URL non secrète du projet, PostgreSQL 17 si disponible, Auth prêt pour des comptes fictifs et accès CLI sécurisé local. Les secrets restent uniquement dans le coffre backend; jamais dans le chat.
-- **Étape suivante :** l’équipe vérifiera l’ordre, l’état initial et la procédure de sauvegarde avant d’appliquer les migrations à ce staging; puis testera Auth, RLS, isolation, concurrence et restauration. Ne pas utiliser de données clients réelles.
+- **État vérifié :** le projet distinct `GLUCK-ONE-STAGING` (`sytvjinzmrjrrmztufsd`) existe en `eu-central-1`, PostgreSQL 17.11, statut `ACTIVE_HEALTHY`; les tables publiques ont RLS activé et il n’y a pas de comptes métier de test. Ne créez pas un second projet.
+- **Action :** la réconciliation du registre via le CLI Supabase v3 officiel, le dry-run et l’application des quatre migrations locales à staging ont été autorisés le 9 novembre. Le staging a 12 migrations enregistrées; le checkout comporte 16 fichiers de migration : les 12 migrations historiques et quatre nouvelles (Association/tontine, marketplace, index FK et livraison). Le fichier RLS local a été réaligné sur la version déjà enregistrée `20261107122223`, sans rejouer son SQL. Le propriétaire a confirmé que `DATABASE_URL` du seul service Render vise ce staging, mais ce service est classé Production : aucune migration distante n’a été appliquée. Les quatre nouvelles migrations restent strictement limitées au staging.
+- **Informations nécessaires :** règles d’inscription/confirmation, URL de redirection et politique de conservation. Les secrets restent uniquement dans le coffre backend; jamais dans le chat.
+- **Étape suivante :** le CLI v3 officiel refuse actuellement le jeton local (`InvalidAccessTokenError`), donc aucun dry-run n’a été produit. Après remplacement du jeton par un PAT valide dans le fichier local déjà configuré, exécuter le dry-run explicitement contre `sytvjinzmrjrrmztufsd`, réaligner les seules versions historiques sans rejouer leur SQL, puis s’arrêter si le plan ne contient pas exactement les quatre nouvelles migrations autorisées. Appliquer ensuite au seul staging et vérifier Auth, RLS, permissions, isolation, concurrence et restauration avec des comptes synthétiques. Ne pas utiliser de données clients réelles.
 
-### Hébergement du backend HTTPS
+### Render — hébergement du backend HTTPS
 
-- **Lien officiel :** portail du prestataire choisi (à décider par le propriétaire); aucun fournisseur ni déploiement n’est configuré dans ce dépôt.
-- **Action :** choisir l’hébergement, déployer FastAPI derrière HTTPS, relier PostgreSQL/Supabase, configurer CORS, domaines, alertes, sauvegardes, restauration et rotation des secrets.
-- **Informations nécessaires :** fournisseur, région, budget/plafond de dépense, domaine DNS, politique de conservation, personnes d’astreinte. Aucun plan payant ne doit être activé avant validation du budget.
-- **Résultat attendu :** URL HTTPS de test, health check, logs non sensibles, sauvegardes restaurables et clés séparées entre test et production.
-- **Étape suivante :** tests d’intégration et de restauration; ensuite seulement, revue de sécurité et décision de production.
+- **Lien officiel :** [Render](https://dashboard.render.com/) · [services gratuits et limites](https://render.com/docs/free).
+- **État vérifié :** le seul service `GLUCK-ONE` se trouve dans l’environnement Render **Production**, suit `stabilisation/preproduction` et s’auto-déploie sur les commits. Le propriétaire a confirmé que sa `DATABASE_URL` vise Supabase staging, mais le service reste traité comme production. Il n’existe pas de service Render staging isolé; aucune configuration ni aucun déploiement n’a été modifié.
+- **Action :** créer une cible Render staging indépendante (service et variables distincts), reliée uniquement au projet Supabase staging. Une instance web gratuite est disponible pour tester, mais elle s’arrête après 15 minutes sans trafic et peut mettre environ une minute à redémarrer; les limites d’usage et les éventuels dépassements doivent être vérifiés dans le tableau de facturation. Ne pas réutiliser le service Production.
+- **Informations nécessaires :** choix du plan, budget/plafond de dépense, URL HTTPS, CORS et gestionnaire de secrets. Aucun plan payant ou dépassement de budget ne doit être accepté sans validation du propriétaire.
+- **Étape suivante :** publier le commit validé sur une branche non surveillée par Production, connecter le service staging, vérifier que `DATABASE_URL` cible `sytvjinzmrjrrmztufsd`, puis tester `/health`, `/ready`, Auth, RLS, synchronisation et restauration. Les secrets restent dans le coffre, pas dans le dépôt ou le chat.
 
 ### GitHub — dépôt et CI
 
 - **Lien officiel :** [GitHub](https://github.com/)
-- **Action :** ouvrir le dépôt privé [Gluck-side/GLUCK-ONE](https://github.com/Gluck-side/GLUCK-ONE), consulter les Actions récentes et le journal du job `pip-audit`, puis rétablir une session Git Credential Manager Windows fonctionnelle si l’accès distant est encore nécessaire.
+- **Action :** ouvrir le dépôt privé [Gluck-side/GLUCK-ONE](https://github.com/Gluck-side/GLUCK-ONE) et contrôler les Actions de la branche de préproduction avant toute fusion.
 - **Informations nécessaires :** compte organisationnel avec accès au dépôt et aux logs. Ne communiquez pas de jeton GitHub en conversation; ne créez pas de PAT pour ce diagnostic.
-- **Résultat attendu :** cause du job pip-audit établie et CI exécutée sur le code final après autorisation explicite de publier ces changements. Ici, `git ls-remote` n’a pas abouti car GCM n’a pas pu créer son shell (`NtCreateDirectoryObject`, accès refusé); aucune écriture distante n’a été faite. Le dépôt local est bien initialisé et lié à `origin`, mais contient des modifications non commitées.
-- **Étape suivante :** fournir les logs via les accès GitHub déjà disponibles dans l’app ou rétablir GCM localement; ensuite le propriétaire approuve séparément le commit/push requis pour déclencher une exécution CI. Aucune publication de cette mission n’est effectuée.
+- **Résultat attendu :** CI exécutée sur le code final. Le 10 novembre, `git ls-remote` et `git fetch` ont réussi; la branche distante `feature/gluck-one-domain-tools` avait avancé de neuf commits par rapport au checkout local. Les changements locaux ont été sauvegardés sur une branche d’intégration dédiée et fusionnés avec ces commits; les 202 tests backend, l’analyse Flutter, les 68 tests Flutter et le build Admin passent sur cet état. Aucune fusion vers `stabilisation/preproduction` ni aucun déploiement n’a été fait.
+- **Étape suivante :** publier la branche d’intégration non surveillée par Render puis ouvrir une PR vers `stabilisation/preproduction` pour exécuter la CI; laisser la PR non fusionnée tant que staging et les contrôles connectés ne sont pas validés.
 
 ## 2. Paiements
 
@@ -46,7 +46,7 @@ GLUCK ONE reste en **préproduction**. Ces étapes demandent des comptes, des d�
 - **Action :** créer/valider le compte éditeur, confirmer le nom d’application et son package `com.gluckone.gluck_one_app`, activer Play App Signing et charger l’AAB après production d’une vraie clé upload.
 - **Informations nécessaires :** compte éditeur, coordonnées et éléments de fiche, classification d’âge, politique de confidentialité publiée, pays de distribution. Les identifiants de clé restent hors du dépôt.
 - **Résultat attendu :** build signé avec clé d’upload dédiée, fiche validée et diffusion fermée de test.
-- **Étape suivante :** installer depuis le canal fermé, vérifier l’icône et les parcours sur appareils physiques; ne passer à la production qu’après approbation produit, juridique et métier. L’APK/AAB local actuel est signé avec la clé de débogage et n’est pas publiable.
+- **Étape suivante :** installer depuis le canal fermé, vérifier l’icône et les parcours sur appareils physiques; ne passer à la production qu’après approbation produit, juridique et métier. Les artefacts Release Android actuels sont non signés : aucune variable `ANDROID_*` de signature n’est configurée et Gradle définit `signingConfig = null`. Une clé d’upload dédiée doit être gardée hors du dépôt et saisie dans l’environnement de build protégé (`ANDROID_KEYSTORE_PATH`, `ANDROID_KEY_ALIAS`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_PASSWORD`).
 
 ### Windows — distribution
 
@@ -68,11 +68,12 @@ GLUCK ONE reste en **préproduction**. Ces étapes demandent des comptes, des d�
 
 ### Données personnelles et mentions légales — Burkina Faso
 
-- **Liens officiels :** [loi burkinabè sur les données personnelles](https://www.an.bf/index.php/loip/143) · [Commission de l’Informatique et des Libertés](https://cil.bf/?page_id=783)
-- **Action :** demander à un juriste local d’identifier les formalités applicables, valider base légale, information/consentement, droits des personnes, durées de conservation, sous-traitants et transferts de données; publier politique de confidentialité et conditions d’utilisation.
-- **Informations nécessaires :** entité juridique responsable, finalités, catégories de données, prestataires, pays d’hébergement, contact de réclamation et politique de suppression.
-- **Résultat attendu :** avis documenté et formalités validées par la personne ou l’autorité compétente. Ce rapport technique ne déclare pas GLUCK ONE conforme, certifié ou autorisé.
-- **Étape suivante :** traiter les observations avant d’inscrire de vrais commerçants.
+- **Liens officiels :** [loi n°037-2026/ALP et textes publiés par la CIL](https://cil.bf/?page_id=1017) · [Assemblée législative du Peuple — adoption du 3 août 2026](https://www.an.bf/index.php/830)
+- **État :** deux projets sont consultables depuis GLUCK ONE. Ils identifient Emmanuel Bénaja Yempabou TINDANO comme éditeur individuel, décrivent les fonctions et régions d’hébergement constatées et signalent leurs propres éléments manquants. Ils ne sont pas présentés comme juridiquement validés.
+- **Action :** faire relire les textes par un juriste au Burkina Faso et vérifier les formalités applicables, les transferts de données hors du pays, les droits, les durées de conservation, les prestataires et le processus de clôture de compte avant publication.
+- **Informations nécessaires :** adresse et e-mail de contact, durées de conservation, règles de suppression/restauration, politique finale de remboursement/résiliation, et avis sur les transferts vers Supabase en Allemagne et Render aux États-Unis.
+- **Résultat attendu :** avis documenté et formalités validées. Ce rapport technique ne déclare pas GLUCK ONE conforme, certifié ou autorisé.
+- **Étape suivante :** compléter les coordonnées et traiter les observations avant d’inscrire de vrais commerçants.
 
 ### Comptabilité et exploitation commerciale
 
@@ -227,7 +228,7 @@ Cette liste remplace les étapes PayDunya devenues historiques ci-dessus; les in
 5. **Supabase staging — validation opérationnelle :** créer des comptes/workspaces de test distincts et confirmer la politique de sauvegarde. Après la vérification de l’alignement, Codex exécutera tests d’isolation, rôles, invitations/quotas concurrentes et exercice de restauration sur une copie staging isolée.
 6. **GitHub — PR #1 :** examiner la PR vers `main` après le run CI sur le commit final. La fusion et la publication commerciale restent une décision du propriétaire.
 7. **Décisions et plateformes :** définir le quota DISCOVERY encore non spécifié; configurer le numéro WhatsApp Business officiel si l’assistance doit être ouverte; prévoir appareil Android et poste Windows pour les parcours connectés finaux.
-8. **Autorisation Live finale — étape ultérieure distincte :** après la préproduction et la revue des résultats, donner une autorisation explicite séparée pour développer/activer le mode Live. Le backend courant refuse Live, la console ne peut pas l’activer et cette mission ne prépare ni n’enregistre des clés Live.
+8. **Activation Live conditionnelle — autorisation reçue le 9 novembre :** l’utilisateur autorise l’activation après atteinte des critères de mise en marché. Le mode Live reste désactivé jusqu’à la validation staging, au contrôle marchand Sandbox, à la signature des artefacts et à la décision de publication. Aucune clé Live n’est préparée ni enregistrée ici.
 
 Il n’est pas possible de garantir que toutes les futures interventions seront limitées à la Salle de Supercontrôle : la validation du compte marchand, le coffre de secrets de l’hébergement, l’authentification locale de la CLI et la décision de fusion relèvent de consoles ou d’actions humaines externes.
 
@@ -240,3 +241,44 @@ Le contrôle CI ne nécessite plus d'action humaine : le run `quality` [#23](htt
 ## État CI final — 4 novembre 2026
 
 Aucune action humaine ne reste requise pour la CI du code/test candidat : le run [quality #27](https://github.com/Gluck-side/GLUCK-ONE/actions/runs/41799122249) est vert sur `ffb5cf0a051a4511735b01ad10e06417ad2c766e`. La revue et la fusion éventuelle de la PR #1 restent une décision du propriétaire. Les accès Supabase staging, les formalités et l’essai Sandbox PayDunya, les tests sur appareils et les validations commerciales exigent toujours des actions hors de la Salle de Supercontrôle.
+# Actions propriétaire requises avant publication — 7 novembre 2026
+
+1. **Isoler le backend Render de staging.** Le connecteur Render confirme un unique service `GLUCK-ONE` sur `stabilisation/preproduction`, avec auto-déploiement, dans l’environnement Production. Le propriétaire a confirmé que `DATABASE_URL` vise le projet staging `sytvjinzmrjrrmztufsd`; cette liaison expose donc le schéma staging au service classé Production. Créer et vérifier un service Render staging indépendant; ne pas modifier le service existant.
+2. **Créer un vrai service Render staging séparé.** Lier le service staging uniquement au projet Supabase `GLUCK-ONE-STAGING`; un nom de branche ou un environnement Production Render ne constitue pas une isolation.
+3. **Signer les versions de distribution.** Fournir/configurer le keystore Android de publication dans le coffre CI local/protégé (`ANDROID_KEYSTORE_PATH`, alias et mots de passe), reconstruire et vérifier APK/AAB signés. Les artefacts compilés dans cette reprise sont non signés. Définir aussi la méthode de distribution ou l’installateur Windows signé.
+4. **Valider les appareils réels.** Le smoke test AVD API 37 à 360 dp et 411 dp est passé; il reste à tester la version signée sur des téléphones Android 7+ ARM 32 bits et 64 bits, avec saisie, impression/partage PDF, mode hors ligne, permissions et mise à jour. Tester le dossier/installeur Windows sur un poste propre.
+5. **Terminer les essais Sandbox marchands.** Confirmer l’accès marchand PayDunya Sandbox, exécuter paiements réussis/refusés/annulés et rapprochement IPN; vérifier les configurations et clés uniquement dans les coffres des services staging. Garder PayDunya Live désactivé.
+6. **Réconcilier le ledger, puis tester staging.** Les 12 migrations déjà enregistrées correspondent aux SQL historiques locaux, mais leurs versions diffèrent; quatre nouvelles migrations — association/tontine, marketplace, index FK et livraison — sont en attente. L’autorisation du propriétaire couvre la réconciliation officielle par CLI v3, le dry-run et leur application au projet `GLUCK-ONE-STAGING` seulement. Le jeton local est actuellement refusé par la CLI; après correction et isolation du backend Render, réaligner uniquement le ledger, puis lancer `db push --dry-run --include-all --remote=sytvjinzmrjrrmztufsd`. Arrêter si le plan n’annonce pas exactement ces quatre migrations. Tester ensuite Auth, RLS et isolation entre workspaces, cotisations, les deux modes de tontine, partage des bénéfices, synchronisation, renouvellement mensuel/annuel, webhook Sandbox, PDF, Admin et sauvegarde/restauration. Le service Render `GLUCK-ONE` est traité comme Production : aucun déploiement ni test d’écriture ne doit y être fait.
+7. **Décision de publication.** Après les validations ci-dessus et un CI vert sur le commit final, examiner/fusionner la PR et préparer fiches Play Store/Windows, politique de confidentialité et conditions commerciales. L’autorisation conditionnelle Live a été donnée le 9 novembre; les paiements réels restent désactivés jusque-là.
+
+Le checkout local et la CI épinglent maintenant Python 3.14.10, y compris dans la racine configurée du backend Render. Aucun déploiement n’a été lancé; la validation de cette épingle sur Render doit attendre un service staging séparé.
+
+## Mise à jour staging Render — 8 novembre 2026
+
+Un Blueprint dédié est préparé dans `render.staging.yaml`. Pour l’utiliser, créer un nouveau Blueprint/service en sélectionnant explicitement ce fichier, puis saisir uniquement les valeurs de `GLUCK-ONE-STAGING` et l’origine CORS staging. La configuration n’est pas déployée, ne contient aucun secret et ne lance pas les migrations. Le service `GLUCK-ONE` classé Production n’a pas été modifié. Après création, vérifier l’URL du projet Supabase configuré, `/health`, puis `/ready` seulement après réconciliation/application autorisée des migrations.
+
+## Revalidation technique — 9 novembre 2026
+
+Le connecteur Render a été utilisé en lecture seule : il renvoie un unique service `GLUCK-ONE`, branche `stabilisation/preproduction`, auto-déploiement actif; dernier déploiement déclaré réussi le 7 novembre. Il n’expose pas la `DATABASE_URL` ni sa cible. Les GET `/health` et `/ready` ont expiré après 20 secondes et aucun log de requête correspondant n’apparaît; on ne sait pas si les demandes sont arrivées à l’application. Le propriétaire doit confirmer dans le tableau de bord si la base pointe vers le ref `sytvjinzmrjrrmztufsd`; aucun secret ne doit être envoyé dans le chat. D’ici là, considérer le service comme Production et ne pas appliquer les migrations staging autorisées.
+
+Flutter `analyze` est propre, les deux tests responsive ciblés passent, et le smoke AVD API 37 à 360/411 dp a validé l’ouverture du tableau de bord et de l’abonnement. L’APK/AAB Release reconstruits et le dossier Windows Release restent non signés. Le mode Live reste désactivé malgré l’autorisation conditionnelle reçue le 9 novembre.
+
+
+## État consolidé — 10 novembre 2026
+
+- La planification Render a proposé un nouveau service staging sur le plan Free, isolé et sans auto-déploiement; le plan est visible à https://dashboard.render.com/blueprint/exs-dbpmchcipgvc7385psvg/sync/exe-dbpmchkipgvc7385ptg0. L’action prévue est uniquement `CreateService`; cinq valeurs staging doivent être saisies dans le coffre Render. Le Blueprint n’a pas été approuvé : aucun service n’a été créé, et `GLUCK-ONE` n’a pas été modifié. Free implique un arrêt après 15 minutes d’inactivité et un redémarrage pouvant prendre environ une minute; Render réserve cette offre aux essais/staging, pas à la production commerciale ([limites Free](https://render.com/docs/free)).
+- Pour l’approuver dans Render, il faut d’abord revoir ce plan. Ensuite, appliquer uniquement si le service proposé reste séparé, en région Frankfurt, en plan Free, sans auto-déploiement, avec variables de staging seulement; ne fournir aucun secret à Codex si le propriétaire préfère les saisir directement dans le Dashboard.
+- La tentative de dry-run Supabase 3.1.0 ciblait explicitement `sytvjinzmrjrrmztufsd` et s’est arrêtée avant toute connexion distante : le PAT local est rejeté pour son format. Le propriétaire doit remplacer sa valeur locale par le jeton complet et valide, limité au projet `GLUCK-ONE-STAGING`; ne pas transmettre le jeton ni mot de passe dans le chat. Après reprise, réparer le ledger uniquement via la CLI officielle, lancer `db push --dry-run --include-all --remote=sytvjinzmrjrrmztufsd`, puis s’arrêter si la liste diffère des quatre migrations attendues. Aucune réparation ou migration n’a été faite.
+- La CI `quality` #57 sur `d30faedcece87184d42315b40c8349ce0eec7c20` est verte pour Flutter, backend Python, administration web, Gitleaks et les compilations Android APK/AAB et Windows. Les artefacts Android restent non signés. La PR #3 reste ouverte et non fusionnée.
+- Production et paiements réels n’ont pas été modifiés ni activés.
+
+
+## État réel après approbation Render — 10 novembre 2026
+
+Le propriétaire a approuvé le plan exact de création du service de staging isolé. Render a créé `gluck-one-staging-j6pr` dans Frankfurt, plan Free, branche `feature/gluck-one-domain-tools`, auto-déploiement désactivé, URL https://gluck-one-staging-j6pr.onrender.com. Le service Render existant `GLUCK-ONE` est inchangé.
+
+- `/health` répond `{"status":"ok"}`. `/ready` répond `{"detail":{"status":"not_ready","database":"schema_incomplete"}}`; le service démarre, mais le schéma métier n’est pas encore prêt.
+- Il reste à configurer ou valider uniquement dans Render les cinq variables staging : `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_JWT_ISSUER`, `SUPABASE_SERVICE_ROLE_KEY`, `CORS_ORIGINS`. Les valeurs secrètes restent dans le Dashboard, jamais dans le chat.
+- Le dry-run Supabase n’a toujours pas atteint le projet : la CLI 3.1.0 rejette le format du PAT présent dans `C:\\Gluck_One\\GLUCK_ONE\\supabase\\.env.local`. Aucun ledger repair ni migration distante n’a été exécuté. Remplacer localement le PAT par un jeton scoped au seul projet `sytvjinzmrjrrmztufsd`, avec la permission Database Read-write requise pour le login temporaire de la CLI; saisir le jeton complet sur la machine uniquement et ne jamais le coller dans le chat. Supabase indique que les tokens scoped créés dans le Dashboard commencent par `sbp_fc` ([guide PAT](https://supabase.com/docs/guides/platform/personal-access-tokens); [permission de login CLI](https://supabase.com/docs/reference/api/v1-create-login-role)).
+- Après réception du « prêt » du propriétaire, vérifier silencieusement la variable, reprendre le dry-run sur la référence staging explicite, examiner son plan, et arrêter si autre chose que les quatre migrations prévues apparaît. L’autorisation existante couvre l’application staging uniquement après ce contrôle.
+- La production, le service Render historique et les paiements Live restent intacts.

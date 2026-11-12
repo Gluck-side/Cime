@@ -1,4 +1,4 @@
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from contextvars import ContextVar
 from contextlib import contextmanager
@@ -50,19 +50,25 @@ DEFAULT_PLANS = {
     "discovery": Plan("discovery", "Découverte", 0, 5, 15, 5, 3, 10,
         {"offline": True, "daily_summary": True, "weekly_chart": True, "voice_input": True}),
     "basic": Plan("basic", "Basique", 3000, 25, 150, 15, 3650, 60,
-        {"multi_workspace": True, "offline": True, "daily_summary": True, "weekly_chart": True, "voice_input": True, "rankings": True, "basic_pdf": True, "image_export": True},
+        {"multi_workspace": True, "workspace_association": True, "workspace_delivery": True, "offline": True, "daily_summary": True, "weekly_chart": True, "voice_input": True, "rankings": True, "basic_pdf": True, "image_export": True},
         max_members=2, owner_counts_toward_member_limit=True),
     "standard": Plan("standard", "Standard", 7500, 60, 500, 25, 3650, 160,
-        {"multi_workspace": True, "workspace_restaurant": True, "workspace_hospitality": True, "workspace_import_export": True, "offline": True, "daily_summary": True, "weekly_chart": True, "voice_input": True, "rankings": True, "basic_pdf": True, "image_export": True, "alerts": True, "full_debts": True, "detailed_pdf": True, "csv_export": True, "analytics": True},
+        {"multi_workspace": True, "workspace_association": True, "workspace_delivery": True, "workspace_restaurant": True, "workspace_hospitality": True, "workspace_import_export": True, "offline": True, "daily_summary": True, "weekly_chart": True, "voice_input": True, "rankings": True, "basic_pdf": True, "image_export": True, "alerts": True, "full_debts": True, "detailed_pdf": True, "csv_export": True, "analytics": True},
         max_members=5, owner_counts_toward_member_limit=True),
     "complete": Plan("complete", "Complet", 15000, 150, 1500, 50, 3650, 300,
-        {"multi_workspace": True, "workspace_restaurant": True, "workspace_hospitality": True, "workspace_import_export": True, "offline": True, "daily_summary": True, "weekly_chart": True, "voice_input": True, "rankings": True, "basic_pdf": True, "image_export": True, "alerts": True, "full_debts": True, "detailed_pdf": True, "csv_export": True, "analytics": True, "assistant_advanced": True, "forecasts": True, "anomalies": True},
+        {"multi_workspace": True, "workspace_association": True, "workspace_delivery": True, "workspace_restaurant": True, "workspace_hospitality": True, "workspace_import_export": True, "offline": True, "daily_summary": True, "weekly_chart": True, "voice_input": True, "rankings": True, "basic_pdf": True, "image_export": True, "alerts": True, "full_debts": True, "detailed_pdf": True, "csv_export": True, "analytics": True, "assistant_advanced": True, "forecasts": True, "anomalies": True},
         max_members=10, owner_counts_toward_member_limit=True),
 }
 
 FEATURE_REGISTRY = {
-    "multi_workspace": {"description": "Créer plusieurs espaces personnels, famille, commerce, agriculture, élevage, restauration, hôtellerie ou import-export",
+    "multi_workspace": {"description": "Créer plusieurs espaces personnels, famille, commerce, association/tontine, livraison, agriculture, élevage, restauration, hôtellerie ou import-export",
         "technical_status": "available", "status_message": "Chaque espace possède son propre identifiant et ses propres données locales et serveur; l’accès supplémentaire est réservé aux forfaits qui activent ce droit."},
+    "workspace_association": {"description": "Espace de groupe avec participants, cotisations, tontine et partage des bénéfices",
+        "minimum_plan": "basic", "technical_status": "available",
+        "status_message": "Suivi des cotisations et des répartitions calculées dans l’espace Association / tontine; les paiements et transferts restent à effectuer hors de l’application."},
+    "workspace_delivery": {"description": "Espace de suivi des livraisons",
+        "minimum_plan": "basic", "technical_status": "available",
+        "status_message": "Enregistre les courses, clients, adresses, frais et statuts saisis manuellement; la navigation GPS, le dispatch et l’encaissement intégré ne sont pas inclus."},
     "workspace_restaurant": {"description": "Espace restauration",
         "minimum_plan": "standard",
         "technical_status": "partial", "status_message": "API backend disponible pour menus, recettes, commandes liées aux ventes et relevés d’hygiène; les écrans Flutter spécialisés et l’automatisation complète des stocks restent à livrer."},
@@ -78,12 +84,12 @@ FEATURE_REGISTRY = {
         "technical_status": "available", "status_message": "Le résumé local du jour est disponible; il ne constitue pas une comptabilité réglementaire."},
     "weekly_chart": {"description": "Graphique hebdomadaire",
         "technical_status": "not_implemented", "status_message": "Aucun parcours graphique hebdomadaire complet n’est livré."},
-    "voice_input": {"description": "Saisie vocale des opérations",
-        "technical_status": "not_implemented", "status_message": "Le parseur backend existe, mais l’app ne propose pas de capture vocale ni de quota de minutes mesuré."},
+    "voice_input": {"description": "Saisie textuelle ou vocale des opérations",
+        "technical_status": "available", "status_message": "La dictée utilise le service vocal disponible sur l’appareil; le backend analyse le texte sans IA générative et demande une confirmation avant tout enregistrement."},
     "rankings": {"description": "Classements des produits",
         "technical_status": "not_implemented", "status_message": "Aucun écran de classement n’est livré."},
     "basic_pdf": {"description": "Rapports PDF de base",
-        "technical_status": "not_implemented", "status_message": "Aucune exportation PDF n’est livrée."},
+        "technical_status": "available", "status_message": "Résumé journalier exportable et partageable au format PDF dans l’application Android et Windows."},
     "image_export": {"description": "Export des rapports en image",
         "technical_status": "not_implemented", "status_message": "Aucune exportation image n’est livrée."},
     "alerts": {"description": "Alertes de stock et d’échéance",
@@ -91,7 +97,7 @@ FEATURE_REGISTRY = {
     "full_debts": {"description": "Suivi complet des dettes et règlements",
         "technical_status": "not_implemented", "status_message": "Le crédit initial existe; les règlements ultérieurs ne sont pas disponibles."},
     "detailed_pdf": {"description": "Rapports PDF détaillés",
-        "technical_status": "not_implemented", "status_message": "Aucune exportation PDF détaillée n’est livrée."},
+        "technical_status": "available", "status_message": "Rapport de période exportable en PDF avec synthèse, ventes et dépenses dans l’application Android et Windows."},
     "csv_export": {"description": "Export CSV",
         "technical_status": "not_implemented", "status_message": "Aucun export CSV n’est livré."},
     "analytics": {"description": "Analyses avancées",
@@ -106,21 +112,23 @@ FEATURE_REGISTRY = {
 
 DEFAULTED_PLAN_FEATURES = {
     "multi_workspace", "workspace_restaurant", "workspace_hospitality",
-    "workspace_import_export",
+    "workspace_import_export", "workspace_association", "workspace_delivery",
 }
 MINIMUM_PLAN_FEATURES = {
+    "workspace_association": "basic",
+    "workspace_delivery": "basic",
     "workspace_restaurant": "standard",
     "workspace_hospitality": "standard",
     "workspace_import_export": "standard",
 }
 STANDARD_OR_HIGHER_PLAN_CODES = {"standard", "complete"}
+BASIC_OR_HIGHER_PLAN_CODES = {"basic", "standard", "complete"}
 
 QUOTA_REGISTRY = {
     "products": {"label": "Produits actifs", "limit_field": "max_products"},
     "operations_month": {"label": "Opérations du mois", "limit_field": "max_operations_month"},
     "open_credits": {"label": "Crédits clients ouverts", "limit_field": "max_open_credits"},
     "history_days": {"label": "Historique visible (jours)", "limit_field": "history_days"},
-    "voice_minutes": {"label": "Saisie vocale (minutes/mois)", "limit_field": "voice_minutes"},
 }
 
 
@@ -198,7 +206,11 @@ def effective_price(plan: Plan, now: datetime | None = None) -> int:
 def price_for_duration(plan: Plan, months: int, now: datetime | None = None) -> int:
     if months % plan.period_months:
         raise ValueError("La durée doit être un multiple de la période de facturation.")
-    return effective_price(plan, now) * (months // plan.period_months)
+    period_price = effective_price(plan, now)
+    if plan.period_months == 1:
+        annual_periods, remaining_months = divmod(months, 12)
+        return period_price * (annual_periods * 10 + remaining_months)
+    return period_price * (months // plan.period_months)
 
 
 def effective_plan(code: str, db: Session) -> Plan | None:
@@ -249,13 +261,6 @@ def state_for_user(user_id, db: Session) -> PlanState:
         return PlanState(discovery, "discovery", None, None, 0, available)
     plan = (plan_from_snapshot(sub.plan_snapshot) if sub.plan_snapshot
             else effective_plan(sub.plan_code, db)) or DEFAULT_PLANS["discovery"]
-    # Member limits are central platform policy, separate from the immutable
-    # commercial rights snapshot. A Super Administrator's change applies now;
-    # existing memberships remain untouched and only future invitations block.
-    member_policy = effective_plan(plan.code, db)
-    if member_policy is not None:
-        plan = replace(plan, max_members=member_policy.max_members,
-                       owner_counts_toward_member_limit=member_policy.owner_counts_toward_member_limit)
     expires = sub.expires_at
     if expires.tzinfo is None:
         expires = expires.replace(tzinfo=timezone.utc)
@@ -292,12 +297,6 @@ def state_for_workspace(workspace_id, db: Session) -> PlanState:
         return PlanState(discovery, "discovery", None, None, 0, available)
     plan = (plan_from_snapshot(sub.plan_snapshot) if sub.plan_snapshot
             else effective_plan(sub.plan_code, db)) or DEFAULT_PLANS["discovery"]
-    # Member limits are global platform policy, separate from immutable
-    # purchase rights, and must take effect immediately for the workspace.
-    member_policy = effective_plan(plan.code, db)
-    if member_policy is not None:
-        plan = replace(plan, max_members=member_policy.max_members,
-                       owner_counts_toward_member_limit=member_policy.owner_counts_toward_member_limit)
     expires = sub.expires_at
     if expires.tzinfo is None:
         expires = expires.replace(tzinfo=timezone.utc)
@@ -345,7 +344,7 @@ def assert_limit(profile, db: Session, resource: str, workspace_id=None) -> Plan
         if workspace_id is not None:
             operation_models.append(WorkspaceDomainRecord)
         actual = sum(db.scalar(select(func.count()).select_from(model).where(
-            getattr(model, scope_column) == scope_id, model.occurred_at >= month_start)) or 0
+            getattr(model, scope_column) == scope_id, model.created_at >= month_start)) or 0
             for model in operation_models)
         limit = state.plan.max_operations_month
     if limit > 0 and actual >= limit:
@@ -366,7 +365,7 @@ def quota_usage(profile, db: Session, state: PlanState, workspace_id=None) -> di
     if workspace_id is not None:
         operation_models.append(WorkspaceDomainRecord)
     operations_used = sum(db.scalar(select(func.count()).select_from(model).where(
-        scope(model), model.occurred_at >= month_start)) or 0
+        scope(model), model.created_at >= month_start)) or 0
         for model in operation_models)
     credits_used = db.scalar(select(func.count()).select_from(Sale).where(
         scope(Sale), Sale.amount_paid < Sale.total_amount)) or 0
@@ -383,8 +382,6 @@ def quota_usage(profile, db: Session, state: PlanState, workspace_id=None) -> di
         "open_credits": measured(state.plan.max_open_credits, credits_used),
         "history_days": {"limit": state.plan.history_days, "used": None,
             "remaining": None, "status": "applied_to_sync_history"},
-        "voice_minutes": {"limit": state.plan.voice_minutes, "used": None,
-            "remaining": None, "status": "not_tracked_feature_not_available"},
     }
 
 

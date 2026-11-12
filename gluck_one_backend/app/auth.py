@@ -55,8 +55,10 @@ def verify_token(token: str) -> Principal:
 bearer = HTTPBearer(auto_error=False)
 
 
-def current_profile(credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
-                    db: Annotated[Session, Depends(get_db)]) -> Profile:
+def authenticated_profile(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+    db: Annotated[Session, Depends(get_db)],
+) -> Profile:
     if credentials is None or credentials.scheme.lower() != "bearer":
         raise HTTPException(401, {"code": "missing_token", "message": "Jeton Bearer requis."})
     principal = verify_token(credentials.credentials)
@@ -76,4 +78,14 @@ def current_profile(credentials: Annotated[HTTPAuthorizationCredentials | None, 
     return profile
 
 
+def current_profile(profile: Annotated[Profile, Depends(authenticated_profile)]) -> Profile:
+    if profile.must_change_pin:
+        raise HTTPException(403, {
+            "code": "password_change_required",
+            "message": "Changez votre mot de passe temporaire avant de continuer.",
+        })
+    return profile
+
+
+AuthenticatedProfile = Annotated[Profile, Depends(authenticated_profile)]
 CurrentProfile = Annotated[Profile, Depends(current_profile)]

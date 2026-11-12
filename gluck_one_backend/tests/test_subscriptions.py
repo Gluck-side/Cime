@@ -67,6 +67,18 @@ def test_public_feature_catalog_reports_pdf_export_as_available(client):
     assert features["csv_export"]["technical_status"] == "not_implemented"
 
 
+def test_public_feature_catalog_describes_cross_device_sync_limits(client):
+    response = client.get("/api/v1/subscription/plans")
+    assert response.status_code == 200
+    features = {row["id"]: row for row in response.json()["features"]}
+    offline = features["offline"]
+
+    assert offline["technical_status"] == "partial"
+    assert "nouvel appareil" in offline["status_message"]
+    assert "limite d’historique du forfait" in offline["status_message"]
+    assert "écran de résolution" in offline["status_message"]
+
+
 def test_subscription_does_not_advertise_unmeasured_voice_minutes(client):
     state = client.get("/api/v1/subscription/me")
     assert state.status_code == 200

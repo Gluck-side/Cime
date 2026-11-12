@@ -1,4 +1,4 @@
-# Première inspection humaine de GLUCK ONE
+# Première inspection humaine de Cime
 
 Ce guide décrit une inspection locale, sans transaction ni déploiement de production. Les limites fonctionnelles connues sont indiquées avant chaque parcours.
 
@@ -23,7 +23,7 @@ Pour préparer le backend s'il est signalé comme ignoré :
 ```powershell
 Push-Location .\gluck_one_backend
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r ..\requirements.txt
+.\.venv\Scripts\python.exe -m pip install --require-hashes -r ..\requirements-dev.lock
 Pop-Location
 ```
 

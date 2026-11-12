@@ -1,4 +1,4 @@
-# Audit de sécurité approfondi — GLUCK ONE
+# Audit de sécurité approfondi — Cime
 
 **Date : 1 novembre 2026**  
 **Nature :** revue défensive locale; aucun paiement réel, test de charge, brute force, scan de service tiers ou déploiement n'a été effectué.

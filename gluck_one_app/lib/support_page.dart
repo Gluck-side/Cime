@@ -4,11 +4,15 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 
+import 'l10n/generated/app_localizations.dart';
 import 'support_message.dart';
 
 class AssistanceSupportPage extends StatefulWidget {
-  const AssistanceSupportPage(
-      {required this.apiBase, required this.workspaceName, super.key});
+  const AssistanceSupportPage({
+    required this.apiBase,
+    required this.workspaceName,
+    super.key,
+  });
 
   final String apiBase;
   final String workspaceName;
@@ -18,12 +22,7 @@ class AssistanceSupportPage extends StatefulWidget {
 }
 
 class _AssistanceSupportPageState extends State<AssistanceSupportPage> {
-  static const _topics = [
-    'Problème technique',
-    'Aide sur les fonctionnalités',
-    'Question sur mon abonnement',
-    'Autre demande',
-  ];
+  static const _topics = ['technical', 'features', 'subscription', 'other'];
 
   final _workspaceController = TextEditingController();
   final _messageController = TextEditingController();
@@ -37,7 +36,9 @@ class _AssistanceSupportPageState extends State<AssistanceSupportPage> {
   void initState() {
     super.initState();
     _workspaceController.text = widget.workspaceName;
-    _loadContact();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _loadContact();
+    });
   }
 
   @override
@@ -48,11 +49,11 @@ class _AssistanceSupportPageState extends State<AssistanceSupportPage> {
   }
 
   Future<void> _loadContact() async {
+    final l10n = AppLocalizations.of(context)!;
     if (widget.apiBase.trim().isEmpty) {
       setState(() {
         _loading = false;
-        _error =
-            'Le service de contact n’est pas configuré dans cette installation.';
+        _error = l10n.supportUnconfigured;
       });
       return;
     }
@@ -63,7 +64,8 @@ class _AssistanceSupportPageState extends State<AssistanceSupportPage> {
           .timeout(const Duration(seconds: 12));
       if (response.statusCode != 200) {
         throw StateError(
-            'Le contact d’assistance est temporairement indisponible (${response.statusCode}).');
+          l10n.supportContactUnavailable('${response.statusCode}'),
+        );
       }
       final body = jsonDecode(response.body) as Map<String, dynamic>;
       if (!mounted) return;
@@ -77,24 +79,25 @@ class _AssistanceSupportPageState extends State<AssistanceSupportPage> {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = 'Impossible de charger les coordonnées : $error';
+        _error = l10n.supportContactLoadFailed;
       });
     }
   }
 
   Future<void> _openWhatsApp() async {
+    final l10n = AppLocalizations.of(context)!;
     final number = _phoneNumber;
     if (number == null || _opening) return;
     final message = buildSupportMessage(
       workspaceName: _workspaceController.text,
-      topic: _topic,
+      topic: _topicLabel(l10n, _topic),
       message: _messageController.text,
     );
     Uri uri;
     try {
       uri = whatsappClickToChatUri(phoneNumber: number, message: message);
-    } on FormatException catch (error) {
-      setState(() => _error = error.message);
+    } on FormatException {
+      setState(() => _error = l10n.supportContactLoadFailed);
       return;
     }
     setState(() {
@@ -104,16 +107,15 @@ class _AssistanceSupportPageState extends State<AssistanceSupportPage> {
     try {
       final opened = await launchUrl(uri, mode: LaunchMode.platformDefault);
       if (!opened && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text(
-              'WhatsApp n’a pas pu s’ouvrir. Copiez le message ou réessayez depuis un navigateur compatible.'),
-        ));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l10n.whatsappOpenFallback)));
       }
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Impossible d’ouvrir WhatsApp sur cet appareil.'),
-        ));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l10n.whatsappOpenFailed)));
       }
     } finally {
       if (mounted) setState(() => _opening = false);
@@ -122,68 +124,88 @@ class _AssistanceSupportPageState extends State<AssistanceSupportPage> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     final contact = _phoneNumber;
     return Scaffold(
-      appBar: AppBar(title: const Text('Assistance et Support')),
+      appBar: AppBar(title: Text(l10n.supportTitle)),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 760),
-          child: ListView(padding: const EdgeInsets.all(20), children: [
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
+          child: ListView(
+            padding: const EdgeInsets.all(20),
+            children: [
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Nous pouvons vous aider',
-                          style: Theme.of(context).textTheme.headlineSmall),
+                      Text(
+                        l10n.supportCanHelp,
+                        style: Theme.of(context).textTheme.headlineSmall,
+                      ),
                       const SizedBox(height: 12),
-                      const _HelpItem(
-                          icon: Icons.bug_report_outlined,
-                          text: 'Signaler un problème technique'),
-                      const _HelpItem(
-                          icon: Icons.lightbulb_outline,
-                          text: 'Obtenir de l’aide sur les fonctionnalités'),
-                      const _HelpItem(
-                          icon: Icons.card_membership_outlined,
-                          text: 'Poser une question sur votre abonnement'),
+                      _HelpItem(
+                        icon: Icons.bug_report_outlined,
+                        text: l10n.supportReportTechnical,
+                      ),
+                      _HelpItem(
+                        icon: Icons.lightbulb_outline,
+                        text: l10n.supportFeaturesHelp,
+                      ),
+                      _HelpItem(
+                        icon: Icons.card_membership_outlined,
+                        text: l10n.supportSubscriptionQuestion,
+                      ),
                       const SizedBox(height: 16),
                       if (_loading) const LinearProgressIndicator(),
                       if (!_loading && contact == null)
                         Text(
-                            _error ??
-                                'Le numéro WhatsApp du Super Administrateur n’a pas encore été configuré.',
-                            style: const TextStyle(color: Colors.deepOrange)),
+                          _error ?? l10n.supportAdminNotConfigured,
+                          style: const TextStyle(color: Colors.deepOrange),
+                        ),
                       if (contact != null)
-                        SelectableText('Contact WhatsApp Business : $contact'),
+                        SelectableText(l10n.businessWhatsappContact(contact)),
                       if (_error != null && contact != null)
-                        Text(_error!,
-                            style: const TextStyle(color: Colors.deepOrange)),
-                    ]),
+                        Text(
+                          _error!,
+                          style: const TextStyle(color: Colors.deepOrange),
+                        ),
+                    ],
+                  ),
+                ),
               ),
-            ),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Text('Préparez votre demande',
-                          style: Theme.of(context).textTheme.titleLarge),
+                      Text(
+                        l10n.prepareRequest,
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
                       const SizedBox(height: 12),
                       TextField(
-                          controller: _workspaceController,
-                          maxLength: 120,
-                          decoration: const InputDecoration(
-                              labelText: 'Entreprise / espace (modifiable)')),
+                        controller: _workspaceController,
+                        maxLength: 120,
+                        decoration: InputDecoration(
+                          labelText: l10n.businessWorkspace,
+                        ),
+                      ),
                       const SizedBox(height: 12),
                       DropdownButtonFormField<String>(
                         initialValue: _topic,
-                        decoration: const InputDecoration(
-                            labelText: 'Objet de la demande'),
+                        decoration: InputDecoration(
+                          labelText: l10n.requestSubject,
+                        ),
                         items: _topics
-                            .map((topic) => DropdownMenuItem(
-                                value: topic, child: Text(topic)))
+                            .map(
+                              (topic) => DropdownMenuItem(
+                                value: topic,
+                                child: Text(_topicLabel(l10n, topic)),
+                              ),
+                            )
                             .toList(),
                         onChanged: (value) {
                           if (value != null) setState(() => _topic = value);
@@ -191,18 +213,18 @@ class _AssistanceSupportPageState extends State<AssistanceSupportPage> {
                       ),
                       const SizedBox(height: 12),
                       TextField(
-                          controller: _messageController,
-                          minLines: 4,
-                          maxLines: 8,
-                          maxLength: 2000,
-                          decoration: const InputDecoration(
-                              labelText: 'Votre message',
-                              alignLabelWithHint: true,
-                              hintText:
-                                  'Décrivez votre demande. Ne saisissez aucun mot de passe ni code de vérification.')),
+                        controller: _messageController,
+                        minLines: 4,
+                        maxLines: 8,
+                        maxLength: 2000,
+                        decoration: InputDecoration(
+                          labelText: l10n.yourMessage,
+                          alignLabelWithHint: true,
+                          hintText: l10n.supportMessageSafetyHint,
+                        ),
+                      ),
                       const SizedBox(height: 8),
-                      const Text(
-                          'Le message est préparé et reste modifiable. GLUCK ONE ne l’envoie pas : WhatsApp s’ouvre seulement après votre action, puis vous choisissez vous-même de l’envoyer.'),
+                      Text(l10n.supportMessageWillNotSend),
                       const SizedBox(height: 16),
                       FilledButton.icon(
                         onPressed: contact == null || _loading || _opening
@@ -212,21 +234,31 @@ class _AssistanceSupportPageState extends State<AssistanceSupportPage> {
                             ? const SizedBox(
                                 width: 18,
                                 height: 18,
-                                child:
-                                    CircularProgressIndicator(strokeWidth: 2))
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
                             : const Icon(Icons.chat_outlined),
-                        label: const Text(
-                            'Contacter le Super Administrateur sur WhatsApp'),
+                        label: Text(l10n.contactAdminWhatsapp),
                       ),
-                    ]),
+                    ],
+                  ),
+                ),
               ),
-            ),
-          ]),
+            ],
+          ),
         ),
       ),
     );
   }
 }
+
+String _topicLabel(AppLocalizations l10n, String topic) => switch (topic) {
+  'technical' => l10n.supportTopicTechnical,
+  'features' => l10n.supportTopicFeatures,
+  'subscription' => l10n.supportTopicSubscription,
+  _ => l10n.supportTopicOther,
+};
 
 class _HelpItem extends StatelessWidget {
   const _HelpItem({required this.icon, required this.text});
@@ -235,11 +267,13 @@ class _HelpItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 5),
-        child: Row(children: [
-          Icon(icon, size: 20),
-          const SizedBox(width: 10),
-          Expanded(child: Text(text))
-        ]),
-      );
+    padding: const EdgeInsets.symmetric(vertical: 5),
+    child: Row(
+      children: [
+        Icon(icon, size: 20),
+        const SizedBox(width: 10),
+        Expanded(child: Text(text)),
+      ],
+    ),
+  );
 }

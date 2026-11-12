@@ -16,6 +16,7 @@ from urllib.parse import urlparse
 from app.auth import CurrentProfile
 from app.config import settings
 from app.db import get_db
+from app.legal_defaults import DEFAULT_LEGAL_DOCUMENTS
 from app.models import (AdminAuditLog, PaymentStatus, Profile, Role, Subscription,
                         PaymentProviderSetting, PlatformSetting, SubscriptionPayment, SubscriptionPlan, SubscriptionStatus,
                         Workspace, WorkspaceInvitation, WorkspaceMember)
@@ -26,7 +27,7 @@ from app.plans import (DEFAULT_PLANS, FEATURE_REGISTRY, effective_plan,
                        state_for_user, state_for_workspace)
 from app.schemas import (AdminActivation, AdminPaymentDecision, PlanRead,
                          PlanCreate, PlanUpsert, PaymentProviderSettingUpdate,
-                         SupportContactUpdate, SubscriptionMe,
+                         LegalDocumentUpdate, SupportContactUpdate, SubscriptionMe,
                          SubscriptionPaymentRequest)
 from app.workspace_routes import (ActiveWorkspace, ensure_personal_workspace,
                                   require_workspace_permission)
@@ -130,7 +131,7 @@ def admin_integrations(admin: AdminProfile):
          "test_available": False, "details": "Aucun fournisseur ni service de notification n’est intégré."},
         {"id": "backups", "name": "Sauvegardes", "configured": False,
          "status": "not_configured", "configuration_source": None,
-         "test_available": False, "details": "Aucun service de sauvegarde/restauration n’est connecté à GLUCK ONE."},
+         "test_available": False, "details": "Aucun service de sauvegarde/restauration n’est connecté à Cime."},
     ]}
 
 
@@ -261,6 +262,67 @@ def update_admin_support_contact(payload: SupportContactUpdate,
     db.commit()
     return {"configured": payload.whatsapp_number is not None,
         "whatsapp_number": payload.whatsapp_number}
+
+
+_LEGAL_DOCUMENTS = {
+    "terms": ("Conditions d’utilisation", "legal_terms_fr"),
+    "privacy": ("Politique de confidentialité", "legal_privacy_fr"),
+}
+
+
+def _legal_document_payload(kind: str, db: Session, *, include_draft: bool = False) -> dict:
+    document = _LEGAL_DOCUMENTS.get(kind)
+    if document is None:
+        raise HTTPException(404, {"code": "legal_document_not_found",
+            "message": "Document juridique introuvable."})
+    title, key = document
+    setting = db.get(PlatformSetting, key)
+    content = (setting.value if setting else
+        DEFAULT_LEGAL_DOCUMENTS[kind]["content"] if include_draft else None)
+    return {"kind": kind, "title": title, "content": content,
+        "updated_at": setting.updated_at if setting else None}
+
+
+@router.get("/legal-documents/{kind}")
+def public_legal_document(kind: str, db: Session = Depends(get_db)):
+    """Expose only published legal text; never exposes platform secrets."""
+    return _legal_document_payload(kind, db)
+
+
+@router.get("/admin/legal-documents")
+def admin_legal_documents(admin: AdminProfile, db: Session = Depends(get_db)):
+    return {"documents": [_legal_document_payload(kind, db, include_draft=True)
+        for kind in _LEGAL_DOCUMENTS]}
+
+
+@router.put("/admin/legal-documents/{kind}")
+def update_admin_legal_document(kind: str, payload: LegalDocumentUpdate,
+        admin: SuperAdminProfile, db: Session = Depends(get_db)):
+    document = _LEGAL_DOCUMENTS.get(kind)
+    if document is None:
+        raise HTTPException(404, {"code": "legal_document_not_found",
+            "message": "Document juridique introuvable."})
+    _, key = document
+    setting = db.scalar(select(PlatformSetting).where(
+        PlatformSetting.key == key).with_for_update())
+    old_value = setting.value if setting else None
+    now = datetime.now(timezone.utc)
+    if setting is None:
+        setting = PlatformSetting(key=key, value=payload.content,
+            updated_by=admin.id, updated_at=now)
+        db.add(setting)
+    else:
+        setting.value = payload.content
+        setting.updated_by = admin.id
+        setting.updated_at = now
+    db.add(AdminAuditLog(actor_id=admin.id, action="platform.legal_document.updated",
+        target_id=kind, justification=f"Mise à jour du document juridique {kind}.",
+        old_value={"content": old_value} if old_value is not None else None,
+        new_value={"title": payload.title, "content": payload.content}))
+    db.commit()
+    db.refresh(setting)
+    return {"kind": kind, "title": payload.title, "content": setting.value,
+        "updated_at": setting.updated_at}
 
 
 def _paydunya_credentials_configured(cfg) -> bool:
@@ -706,7 +768,7 @@ def create_plan(payload: PlanCreate, admin: SuperAdminProfile, db: Session = Dep
     row = SubscriptionPlan(code=code, **normalized_payload)
     db.add(row)
     db.add(AdminAuditLog(actor_id=admin.id, action="plan.created", target_id=code,
-        justification="Création de formule via GLUCK ONE ADMIN",
+        justification="Création de formule via Cime ADMIN",
         old_value=None, new_value=payload.model_dump(mode="json")))
     db.commit()
     db.refresh(row)
@@ -752,8 +814,8 @@ def update_plan(code: str, payload: PlanUpsert, admin: SuperAdminProfile, db: Se
     seat_changed = bool({"max_members", "owner_counts_toward_member_limit"} & payload.model_fields_set)
     db.add(AdminAuditLog(actor_id=admin.id,
         action="plan.member_quota.updated" if seat_changed else "plan.updated", target_id=code,
-        justification="Mise à jour du quota global de membres via GLUCK ONE ADMIN"
-            if seat_changed else "Mise à jour de formule via GLUCK ONE ADMIN",
+        justification="Mise à jour du quota global de membres via Cime ADMIN"
+            if seat_changed else "Mise à jour de formule via Cime ADMIN",
         old_value=old_value, new_value=payload.model_dump(mode="json")))
     db.commit()
     db.refresh(row)

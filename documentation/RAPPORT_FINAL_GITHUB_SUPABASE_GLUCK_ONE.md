@@ -1,11 +1,11 @@
-# Rapport final — GitHub, Supabase et YengaPay — GLUCK ONE
+# Rapport final — GitHub, Supabase et YengaPay — Cime
 
 Date : 2026-11-03  
 Projet : `C:\Gluck_One\GLUCK_ONE`
 
 ## Résumé exécutif
 
-- Le dépôt Git local est initialisé sur `main`. Le commit local initial est `a0b7aa56e649a572e678208ef8bc6dbd9a2f6473` (`chore: initialize GLUCK ONE repository`), avec 213 fichiers versionnés.
+- Le dépôt Git local est initialisé sur `main`. Le commit local initial est `a0b7aa56e649a572e678208ef8bc6dbd9a2f6473` (`chore: initialize Cime repository`), avec 213 fichiers versionnés.
 - Trois commits sont publiés sur `origin/main`, dont la mise à jour documentaire `d5a80d18bfd09e9a4951113934b0db3daeb4322a`; le SHA distant correspond au HEAD local au dernier contrôle.
 - L’audit distant Supabase a confirmé un projet actif en PostgreSQL 17.11, mais aucune migration métier n’a été appliquée. Les migrations locales ne sont pas encore validées dans un environnement PostgreSQL isolé; le déploiement reste suspendu.
 - Les tests backend, l’analyse et les tests Flutter ainsi que le build de l’administration web ont réussi selon les comptes rendus d’exécution de cette mission.

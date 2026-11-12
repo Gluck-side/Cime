@@ -22,11 +22,11 @@ void main() {
       () {
     final uri = whatsappClickToChatUri(
       phoneNumber: '+226 70 12 34 56',
-      message: 'Bonjour GLUCK ONE\nVentes & stocks ?',
+      message: 'Bonjour Cime\nVentes & stocks ?',
     );
     expect(uri.host, 'wa.me');
     expect(uri.path, '/22670123456');
-    expect(uri.queryParameters['text'], 'Bonjour GLUCK ONE\nVentes & stocks ?');
+    expect(uri.queryParameters['text'], 'Bonjour Cime\nVentes & stocks ?');
     expect(uri.toString(), contains('%0A'));
   });
 

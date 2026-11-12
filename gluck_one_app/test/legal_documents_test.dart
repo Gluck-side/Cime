@@ -35,4 +35,25 @@ void main() {
     expect(find.textContaining('dix mensualités'), findsOneWidget);
     expect(find.textContaining('mode Sandbox'), findsOneWidget);
   });
+
+  testWidgets('legal pages keep the local draft available without an API', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const MaterialApp(home: LegalDocumentsPage()));
+
+    await tester.tap(find.widgetWithText(ListTile, 'Conditions d’utilisation'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text(
+        'Projet de document : les coordonnées de contact, les durées de conservation et les formalités applicables doivent être complétées et validées par un juriste au Burkina Faso avant toute commercialisation.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('1. Éditeur'), findsOneWidget);
+    expect(
+      find.textContaining('Emmanuel Bénaja Yempabou TINDANO'),
+      findsOneWidget,
+    );
+  });
 }

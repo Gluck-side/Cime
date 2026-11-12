@@ -1,4 +1,4 @@
-# GLUCK ONE — Préparations locales GitHub, Supabase et YengaPay
+# Cime — Préparations locales GitHub, Supabase et YengaPay
 
 Date : 2 novembre 2026
 
@@ -18,7 +18,7 @@ Les préparations locales demandées ont été faites dans le dépôt existant. 
 
 Le `.gitignore` a été renforcé pour ignorer les fichiers `.env.*` tout en conservant les modèles `.env.example`, les clés privées, certificats et fichiers auxiliaires SQLite. L’absence de dépôt Git empêche une vérification effective de `git check-ignore` dans ce dossier; les règles ont été inspectées dans le fichier.
 
-**Intervention propriétaire :** connecter ou rendre visible le dépôt GitHub GLUCK ONE. Autoriser explicitement le premier push après examen du contenu qui sera publié. Aucun jeton ne doit être communiqué dans le chat.
+**Intervention propriétaire :** connecter ou rendre visible le dépôt GitHub Cime. Autoriser explicitement le premier push après examen du contenu qui sera publié. Aucun jeton ne doit être communiqué dans le chat.
 
 ## Supabase
 
@@ -83,4 +83,4 @@ Le fichier `gluck_one_backend/.env.example` contient uniquement des valeurs publ
 
 ## Verdict
 
-**PRÉPARATIONS LOCALES PARTIELLEMENT PRÊTES.** Les modifications sont locales et les tests ciblés passent. La validation PostgreSQL, l’application distante, la publication GitHub et les tests YengaPay fournisseur nécessitent encore les étapes ci-dessus. GLUCK ONE n’est pas déclaré prêt pour la production.
+**PRÉPARATIONS LOCALES PARTIELLEMENT PRÊTES.** Les modifications sont locales et les tests ciblés passent. La validation PostgreSQL, l’application distante, la publication GitHub et les tests YengaPay fournisseur nécessitent encore les étapes ci-dessus. Cime n’est pas déclaré prêt pour la production.

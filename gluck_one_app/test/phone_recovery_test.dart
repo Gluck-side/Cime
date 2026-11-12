@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gluck_one_app/l10n/generated/app_localizations.dart';
 import 'package:gluck_one_app/phone_recovery.dart';
 
 class FakePhoneRecoveryGateway implements PhoneRecoveryGateway {
@@ -106,56 +107,92 @@ void main() {
     });
   });
 
-  testWidgets('WhatsApp recovery screen gates account recovery on a valid OTP', (
-    tester,
-  ) async {
-    final gateway = FakePhoneRecoveryGateway();
-    var recoveryPending = false;
-    var recoveryAuthenticated = false;
+  testWidgets(
+    'WhatsApp recovery screen gates account recovery on a valid OTP',
+    (tester) async {
+      final gateway = FakePhoneRecoveryGateway();
+      var recoveryPending = false;
+      var recoveryAuthenticated = false;
 
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Builder(
-          builder: (context) => Scaffold(
-            body: Center(
-              child: TextButton(
-                onPressed: () => Navigator.of(context).push<void>(
-                  MaterialPageRoute<void>(
-                    builder: (_) => WhatsAppPasswordRecoveryPage(
-                      service: PhoneRecoveryService(gateway),
-                      onPendingChanged: (pending) => recoveryPending = pending,
-                      onRecoveryAuthenticated: () {
-                        recoveryAuthenticated = true;
-                        recoveryPending = false;
-                      },
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('fr'),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: TextButton(
+                  onPressed: () => Navigator.of(context).push<void>(
+                    MaterialPageRoute<void>(
+                      builder: (_) => WhatsAppPasswordRecoveryPage(
+                        service: PhoneRecoveryService(gateway),
+                        onPendingChanged: (pending) =>
+                            recoveryPending = pending,
+                        onRecoveryAuthenticated: () {
+                          recoveryAuthenticated = true;
+                          recoveryPending = false;
+                        },
+                      ),
                     ),
                   ),
+                  child: const Text('Open recovery'),
                 ),
-                child: const Text('Open recovery'),
               ),
             ),
           ),
         ),
-      ),
-    );
+      );
 
-    await tester.tap(find.text('Open recovery'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField).first, '70 12 34 56');
-    await tester.tap(find.text('Recevoir un code WhatsApp'));
-    await tester.pumpAndSettle();
+      await tester.tap(find.text('Open recovery'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, '70 12 34 56');
+      await tester.tap(find.text('Recevoir un code WhatsApp'));
+      await tester.pumpAndSettle();
 
-    expect(gateway.whatsappPhone, '+22670123456');
-    expect(recoveryPending, isTrue);
-    expect(find.text('Saisissez le code WhatsApp'), findsOneWidget);
+      expect(gateway.whatsappPhone, '+22670123456');
+      expect(recoveryPending, isTrue);
+      expect(find.text('Saisissez le code WhatsApp'), findsOneWidget);
 
-    await tester.enterText(find.byType(TextField).first, '123456');
-    await tester.tap(find.text('Vérifier le code et continuer'));
-    await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, '123456');
+      await tester.tap(find.text('Vérifier le code et continuer'));
+      await tester.pumpAndSettle();
 
-    expect(gateway.whatsappToken, '123456');
-    expect(recoveryAuthenticated, isTrue);
-    expect(recoveryPending, isFalse);
-    expect(find.text('Open recovery'), findsOneWidget);
+      expect(gateway.whatsappToken, '123456');
+      expect(recoveryAuthenticated, isTrue);
+      expect(recoveryPending, isFalse);
+      expect(find.text('Open recovery'), findsOneWidget);
+    },
+  );
+
+  testWidgets('WhatsApp recovery entry follows the selected language', (
+    tester,
+  ) async {
+    const labels = {
+      'fr': ('Récupération WhatsApp', 'Recevoir un code WhatsApp'),
+      'en': ('WhatsApp recovery', 'Receive a WhatsApp code'),
+      'de': ('WhatsApp-Kontowiederherstellung', 'WhatsApp-Code erhalten'),
+      'it': ('Recupero tramite WhatsApp', 'Ricevi un codice WhatsApp'),
+      'es': ('Recuperación por WhatsApp', 'Recibir un código de WhatsApp'),
+      'pt': ('Recuperação pelo WhatsApp', 'Receber um código do WhatsApp'),
+    };
+
+    for (final entry in labels.entries) {
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: Locale(entry.key),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: WhatsAppPasswordRecoveryPage(
+            service: PhoneRecoveryService(FakePhoneRecoveryGateway()),
+            onPendingChanged: (_) {},
+            onRecoveryAuthenticated: () {},
+          ),
+        ),
+      );
+      expect(find.text(entry.value.$1), findsOneWidget, reason: entry.key);
+      expect(find.text(entry.value.$2), findsOneWidget, reason: entry.key);
+      expect(tester.takeException(), isNull, reason: entry.key);
+    }
   });
 }

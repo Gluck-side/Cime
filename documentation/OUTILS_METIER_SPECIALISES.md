@@ -1,6 +1,6 @@
 # Outils métier spécialisés — API backend
 
-État (9 novembre 2026) : l’API backend et l’écran Flutter générique d’outils métier exposent aussi le domaine Livraison; ses fiches peuvent être créées, modifiées et archivées selon les droits du workspace. Livraison est disponible à partir de Basique. Les migrations locales Association/tontine, marché, index et livraison ne sont pas encore appliquées au staging isolé `GLUCK-ONE-STAGING` (`sytvjinzmrjrrmztufsd`, région `eu-central-1`); le ledger Supabase staging doit d’abord être réconcilié avec les migrations locales, puis les nouvelles migrations doivent être autorisées et validées. Le ref `ajdjswrdgcorthyedljo` est la production et n’a pas été utilisé. Le service Render `GLUCK-ONE` est dans l’environnement Production : aucun déploiement n’a été fait.
+État vérifié le 11 novembre 2026 : l’API backend et l’écran Flutter générique d’outils métier exposent le domaine Livraison; ses fiches peuvent être créées, modifiées et archivées selon les droits du workspace. Livraison est disponible à partir de Basique. Les migrations Association/tontine, marketplace, index FK et livraison ont été appliquées au staging Supabase isolé `GLUCK-ONE-STAGING` (`sytvjinzmrjrrmztufsd`, région `eu-central-1`). Le projet de production `ajdjswrdgcorthyedljo` n’a pas été utilisé. Le backend Render staging est séparé du service `GLUCK-ONE` classé Production. `/health` et `/ready` réussissent; les opérations métier connectées n’ont pas encore été validées par des comptes marchands synthétiques.
 
 ## Accès
 
@@ -63,7 +63,7 @@ Les schémas détaillés sont renvoyés par `/catalog` et publiés dans OpenAPI.
 - L’élevage accepte des codes et noms d’espèces extensibles. Les contrôles consignent l’eau, l’alimentation, l’abri, l’espace et les signes de détresse ; ils ne remplacent pas un vétérinaire ni une certification de bien-être.
 - Les contrôles d’hygiène en restauration sont des journaux de gestion, pas une certification sanitaire.
 - Les documents import-export sont des références de stockage, pas un service de stockage de fichiers ni un moteur de conformité douanière.
-- Les participants de l’association sont des fiches de suivi, sans compte GLUCK ONE et sans consommation de sièges de connexion. Les cotisations, bénéfices et versements sont saisis par l’utilisateur; l’application ne déplace pas d’argent. Le bénéfice à partager est déclaré manuellement et n’est pas calculé automatiquement à partir des ventes et dépenses comptables.
+- Les participants de l’association sont des fiches de suivi, sans compte Cime et sans consommation de sièges de connexion. Les cotisations, bénéfices et versements sont saisis par l’utilisateur; l’application ne déplace pas d’argent. Le bénéfice à partager est déclaré manuellement et n’est pas calculé automatiquement à partir des ventes et dépenses comptables.
 - Les écritures de cotisation et de distribution sont des outils de gestion interne, pas une comptabilité certifiée, un registre légal, une garantie de rendement ni un moyen de paiement.
 - Les recettes et commandes n’automatisent pas encore la décrémentation de stock. Les réservations ne couvrent pas encore le paiement ou l’ensemble du séjour.
 - Le suivi de livraison enregistre les informations fournies par l’utilisateur; il ne trace pas le livreur et ne confirme pas indépendamment la remise du colis.
@@ -71,5 +71,5 @@ Les schémas détaillés sont renvoyés par `/catalog` et publiés dans OpenAPI.
 
 ## Base de données
 
-La migration Supabase `20261106002031_workspace_domain_tools.sql` crée `public.workspace_domain_records`, ses contraintes et index, active et force RLS, puis définit les politiques de lecture/écriture par permission de workspace. Les migrations Supabase `20261107120000_association_tontine_tools.sql`, `20261108120000_marketplace.sql`, `20261108130000_add_fk_covering_indexes.sql` et `20261109120000_delivery_workspace.sql` sont locales et n’ont pas été appliquées. Le staging Supabase est sain, mais le ledger distant doit d’abord être réconcilié et les nouvelles migrations doivent être autorisées avant application. La production n’a pas été touchée. Le service Render `GLUCK-ONE` doit rester considéré comme production.
+La migration Supabase `20261106002031_workspace_domain_tools.sql` crée `public.workspace_domain_records`, ses contraintes et index, active et force RLS, puis définit les politiques de lecture/écriture par permission de workspace. **Note historique du 9 novembre :** les migrations Association/tontine, marketplace, index FK et livraison étaient encore en attente; elles sont depuis appliquées au staging. La production n’a pas été touchée. Le service Render `GLUCK-ONE` doit rester considéré comme production.
 

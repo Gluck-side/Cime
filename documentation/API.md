@@ -1,4 +1,4 @@
-# API GLUCK ONE
+# API Cime
 
 L’API FastAPI documente ses routes dans OpenAPI. Après lancement local, ouvrir `/docs` ou `/openapi.json`. Les routes métier protégées attendent `Authorization: Bearer <jeton Supabase>`.
 

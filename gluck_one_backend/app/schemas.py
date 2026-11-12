@@ -215,6 +215,18 @@ class SupportContactUpdate(BaseModel):
     whatsapp_number: str | None = Field(default=None, pattern=r"^\+[1-9][0-9]{7,14}$")
 
 
+class LegalDocumentUpdate(BaseModel):
+    title: str = Field(min_length=3, max_length=120)
+    content: str = Field(min_length=100, max_length=30000)
+
+    @field_validator("title", "content")
+    @classmethod
+    def reject_blank_legal_text(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Le texte ne peut pas être vide.")
+        return value.strip()
+
+
 class PaymentProviderSettingUpdate(BaseModel):
     enabled: bool
 

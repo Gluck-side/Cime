@@ -1,6 +1,30 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'l10n/generated/app_localizations.dart';
+
+String _phoneInputError(AppLocalizations l10n, String message) =>
+    switch (message) {
+      'Saisissez un numéro de téléphone.' => l10n.phoneRequired,
+      _ when message.startsWith('Entrez un numéro international valide') =>
+        l10n.invalidPhone,
+      'Entrez le code reçu.' => l10n.enterReceivedCode,
+      _ => l10n.phoneRecoveryGenericError,
+    };
+
+String _phoneServiceError(
+  AppLocalizations l10n,
+  String message,
+) => switch (message) {
+  'Impossible d’envoyer le SMS de vérification. Vérifiez le numéro et réessayez.' =>
+    l10n.verificationSmsFailed,
+  'Code invalide ou expiré. Demandez un nouveau code.' =>
+    l10n.invalidExpiredCode,
+  'Impossible de demander un code pour le moment. Vérifiez le numéro et réessayez plus tard.' =>
+    l10n.whatsappCodeRequestFailed,
+  _ => l10n.phoneRecoveryGenericError,
+};
+
 class PhoneRecoveryException implements Exception {
   const PhoneRecoveryException(this.message);
 
@@ -187,6 +211,7 @@ class _PhoneLinkPageState extends State<PhoneLinkPage> {
   }
 
   Future<void> _sendCode() async {
+    final l10n = AppLocalizations.of(context)!;
     setState(() {
       _busy = true;
       _error = null;
@@ -200,15 +225,20 @@ class _PhoneLinkPageState extends State<PhoneLinkPage> {
         _codeSent = true;
       });
     } on FormatException catch (error) {
-      if (mounted) setState(() => _error = error.message);
+      if (mounted) {
+        setState(() => _error = _phoneInputError(l10n, error.message));
+      }
     } on PhoneRecoveryException catch (error) {
-      if (mounted) setState(() => _error = error.message);
+      if (mounted) {
+        setState(() => _error = _phoneServiceError(l10n, error.message));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
   Future<void> _verifyCode() async {
+    final l10n = AppLocalizations.of(context)!;
     final phone = _normalizedPhone;
     if (phone == null) return;
     setState(() {
@@ -219,101 +249,108 @@ class _PhoneLinkPageState extends State<PhoneLinkPage> {
       await widget.service.verifyPhoneLink(phone, _token.text);
       if (mounted) Navigator.of(context).pop(true);
     } on FormatException catch (error) {
-      if (mounted) setState(() => _error = error.message);
+      if (mounted) {
+        setState(() => _error = _phoneInputError(l10n, error.message));
+      }
     } on PhoneRecoveryException catch (error) {
-      if (mounted) setState(() => _error = error.message);
+      if (mounted) {
+        setState(() => _error = _phoneServiceError(l10n, error.message));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Téléphone de récupération')),
-    body: SafeArea(
-      child: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 460),
-            child: Card(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const Icon(Icons.phone_android, size: 42),
-                    const SizedBox(height: 14),
-                    Text(
-                      _codeSent
-                          ? 'Vérifiez votre numéro'
-                          : 'Ajouter un numéro WhatsApp',
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      _codeSent
-                          ? 'Saisissez le code envoyé par SMS au numéro ${_normalizedPhone ?? ''}. Après vérification, ce numéro pourra recevoir les codes de récupération sur WhatsApp.'
-                          : 'Un SMS vérifie que vous contrôlez ce numéro. Ensuite, vous pourrez l’utiliser pour récupérer votre compte par WhatsApp.',
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 20),
-                    if (!_codeSent)
-                      TextField(
-                        controller: _phone,
-                        keyboardType: TextInputType.phone,
-                        autofillHints: const [AutofillHints.telephoneNumber],
-                        decoration: const InputDecoration(
-                          labelText: 'Numéro international',
-                          hintText: '+226 70 00 00 00',
-                          border: OutlineInputBorder(),
-                        ),
-                      )
-                    else
-                      TextField(
-                        controller: _token,
-                        keyboardType: TextInputType.number,
-                        autofillHints: const [AutofillHints.oneTimeCode],
-                        decoration: const InputDecoration(
-                          labelText: 'Code reçu par SMS',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                    if (_error != null) ...[
-                      const SizedBox(height: 12),
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    return Scaffold(
+      appBar: AppBar(title: Text(l10n.phoneRecoveryTitle)),
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Icon(Icons.phone_android, size: 42),
+                      const SizedBox(height: 14),
                       Text(
-                        _error!,
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.error,
+                        _codeSent
+                            ? l10n.verifyYourNumber
+                            : l10n.addWhatsAppNumber,
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        _codeSent
+                            ? l10n.phoneLinkVerifiedSms(_normalizedPhone ?? '')
+                            : l10n.phoneLinkDescription,
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 20),
+                      if (!_codeSent)
+                        TextField(
+                          controller: _phone,
+                          keyboardType: TextInputType.phone,
+                          autofillHints: const [AutofillHints.telephoneNumber],
+                          decoration: InputDecoration(
+                            labelText: l10n.internationalNumber,
+                            hintText: '+226 70 00 00 00',
+                            border: OutlineInputBorder(),
+                          ),
+                        )
+                      else
+                        TextField(
+                          controller: _token,
+                          keyboardType: TextInputType.number,
+                          autofillHints: const [AutofillHints.oneTimeCode],
+                          decoration: InputDecoration(
+                            labelText: l10n.smsCodeReceived,
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      if (_error != null) ...[
+                        const SizedBox(height: 12),
+                        Text(
+                          _error!,
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 18),
+                      FilledButton(
+                        onPressed: _busy
+                            ? null
+                            : _codeSent
+                            ? _verifyCode
+                            : _sendCode,
+                        child: Text(
+                          _busy
+                              ? l10n.verifying
+                              : _codeSent
+                              ? l10n.verifyNumber
+                              : l10n.sendVerificationSms,
                         ),
                       ),
                     ],
-                    const SizedBox(height: 18),
-                    FilledButton(
-                      onPressed: _busy
-                          ? null
-                          : _codeSent
-                          ? _verifyCode
-                          : _sendCode,
-                      child: Text(
-                        _busy
-                            ? 'Vérification…'
-                            : _codeSent
-                            ? 'Vérifier le numéro'
-                            : 'Envoyer le SMS de vérification',
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class WhatsAppPasswordRecoveryPage extends StatefulWidget {
@@ -353,6 +390,7 @@ class _WhatsAppPasswordRecoveryPageState
   }
 
   Future<void> _sendCode() async {
+    final l10n = AppLocalizations.of(context)!;
     setState(() {
       _busy = true;
       _error = null;
@@ -366,15 +404,20 @@ class _WhatsAppPasswordRecoveryPageState
       widget.onPendingChanged(true);
       setState(() => _codeSent = true);
     } on FormatException catch (error) {
-      if (mounted) setState(() => _error = error.message);
+      if (mounted) {
+        setState(() => _error = _phoneInputError(l10n, error.message));
+      }
     } on PhoneRecoveryException catch (error) {
-      if (mounted) setState(() => _error = error.message);
+      if (mounted) {
+        setState(() => _error = _phoneServiceError(l10n, error.message));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
   Future<void> _verifyCode() async {
+    final l10n = AppLocalizations.of(context)!;
     final phone = _normalizedPhone;
     if (phone == null) return;
     setState(() {
@@ -388,99 +431,106 @@ class _WhatsAppPasswordRecoveryPageState
       widget.onRecoveryAuthenticated();
       Navigator.of(context).pop();
     } on FormatException catch (error) {
-      if (mounted) setState(() => _error = error.message);
+      if (mounted) {
+        setState(() => _error = _phoneInputError(l10n, error.message));
+      }
     } on PhoneRecoveryException catch (error) {
-      if (mounted) setState(() => _error = error.message);
+      if (mounted) {
+        setState(() => _error = _phoneServiceError(l10n, error.message));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Récupération WhatsApp')),
-    body: SafeArea(
-      child: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 460),
-            child: Card(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const Icon(Icons.chat_outlined, size: 42),
-                    const SizedBox(height: 14),
-                    Text(
-                      _codeSent
-                          ? 'Saisissez le code WhatsApp'
-                          : 'Récupérer mon compte',
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      _codeSent
-                          ? 'Si ce numéro est associé à un compte, le code a été envoyé sur WhatsApp.'
-                          : 'Le numéro doit déjà être vérifié dans votre compte GLUCK ONE.',
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 20),
-                    if (!_codeSent)
-                      TextField(
-                        controller: _phone,
-                        keyboardType: TextInputType.phone,
-                        autofillHints: const [AutofillHints.telephoneNumber],
-                        decoration: const InputDecoration(
-                          labelText: 'Numéro WhatsApp vérifié',
-                          hintText: '+226 70 00 00 00',
-                          border: OutlineInputBorder(),
-                        ),
-                      )
-                    else
-                      TextField(
-                        controller: _token,
-                        keyboardType: TextInputType.number,
-                        autofillHints: const [AutofillHints.oneTimeCode],
-                        decoration: const InputDecoration(
-                          labelText: 'Code reçu',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                    if (_error != null) ...[
-                      const SizedBox(height: 12),
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    return Scaffold(
+      appBar: AppBar(title: Text(l10n.whatsappRecoveryTitle)),
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Icon(Icons.chat_outlined, size: 42),
+                      const SizedBox(height: 14),
                       Text(
-                        _error!,
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.error,
+                        _codeSent
+                            ? l10n.enterWhatsappCode
+                            : l10n.recoverMyAccount,
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        _codeSent
+                            ? l10n.ifPhoneAccountCodeSent
+                            : l10n.phoneMustBeVerified,
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 20),
+                      if (!_codeSent)
+                        TextField(
+                          controller: _phone,
+                          keyboardType: TextInputType.phone,
+                          autofillHints: const [AutofillHints.telephoneNumber],
+                          decoration: InputDecoration(
+                            labelText: l10n.verifiedWhatsappNumber,
+                            hintText: '+226 70 00 00 00',
+                            border: OutlineInputBorder(),
+                          ),
+                        )
+                      else
+                        TextField(
+                          controller: _token,
+                          keyboardType: TextInputType.number,
+                          autofillHints: const [AutofillHints.oneTimeCode],
+                          decoration: InputDecoration(
+                            labelText: l10n.receivedCode,
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      if (_error != null) ...[
+                        const SizedBox(height: 12),
+                        Text(
+                          _error!,
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 18),
+                      FilledButton(
+                        onPressed: _busy
+                            ? null
+                            : _codeSent
+                            ? _verifyCode
+                            : _sendCode,
+                        child: Text(
+                          _busy
+                              ? l10n.verifying
+                              : _codeSent
+                              ? l10n.verifyCodeContinue
+                              : l10n.receiveWhatsappCode,
                         ),
                       ),
                     ],
-                    const SizedBox(height: 18),
-                    FilledButton(
-                      onPressed: _busy
-                          ? null
-                          : _codeSent
-                          ? _verifyCode
-                          : _sendCode,
-                      child: Text(
-                        _busy
-                            ? 'Vérification…'
-                            : _codeSent
-                            ? 'Vérifier le code et continuer'
-                            : 'Recevoir un code WhatsApp',
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }

@@ -106,7 +106,7 @@ async def start_subscription_payment(payload: PaymentIntentRequest,
         result = await create_invoice(reference=reference,
             workspace_id=str(workspace.id), plan_code=payload.plan_code,
             months=payload.months, amount=amount,
-            description=f"Abonnement GLUCK ONE {payload.plan_code}")
+            description=f"Abonnement Cime {payload.plan_code}")
     except PayDunyaTransportError as exc:
         raise HTTPException(503, {"code": "payment_status_unknown",
             "message": str(exc), "reference": reference}) from exc

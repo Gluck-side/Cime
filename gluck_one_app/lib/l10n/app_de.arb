@@ -1,0 +1,424 @@
+{
+  "@@locale": "de",
+  "tagline": "Einfache Verwaltung Ihres Geschäfts",
+  "home": "Startseite",
+  "quickEntry": "Schnelleingabe",
+  "quickEntryAction": "Einen Vorgang beschreiben oder diktieren",
+  "marketplace": "Marktplatz",
+  "industryTools": "Geschäftswerkzeuge",
+  "phoneOrEmail": "Telefon oder E-Mail",
+  "phoneEmailHint": "+226 70 00 00 00 oder name@beispiel.de",
+  "emailAccountHelper": "Verwenden Sie für die Kontoerstellung eine persönliche E-Mail-Adresse.",
+  "passwordOrOldPin": "Passwort oder alte PIN",
+  "signIn": "Anmelden",
+  "signingIn": "Anmeldung…",
+  "createAccountWithEmail": "Konto mit E-Mail erstellen",
+  "recoverByEmail": "Per E-Mail wiederherstellen",
+  "recoverByWhatsApp": "Über WhatsApp wiederherstellen",
+  "demoMode": "Demomodus ausprobieren",
+  "termsPrivacy": "Nutzungsbedingungen und Datenschutz",
+  "displayAndLanguage": "Sprache und Darstellung",
+  "language": "Sprache",
+  "chooseLanguage": "Wählen Sie die Sprache von Cime.",
+  "languageSaveFailed": "Die Sprache ist aktiv, konnte aber nicht auf diesem Gerät gespeichert werden.",
+  "theme": "Design",
+  "chooseTheme": "Wählen Sie das Erscheinungsbild von Cime. „System“ folgt dem hellen oder dunklen Modus Ihres Geräts.",
+  "themeSystem": "Wie auf dem Gerät",
+  "themeSystemDescription": "Verwendet das in den Geräteeinstellungen festgelegte Design.",
+  "themeLight": "Hell",
+  "themeLightDescription": "Verwendet immer das helle Design.",
+  "themeDark": "Dunkel",
+  "themeDarkDescription": "Verwendet immer das dunkle Design.",
+  "themeSaveFailed": "Das Design ist aktiv, konnte aber nicht auf diesem Gerät gespeichert werden.",
+  "connectionRetry": "Verbindung fehlgeschlagen. Prüfen Sie das Netzwerk und versuchen Sie es erneut.",
+  "enterPassword": "Geben Sie Ihr Passwort ein.",
+  "passwordMin8": "Das Passwort muss mindestens 8 Zeichen enthalten.",
+  "accountCreatedConfirmEmail": "Konto erstellt. Bestätigen Sie Ihre E-Mail-Adresse, bevor Sie sich anmelden.",
+  "accountCreatedWelcome": "Konto erstellt. Willkommen bei Cime.",
+  "products": "Produkte",
+  "sales": "Verkäufe",
+  "purchases": "Einkäufe",
+  "expenses": "Ausgaben",
+  "reports": "Berichte",
+  "subscription": "Abonnement",
+  "team": "Team",
+  "support": "Hilfe und Support",
+  "profile": "Mein Profil",
+  "legalInfo": "Rechtliche Informationen",
+  "noAccess": "Für diese Rolle sind keine Funktionen verfügbar.",
+  "dashboardGreeting": "Guten Tag 👋",
+  "dashboardIntro": "Hier sehen Sie die heutigen Geschäftszahlen.",
+  "pendingSync": "Zu synchronisieren",
+  "revenue": "Umsatz",
+  "cashReceived": "Eingenommenes Geld",
+  "receivablesCreated": "Neue Forderungen",
+  "grossMargin": "Geschätzte Bruttomarge",
+  "estimatedProfit": "Geschätzter Gewinn",
+  "cashFlowToday": "Netto-Cashflow heute: {amount}",
+  "@cashFlowToday": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "cashFlowExplanation": "Dies sind die heute erfassten Geldbewegungen, nicht der gesamte Kassenbestand.",
+  "stockProducts": "Lagerprodukte",
+  "estimateCosts": "Die Schätzungen hängen von den eingegebenen Einkaufskosten ab.",
+  "productAdd": "Produkt hinzufügen",
+  "productName": "Produktname",
+  "nameRequired": "Name erforderlich",
+  "unitWithExample": "Einheit (Sack, Karton …)",
+  "purchasePrice": "Einkaufspreis (FCFA)",
+  "retailPriceDetail": "Einzelverkaufspreis (FCFA)",
+  "initialStock": "Anfangsbestand",
+  "alertThreshold": "Warnschwelle",
+  "cancel": "Abbrechen",
+  "save": "Speichern",
+  "productEdit": "Produkt bearbeiten",
+  "unit": "Einheit",
+  "unitRequired": "Einheit erforderlich",
+  "amountInvalid": "Ungültiger Betrag",
+  "quantityInvalid": "Ungültige Menge",
+  "quantityPositive": "Die Menge muss positiv sein.",
+  "adjustStockFor": "Bestand anpassen: {name}",
+  "@adjustStockFor": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "quantityVariation": "Änderung (+ Zugang, − Abgang)",
+  "quantityExample": "z. B. 2 oder -0,5",
+  "adjustmentReason": "Grund der Anpassung",
+  "adjustmentReasonRequired": "Grund erforderlich (mindestens 3 Zeichen)",
+  "archiveProduct": "Produkt archivieren?",
+  "archiveProductExplanation": "{name} wird bei neuen Vorgängen nicht mehr angeboten. Der Verlauf bleibt erhalten.",
+  "@archiveProductExplanation": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "archive": "Archivieren",
+  "noProduct": "Keine Produkte.",
+  "addFirstItem": "Fügen Sie Ihren ersten Artikel hinzu.",
+  "myProducts": "Meine Produkte",
+  "purchaseAmount": "Einkauf",
+  "saleAmount": "Verkauf",
+  "lowStockLabel": "Niedriger Bestand · Schwelle {quantity} {unit}",
+  "@lowStockLabel": {
+    "placeholders": {
+      "quantity": {
+        "type": "String"
+      },
+      "unit": {
+        "type": "String"
+      }
+    }
+  },
+  "productActions": "Produktaktionen",
+  "edit": "Bearbeiten",
+  "adjustStock": "Bestand anpassen",
+  "recentSales": "Letzte Verkäufe",
+  "noSales": "Keine Verkäufe erfasst.",
+  "paid": "Bezahlt",
+  "credit": "Kredit",
+  "saleReceived": "erhalten {amount}",
+  "@saleReceived": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "purchaseHeading": "Einkäufe und Warenbeschaffung",
+  "noPurchases": "Keine Einkäufe erfasst.",
+  "supplierUnknown": "Lieferant nicht angegeben",
+  "purchaseReceived": "erhalten {amount}",
+  "@purchaseReceived": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "purchaseDebt": "Schuld {amount}",
+  "@purchaseDebt": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "newExpense": "Neue Ausgabe",
+  "expenseReason": "Grund (Transport, Miete …)",
+  "amountFCFA": "Betrag in FCFA",
+  "addExpense": "Ausgabe hinzufügen",
+  "noExpenses": "Keine Ausgaben erfasst.",
+  "reportToday": "Heute",
+  "reportMonth": "Dieser Monat",
+  "reportCustom": "Benutzerdefinierter Zeitraum",
+  "chooseReportPeriod": "Berichtszeitraum auswählen",
+  "apply": "Anwenden",
+  "periodMax": "Der Berichtszeitraum darf ein Jahr nicht überschreiten.",
+  "pdfShared": "Der PDF-Bericht kann jetzt geteilt werden.",
+  "pdfPreview": "Die PDF-Berichtsvorschau ist geöffnet.",
+  "pdfFailed": "Der PDF-Bericht konnte nicht erstellt werden.",
+  "reportUnavailable": "Der Bericht für diesen Zeitraum ist nicht verfügbar.",
+  "retry": "Erneut versuchen",
+  "reportDateRange": "{period} · vom {start} bis {end} UTC",
+  "@reportDateRange": {
+    "placeholders": {
+      "end": {
+        "type": "String"
+      },
+      "period": {
+        "type": "String"
+      },
+      "start": {
+        "type": "String"
+      }
+    }
+  },
+  "preparing": "Wird vorbereitet …",
+  "sharePDF": "PDF teilen",
+  "printSavePDF": "Drucken / als PDF speichern",
+  "pdfOnly": "Der Bericht enthält die Übersicht, Verkäufe und Ausgaben. Der Export ist nur als PDF verfügbar.",
+  "reportSales": "Verkäufe (Umsatz)",
+  "reportCashReceived": "Tatsächlich erhaltenes Geld",
+  "reportSoldCost": "Kosten der verkauften Produkte",
+  "reportGrossMargin": "Geschätzte Bruttomarge",
+  "reportExpenses": "Laufende Ausgaben",
+  "reportProfit": "Geschätzter Gewinn",
+  "reportDisclaimer": "Lokale Verwaltungsübersicht. Margen und Gewinne sind Schätzungen; dieses Dokument ersetzt keine gesetzlich vorgeschriebene Buchhaltung.",
+  "weekPeriod": "7 Tage",
+  "purchasesUnavailable": "Einkäufe nicht verfügbar: {error}",
+  "@purchasesUnavailable": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "backendNotConfigured": "Cime ist nicht konfiguriert",
+  "environmentServicesMissing": "Die für diese Version erforderlichen Dienste sind nicht konfiguriert. Installieren Sie eine für Ihre Umgebung vorbereitete Version.",
+  "recoverAccount": "Konto wiederherstellen",
+  "verifiedAccountEmail": "Bestätigte Konto-E-Mail",
+  "sendRecoveryLink": "Link senden",
+  "recoveryLinkIfKnown": "Wenn diese Adresse mit einem Konto verknüpft ist, wird ein Wiederherstellungslink gesendet.",
+  "recoveryRequestFailed": "Anfrage fehlgeschlagen. Prüfen Sie die Verbindung und versuchen Sie es erneut.",
+  "resetPasswordTitle": "Passwort zurücksetzen",
+  "passwordEightHint": "Wählen Sie ein Passwort mit mindestens 8 Zeichen.",
+  "newPassword": "Neues Passwort",
+  "confirmPassword": "Passwort bestätigen",
+  "passwordEightError": "Verwenden Sie mindestens 8 Zeichen.",
+  "passwordMismatch": "Die Passwörter stimmen nicht überein.",
+  "passwordUpdated": "Ihr Passwort wurde aktualisiert.",
+  "passwordUpdateFailed": "Aktualisierung fehlgeschlagen. Versuchen Sie es erneut.",
+  "saving": "Wird gespeichert …",
+  "refresh": "Aktualisieren",
+  "subscriptionStatus": "Status: {status}",
+  "expiresAt": "Läuft ab: {date}",
+  "gracePeriod": "Kulanzzeit: {days} Tage",
+  "quotaUsed": "Verwendete Kontingente",
+  "quotaProducts": "Aktive Produkte",
+  "quotaOperations": "Vorgänge in diesem Monat",
+  "quotaOpenCredits": "Offene Kundenkredite",
+  "quotaHistory": "Sichtbarer Verlauf (Tage)",
+  "quotaTrackingUnavailable": "Erfassung nicht verfügbar",
+  "quotaRemaining": "Übrig: {count}",
+  "featureTitle": "Funktionen",
+  "featureIncluded": "Verfügbar · enthalten",
+  "featurePartially": "Teilweise verfügbar",
+  "featurePlannedUnavailable": "Im Tarif vorgesehen · noch nicht verfügbar",
+  "featureNotIncluded": "Nicht enthalten",
+  "paymentSecureTitle": "Sichere PayDunya-Zahlung",
+  "paymentSandboxNotice": "PayDunya ist mit der Sandbox verbunden. Diese Tests aktivieren weder echte Zahlungen noch kommerzielle Abonnements. Das Backend bestätigt den Zahlungsstatus bei PayDunya.",
+  "paySandbox": "Mit PayDunya Sandbox bezahlen",
+  "requestPaidPlan": "Kostenpflichtigen Tarif anfragen",
+  "manualPaymentInstruction": "Manuelle Zahlungsanfrage: Überweisen Sie erst, nachdem Sie die offiziellen Cime-Händlerdaten bestätigt haben. Geben Sie anschließend die Referenz zur Prüfung durch einen Administrator ein.",
+  "plan": "Tarif",
+  "billingPeriod": "Abrechnungszeitraum",
+  "monthlyOne": "Monatlich · 1 Monatsrate",
+  "annualConfigured": "Jährlich · konfigurierter Preis",
+  "annualTenMonths": "Jährlich · 10 Monatsraten (2 gratis)",
+  "annualDiscountInfo": "Jährliche Zahlung: 10 × Monatspreis, also 2 Monate gratis. Den Endbetrag berechnet das Backend.",
+  "paymentMethodLabel": "Zahlungsart",
+  "transactionReference": "Transaktionsreferenz",
+  "amountToDeclare": "Zu meldender Betrag: {amount}",
+  "declarePayment": "Bereits erfolgte Zahlung melden",
+  "paymentHistory": "Verlauf der Zahlungsanfragen",
+  "noPaymentRequests": "Keine Anfragen erfasst.",
+  "verifyPayment": "Prüfen",
+  "paymentConfirmTitle": "Zahlung melden",
+  "manualPaymentConfirmation": "Bestätigen Sie die Zahlung von {amount} FCFA für {plan} ({months} Monate)? Prüfen Sie vor der Überweisung die Händlerdaten von Cime. Diese Anfrage muss noch bestätigt werden.",
+  "sandboxConfirmTitle": "PayDunya-Zahlung öffnen",
+  "sandboxConfirmation": "Eine Sandbox-Anfrage über {amount} FCFA · {plan} · {months} Monate wird erstellt. Die Rückkehr von PayDunya aktiviert das Abo nicht; Cime prüft den Status auf dem Server.",
+  "confirm": "Bestätigen",
+  "selectPlanReference": "Wählen Sie einen Tarif und geben Sie die nach der Zahlung angezeigte Referenz ein.",
+  "selectPlan": "Wählen Sie zuerst einen Tarif.",
+  "paymentPendingStatus": "Die Zahlung ist noch offen. Prüfen Sie den Status später erneut.",
+  "paymentCheckStatus": "Die Zahlung ist {status}. Prüfen Sie den Status später erneut.",
+  "planDiscovery": "Entdecken",
+  "planBasic": "Basis",
+  "planStandard": "Standard",
+  "planComplete": "Komplett",
+  "statusActive": "Aktiv",
+  "statusPending": "Ausstehend",
+  "statusExpired": "Abgelaufen",
+  "demoSubscriptionUnavailable": "Abonnementdaten sind im Demomodus nicht verfügbar",
+  "demoSubscriptionNotice": "Die lokale Demo verbindet sich nicht mit dem Backend und zeigt keine simulierten Ansprüche oder Zahlungen.",
+  "@subscriptionStatus": {
+    "placeholders": {
+      "status": {
+        "type": "String"
+      }
+    }
+  },
+  "@expiresAt": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "@gracePeriod": {
+    "placeholders": {
+      "days": {
+        "type": "String"
+      }
+    }
+  },
+  "@quotaRemaining": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "@amountToDeclare": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "@manualPaymentConfirmation": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "months": {
+        "type": "String"
+      },
+      "plan": {
+        "type": "String"
+      }
+    }
+  },
+  "@sandboxConfirmation": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "months": {
+        "type": "String"
+      },
+      "plan": {
+        "type": "String"
+      }
+    }
+  },
+  "@paymentCheckStatus": {
+    "placeholders": {
+      "status": {
+        "type": "String"
+      }
+    }
+  },
+  "monthUnit": "Monat",
+  "yearUnit": "12 Monate",
+  "noExpiration": "keine",
+  "continueAction": "Weiter",
+  "plansNotLoaded": "Aktuelle Tarifdaten konnten nicht geladen werden.",
+  "quotaUnlimited": "Unbegrenzt",
+  "quotaAvailable": "Verfügbar",
+  "quotaLimitReached": "Limit erreicht",
+  "quotaAppliedHistory": "Auf Synchronisierungsverlauf angewendet",
+  "paymentCompleted": "Abgeschlossen",
+  "paymentFailed": "Fehlgeschlagen",
+  "paymentCanceled": "Abgebrochen",
+  "phoneRecoveryTitle": "Wiederherstellungstelefon",
+  "verifyYourNumber": "Nummer bestätigen",
+  "addWhatsAppNumber": "WhatsApp-Nummer hinzufügen",
+  "phoneLinkVerifiedSms": "Geben Sie den SMS-Code ein, der an {phone} gesendet wurde. Nach der Bestätigung kann diese Nummer WhatsApp-Codes zur Kontowiederherstellung empfangen.",
+  "phoneLinkDescription": "Eine SMS bestätigt, dass Sie diese Nummer kontrollieren. Danach können Sie damit Ihr Konto über WhatsApp wiederherstellen.",
+  "internationalNumber": "Internationale Telefonnummer",
+  "smsCodeReceived": "Per SMS empfangener Code",
+  "verifying": "Wird überprüft …",
+  "verifyNumber": "Nummer bestätigen",
+  "sendVerificationSms": "Bestätigungs-SMS senden",
+  "whatsappRecoveryTitle": "WhatsApp-Kontowiederherstellung",
+  "enterWhatsappCode": "WhatsApp-Code eingeben",
+  "recoverMyAccount": "Mein Konto wiederherstellen",
+  "ifPhoneAccountCodeSent": "Wenn diese Nummer mit einem Konto verknüpft ist, wurde ein Code per WhatsApp gesendet.",
+  "phoneMustBeVerified": "Diese Nummer muss bereits in Ihrem Cime-Konto bestätigt sein.",
+  "verifiedWhatsappNumber": "Bestätigte WhatsApp-Nummer",
+  "receivedCode": "Empfangener Code",
+  "verifyCodeContinue": "Code bestätigen und fortfahren",
+  "receiveWhatsappCode": "WhatsApp-Code erhalten",
+  "phoneRequired": "Geben Sie eine Telefonnummer ein.",
+  "invalidPhone": "Geben Sie eine gültige internationale Nummer ein, zum Beispiel +226 70 00 00 00.",
+  "enterReceivedCode": "Geben Sie den empfangenen Code ein.",
+  "verificationSmsFailed": "Die Bestätigungs-SMS konnte nicht gesendet werden. Prüfen Sie die Nummer und versuchen Sie es erneut.",
+  "invalidExpiredCode": "Ungültiger oder abgelaufener Code. Fordern Sie einen neuen an.",
+  "whatsappCodeRequestFailed": "Der Code kann momentan nicht angefordert werden. Prüfen Sie die Nummer und versuchen Sie es später erneut.",
+  "supportTitle": "Hilfe und Support",
+  "supportCanHelp": "Wir helfen Ihnen gern",
+  "supportReportTechnical": "Technisches Problem melden",
+  "supportFeaturesHelp": "Hilfe zu Funktionen erhalten",
+  "supportSubscriptionQuestion": "Frage zum Abonnement stellen",
+  "supportUnconfigured": "Der Kontaktdienst ist in dieser Installation nicht eingerichtet.",
+  "supportContactUnavailable": "Der Supportkontakt ist vorübergehend nicht verfügbar ({status}).",
+  "supportContactLoadFailed": "Die Support-Kontaktdaten konnten nicht geladen werden. Versuchen Sie es später erneut.",
+  "supportAdminNotConfigured": "Die WhatsApp-Nummer des Superadministrators wurde noch nicht eingerichtet.",
+  "businessWhatsappContact": "Geschäftliche WhatsApp-Kontakt: {phone}",
+  "prepareRequest": "Anfrage vorbereiten",
+  "businessWorkspace": "Unternehmen / Arbeitsbereich (bearbeitbar)",
+  "requestSubject": "Anliegen",
+  "supportTopicTechnical": "Technisches Problem",
+  "supportTopicFeatures": "Hilfe zu Funktionen",
+  "supportTopicSubscription": "Frage zum Abonnement",
+  "supportTopicOther": "Sonstige Anfrage",
+  "yourMessage": "Ihre Nachricht",
+  "supportMessageSafetyHint": "Beschreiben Sie Ihr Anliegen. Geben Sie kein Passwort und keinen Bestätigungscode ein.",
+  "supportMessageWillNotSend": "Die Nachricht wird vorbereitet und bleibt bearbeitbar. Cime sendet sie nicht: WhatsApp wird erst nach Ihrer Aktion geöffnet; Sie entscheiden selbst, ob Sie sie senden.",
+  "contactAdminWhatsapp": "Superadministrator über WhatsApp kontaktieren",
+  "whatsappOpenFallback": "WhatsApp konnte nicht geöffnet werden. Kopieren Sie die Nachricht oder versuchen Sie es in einem kompatiblen Browser erneut.",
+  "whatsappOpenFailed": "WhatsApp kann auf diesem Gerät nicht geöffnet werden.",
+  "@phoneLinkVerifiedSms": {
+    "placeholders": {
+      "phone": {
+        "type": "String"
+      }
+    }
+  },
+  "@supportContactUnavailable": {
+    "placeholders": {
+      "status": {
+        "type": "String"
+      }
+    }
+  },
+  "@businessWhatsappContact": {
+    "placeholders": {
+      "phone": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneRecoveryGenericError": "Ein Fehler ist aufgetreten. Prüfen Sie die Angaben und versuchen Sie es erneut."
+}

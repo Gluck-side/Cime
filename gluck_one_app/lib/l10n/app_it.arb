@@ -1,0 +1,424 @@
+{
+  "@@locale": "it",
+  "tagline": "Gestione semplice della tua attività",
+  "home": "Home",
+  "quickEntry": "Inserimento rapido",
+  "quickEntryAction": "Descrivi o detta un’operazione",
+  "marketplace": "Marketplace",
+  "industryTools": "Strumenti per l’attività",
+  "phoneOrEmail": "Telefono o e-mail",
+  "phoneEmailHint": "+226 70 00 00 00 o nome@esempio.it",
+  "emailAccountHelper": "Per creare un account, usa un indirizzo e-mail personale.",
+  "passwordOrOldPin": "Password o vecchio PIN",
+  "signIn": "Accedi",
+  "signingIn": "Accesso in corso…",
+  "createAccountWithEmail": "Crea un account con e-mail",
+  "recoverByEmail": "Recupera tramite e-mail",
+  "recoverByWhatsApp": "Recupera tramite WhatsApp",
+  "demoMode": "Prova la modalità demo",
+  "termsPrivacy": "Termini e privacy",
+  "displayAndLanguage": "Lingua e visualizzazione",
+  "language": "Lingua",
+  "chooseLanguage": "Scegli la lingua di Cime.",
+  "languageSaveFailed": "La lingua è attiva, ma non è stato possibile salvarla su questo dispositivo.",
+  "theme": "Tema",
+  "chooseTheme": "Scegli l’aspetto di Cime. «Sistema» segue la modalità chiara o scura del tuo telefono o computer.",
+  "themeSystem": "Come sul dispositivo",
+  "themeSystemDescription": "Segue il tema impostato nelle preferenze del dispositivo.",
+  "themeLight": "Chiaro",
+  "themeLightDescription": "Usa sempre il tema chiaro.",
+  "themeDark": "Scuro",
+  "themeDarkDescription": "Usa sempre il tema scuro.",
+  "themeSaveFailed": "Il tema è attivo, ma non è stato possibile salvarlo su questo dispositivo.",
+  "connectionRetry": "Connessione impossibile. Controlla la rete e riprova.",
+  "enterPassword": "Inserisci la password.",
+  "passwordMin8": "La password deve contenere almeno 8 caratteri.",
+  "accountCreatedConfirmEmail": "Account creato. Conferma il tuo indirizzo e-mail prima di accedere.",
+  "accountCreatedWelcome": "Account creato. Benvenuto in Cime.",
+  "products": "Prodotti",
+  "sales": "Vendite",
+  "purchases": "Acquisti",
+  "expenses": "Spese",
+  "reports": "Report",
+  "subscription": "Abbonamento",
+  "team": "Team",
+  "support": "Assistenza e supporto",
+  "profile": "Il mio profilo",
+  "legalInfo": "Informazioni legali",
+  "noAccess": "Nessuna funzione è disponibile per questo ruolo.",
+  "dashboardGreeting": "Buongiorno 👋",
+  "dashboardIntro": "Ecco i dati della tua attività di oggi.",
+  "pendingSync": "Da sincronizzare",
+  "revenue": "Fatturato",
+  "cashReceived": "Denaro ricevuto",
+  "receivablesCreated": "Crediti creati",
+  "grossMargin": "Margine lordo stimato",
+  "estimatedProfit": "Utile stimato",
+  "cashFlowToday": "Flusso di cassa netto di oggi: {amount}",
+  "@cashFlowToday": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "cashFlowExplanation": "Questo è il movimento di cassa registrato oggi, non il saldo totale in cassa.",
+  "stockProducts": "Prodotti in magazzino",
+  "estimateCosts": "Le stime dipendono dai costi di acquisto inseriti.",
+  "productAdd": "Aggiungi un prodotto",
+  "productName": "Nome del prodotto",
+  "nameRequired": "Il nome è obbligatorio",
+  "unitWithExample": "Unità (sacco, cartone…)",
+  "purchasePrice": "Prezzo di acquisto (FCFA)",
+  "retailPriceDetail": "Prezzo di vendita al dettaglio (FCFA)",
+  "initialStock": "Scorta iniziale",
+  "alertThreshold": "Soglia di avviso",
+  "cancel": "Annulla",
+  "save": "Salva",
+  "productEdit": "Modifica prodotto",
+  "unit": "Unità",
+  "unitRequired": "L’unità è obbligatoria",
+  "amountInvalid": "Importo non valido",
+  "quantityInvalid": "Quantità non valida",
+  "quantityPositive": "La quantità deve essere positiva.",
+  "adjustStockFor": "Regola la scorta di {name}",
+  "@adjustStockFor": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "quantityVariation": "Variazione (+ carico, − scarico)",
+  "quantityExample": "Es. 2 o -0,5",
+  "adjustmentReason": "Motivo della rettifica",
+  "adjustmentReasonRequired": "Motivo obbligatorio (almeno 3 caratteri)",
+  "archiveProduct": "Archiviare il prodotto?",
+  "archiveProductExplanation": "{name} non sarà più proposto per le nuove operazioni. La cronologia sarà conservata.",
+  "@archiveProductExplanation": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "archive": "Archivia",
+  "noProduct": "Nessun prodotto.",
+  "addFirstItem": "Aggiungi il tuo primo articolo.",
+  "myProducts": "I miei prodotti",
+  "purchaseAmount": "Acquisto",
+  "saleAmount": "Vendita",
+  "lowStockLabel": "Scorta bassa · soglia {quantity} {unit}",
+  "@lowStockLabel": {
+    "placeholders": {
+      "quantity": {
+        "type": "String"
+      },
+      "unit": {
+        "type": "String"
+      }
+    }
+  },
+  "productActions": "Azioni prodotto",
+  "edit": "Modifica",
+  "adjustStock": "Regola la scorta",
+  "recentSales": "Vendite recenti",
+  "noSales": "Nessuna vendita registrata.",
+  "paid": "Pagata",
+  "credit": "Credito",
+  "saleReceived": "ricevuto {amount}",
+  "@saleReceived": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "purchaseHeading": "Acquisti e rifornimenti",
+  "noPurchases": "Nessun acquisto registrato.",
+  "supplierUnknown": "Fornitore non specificato",
+  "purchaseReceived": "ricevuto {amount}",
+  "@purchaseReceived": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "purchaseDebt": "Debito {amount}",
+  "@purchaseDebt": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "newExpense": "Nuova spesa",
+  "expenseReason": "Motivo (trasporto, affitto…)",
+  "amountFCFA": "Importo in FCFA",
+  "addExpense": "Aggiungi una spesa",
+  "noExpenses": "Nessuna spesa registrata.",
+  "reportToday": "Oggi",
+  "reportMonth": "Questo mese",
+  "reportCustom": "Periodo personalizzato",
+  "chooseReportPeriod": "Scegli il periodo del rapporto",
+  "apply": "Applica",
+  "periodMax": "Il periodo del rapporto non può superare un anno.",
+  "pdfShared": "Il rapporto PDF è pronto per essere condiviso.",
+  "pdfPreview": "L’anteprima del rapporto PDF è aperta.",
+  "pdfFailed": "Impossibile preparare il rapporto PDF.",
+  "reportUnavailable": "Il rapporto per questo periodo non è disponibile.",
+  "retry": "Riprova",
+  "reportDateRange": "{period} · dal {start} al {end} UTC",
+  "@reportDateRange": {
+    "placeholders": {
+      "end": {
+        "type": "String"
+      },
+      "period": {
+        "type": "String"
+      },
+      "start": {
+        "type": "String"
+      }
+    }
+  },
+  "preparing": "Preparazione…",
+  "sharePDF": "Condividi PDF",
+  "printSavePDF": "Stampa / salva PDF",
+  "pdfOnly": "Il rapporto include il riepilogo, le vendite e le spese. L’esportazione è disponibile solo in formato PDF.",
+  "reportSales": "Vendite (fatturato)",
+  "reportCashReceived": "Denaro effettivamente ricevuto",
+  "reportSoldCost": "Costo dei prodotti venduti",
+  "reportGrossMargin": "Margine lordo stimato",
+  "reportExpenses": "Spese correnti",
+  "reportProfit": "Utile stimato",
+  "reportDisclaimer": "Riepilogo gestionale locale. I margini e gli utili sono stimati; questo documento non sostituisce una contabilità regolamentare.",
+  "weekPeriod": "7 giorni",
+  "purchasesUnavailable": "Acquisti non disponibili: {error}",
+  "@purchasesUnavailable": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "backendNotConfigured": "Cime non è configurato",
+  "environmentServicesMissing": "I servizi necessari per questa versione non sono configurati. Installa una versione preparata per il tuo ambiente.",
+  "recoverAccount": "Recupera il mio account",
+  "verifiedAccountEmail": "E-mail verificata dell’account",
+  "sendRecoveryLink": "Invia il link",
+  "recoveryLinkIfKnown": "Se questo indirizzo è associato a un account, verrà inviato un link di recupero.",
+  "recoveryRequestFailed": "Richiesta non riuscita. Controlla la connessione e riprova.",
+  "resetPasswordTitle": "Reimposta la password",
+  "passwordEightHint": "Scegli una password di almeno 8 caratteri.",
+  "newPassword": "Nuova password",
+  "confirmPassword": "Conferma la password",
+  "passwordEightError": "Usa almeno 8 caratteri.",
+  "passwordMismatch": "Le password non corrispondono.",
+  "passwordUpdated": "La password è stata aggiornata.",
+  "passwordUpdateFailed": "Aggiornamento non riuscito. Riprova.",
+  "saving": "Salvataggio…",
+  "refresh": "Aggiorna",
+  "subscriptionStatus": "Stato: {status}",
+  "expiresAt": "Scadenza: {date}",
+  "gracePeriod": "Periodo di tolleranza: {days} giorni",
+  "quotaUsed": "Quote utilizzate",
+  "quotaProducts": "Prodotti attivi",
+  "quotaOperations": "Operazioni questo mese",
+  "quotaOpenCredits": "Crediti clienti aperti",
+  "quotaHistory": "Cronologia visibile (giorni)",
+  "quotaTrackingUnavailable": "Monitoraggio non disponibile",
+  "quotaRemaining": "Rimanenti: {count}",
+  "featureTitle": "Funzionalità",
+  "featureIncluded": "Disponibile · inclusa",
+  "featurePartially": "Parzialmente disponibile",
+  "featurePlannedUnavailable": "Prevista nel piano · non ancora disponibile",
+  "featureNotIncluded": "Non inclusa",
+  "paymentSecureTitle": "Pagamento sicuro PayDunya",
+  "paymentSandboxNotice": "PayDunya è collegato al Sandbox. Questi test non attivano pagamenti reali né abbonamenti commerciali. Il backend conferma lo stato del pagamento con PayDunya.",
+  "paySandbox": "Paga con PayDunya Sandbox",
+  "requestPaidPlan": "Richiedi un piano a pagamento",
+  "manualPaymentInstruction": "Richiesta di pagamento manuale: effettua il trasferimento solo dopo aver verificato i dati ufficiali del commerciante Cime, poi inserisci il riferimento per la verifica dell’amministratore.",
+  "plan": "Piano",
+  "billingPeriod": "Periodicità",
+  "monthlyOne": "Mensile · 1 rata",
+  "annualConfigured": "Annuale · prezzo configurato",
+  "annualTenMonths": "Annuale · 10 rate mensili (2 gratuite)",
+  "annualDiscountInfo": "Pagamento annuale: 10 × il prezzo mensile, con 2 mesi gratuiti. L’importo finale è calcolato dal backend.",
+  "paymentMethodLabel": "Metodo di pagamento",
+  "transactionReference": "Riferimento della transazione",
+  "amountToDeclare": "Importo da dichiarare: {amount}",
+  "declarePayment": "Dichiara un pagamento già effettuato",
+  "paymentHistory": "Storico delle richieste",
+  "noPaymentRequests": "Nessuna richiesta registrata.",
+  "verifyPayment": "Verifica",
+  "paymentConfirmTitle": "Dichiara il pagamento",
+  "manualPaymentConfirmation": "Confermi di aver pagato {amount} FCFA per {plan} ({months} mesi)? Verifica i dati del commerciante Cime prima del trasferimento. La richiesta resterà in attesa di verifica.",
+  "sandboxConfirmTitle": "Apri il pagamento PayDunya",
+  "sandboxConfirmation": "Verrà creata una richiesta Sandbox di {amount} FCFA · {plan} · {months} mesi. Il ritorno da PayDunya non attiva l’abbonamento; Cime verificherà lo stato sul server.",
+  "confirm": "Conferma",
+  "selectPlanReference": "Scegli un piano e inserisci il riferimento fornito dopo il pagamento.",
+  "selectPlan": "Scegli un piano prima di continuare.",
+  "paymentPendingStatus": "Il pagamento è in attesa. Riprova la verifica più tardi.",
+  "paymentCheckStatus": "Il pagamento è {status}. Riprova la verifica più tardi.",
+  "planDiscovery": "Scoperta",
+  "planBasic": "Base",
+  "planStandard": "Standard",
+  "planComplete": "Completo",
+  "statusActive": "Attivo",
+  "statusPending": "In attesa",
+  "statusExpired": "Scaduto",
+  "demoSubscriptionUnavailable": "Dati dell’abbonamento non disponibili in modalità demo",
+  "demoSubscriptionNotice": "La demo locale non contatta il backend e non mostra diritti o pagamenti simulati.",
+  "@subscriptionStatus": {
+    "placeholders": {
+      "status": {
+        "type": "String"
+      }
+    }
+  },
+  "@expiresAt": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "@gracePeriod": {
+    "placeholders": {
+      "days": {
+        "type": "String"
+      }
+    }
+  },
+  "@quotaRemaining": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "@amountToDeclare": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "@manualPaymentConfirmation": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "months": {
+        "type": "String"
+      },
+      "plan": {
+        "type": "String"
+      }
+    }
+  },
+  "@sandboxConfirmation": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "months": {
+        "type": "String"
+      },
+      "plan": {
+        "type": "String"
+      }
+    }
+  },
+  "@paymentCheckStatus": {
+    "placeholders": {
+      "status": {
+        "type": "String"
+      }
+    }
+  },
+  "monthUnit": "mese",
+  "yearUnit": "12 mesi",
+  "noExpiration": "nessuna",
+  "continueAction": "Continua",
+  "plansNotLoaded": "Impossibile caricare i dati aggiornati dei piani.",
+  "quotaUnlimited": "Illimitato",
+  "quotaAvailable": "Disponibile",
+  "quotaLimitReached": "Limite raggiunto",
+  "quotaAppliedHistory": "Applicato alla cronologia di sincronizzazione",
+  "paymentCompleted": "Completato",
+  "paymentFailed": "Non riuscito",
+  "paymentCanceled": "Annullato",
+  "phoneRecoveryTitle": "Telefono di recupero",
+  "verifyYourNumber": "Verifica il tuo numero",
+  "addWhatsAppNumber": "Aggiungi un numero WhatsApp",
+  "phoneLinkVerifiedSms": "Inserisci il codice SMS inviato al numero {phone}. Dopo la verifica, questo numero potrà ricevere i codici di recupero WhatsApp.",
+  "phoneLinkDescription": "Un SMS verifica che controlli questo numero. Poi potrai usarlo per recuperare l’account tramite WhatsApp.",
+  "internationalNumber": "Numero internazionale",
+  "smsCodeReceived": "Codice ricevuto via SMS",
+  "verifying": "Verifica in corso…",
+  "verifyNumber": "Verifica numero",
+  "sendVerificationSms": "Invia SMS di verifica",
+  "whatsappRecoveryTitle": "Recupero tramite WhatsApp",
+  "enterWhatsappCode": "Inserisci il codice WhatsApp",
+  "recoverMyAccount": "Recupera il mio account",
+  "ifPhoneAccountCodeSent": "Se questo numero è associato a un account, è stato inviato un codice su WhatsApp.",
+  "phoneMustBeVerified": "Il numero deve essere già verificato nel tuo account Cime.",
+  "verifiedWhatsappNumber": "Numero WhatsApp verificato",
+  "receivedCode": "Codice ricevuto",
+  "verifyCodeContinue": "Verifica il codice e continua",
+  "receiveWhatsappCode": "Ricevi un codice WhatsApp",
+  "phoneRequired": "Inserisci un numero di telefono.",
+  "invalidPhone": "Inserisci un numero internazionale valido, ad esempio +226 70 00 00 00.",
+  "enterReceivedCode": "Inserisci il codice ricevuto.",
+  "verificationSmsFailed": "Impossibile inviare l’SMS di verifica. Controlla il numero e riprova.",
+  "invalidExpiredCode": "Codice non valido o scaduto. Richiedi un nuovo codice.",
+  "whatsappCodeRequestFailed": "Impossibile richiedere un codice al momento. Controlla il numero e riprova più tardi.",
+  "supportTitle": "Assistenza e supporto",
+  "supportCanHelp": "Possiamo aiutarti",
+  "supportReportTechnical": "Segnala un problema tecnico",
+  "supportFeaturesHelp": "Ricevi assistenza sulle funzionalità",
+  "supportSubscriptionQuestion": "Fai una domanda sul tuo abbonamento",
+  "supportUnconfigured": "Il servizio di contatto non è configurato in questa installazione.",
+  "supportContactUnavailable": "Il contatto di assistenza è temporaneamente non disponibile ({status}).",
+  "supportContactLoadFailed": "Impossibile caricare i contatti dell’assistenza. Riprova più tardi.",
+  "supportAdminNotConfigured": "Il numero WhatsApp del Super Amministratore non è ancora stato configurato.",
+  "businessWhatsappContact": "Contatto WhatsApp Business: {phone}",
+  "prepareRequest": "Prepara la tua richiesta",
+  "businessWorkspace": "Attività / spazio (modificabile)",
+  "requestSubject": "Oggetto della richiesta",
+  "supportTopicTechnical": "Problema tecnico",
+  "supportTopicFeatures": "Aiuto sulle funzionalità",
+  "supportTopicSubscription": "Domanda sull’abbonamento",
+  "supportTopicOther": "Altra richiesta",
+  "yourMessage": "Il tuo messaggio",
+  "supportMessageSafetyHint": "Descrivi la richiesta. Non inserire password o codici di verifica.",
+  "supportMessageWillNotSend": "Il messaggio viene preparato e resta modificabile. Cime non lo invia: WhatsApp si apre solo dopo la tua azione e sarai tu a decidere se inviarlo.",
+  "contactAdminWhatsapp": "Contatta il Super Amministratore su WhatsApp",
+  "whatsappOpenFallback": "Impossibile aprire WhatsApp. Copia il messaggio o riprova da un browser compatibile.",
+  "whatsappOpenFailed": "Impossibile aprire WhatsApp su questo dispositivo.",
+  "@phoneLinkVerifiedSms": {
+    "placeholders": {
+      "phone": {
+        "type": "String"
+      }
+    }
+  },
+  "@supportContactUnavailable": {
+    "placeholders": {
+      "status": {
+        "type": "String"
+      }
+    }
+  },
+  "@businessWhatsappContact": {
+    "placeholders": {
+      "phone": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneRecoveryGenericError": "Si è verificato un errore. Controlla i dati e riprova."
+}

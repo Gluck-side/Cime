@@ -1,4 +1,4 @@
-# GLUCK ONE — Rapport global d’avancement technique
+# Cime — Rapport global d’avancement technique
 
 **État au 3 novembre 2026 — comparaison avec le document officiel de présentation V2**
 **Décision :** démonstration technique locale possible; **pas prêt pour un pilote commercial ni un lancement public**.
@@ -169,7 +169,7 @@ Cette section complète et remplace les lignes plus anciennes de ce rapport lors
 
 ### Verdict révisé
 
-**ENVIRONNEMENT LOCAL PARTIELLEMENT PRÊT; GLUCK ONE NON PRÊT POUR PRÉPRODUCTION OU LANCEMENT.** Le backend, l’Admin, les tests Flutter et le build Windows donnent des preuves locales. Restent notamment: analyse Flutter finale propre, build Android après correction d’environnement Flutter/Gradle, test multi-connexion PostgreSQL 17, staging Supabase, GitHub Actions réel, numéro WhatsApp configuré et essais par plateforme, vérification API de statut YengaPay et rattachement des souscriptions automatiques au workspace avant toute utilisation réelle.
+**ENVIRONNEMENT LOCAL PARTIELLEMENT PRÊT; Cime NON PRÊT POUR PRÉPRODUCTION OU LANCEMENT.** Le backend, l’Admin, les tests Flutter et le build Windows donnent des preuves locales. Restent notamment: analyse Flutter finale propre, build Android après correction d’environnement Flutter/Gradle, test multi-connexion PostgreSQL 17, staging Supabase, GitHub Actions réel, numéro WhatsApp configuré et essais par plateforme, vérification API de statut YengaPay et rattachement des souscriptions automatiques au workspace avant toute utilisation réelle.
 
 ## Mise à jour de préproduction — 3 novembre 2026
 

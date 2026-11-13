@@ -30,5 +30,5 @@ Ne mettez pas de secret dans l’application mobile ou le frontend admin. Utilis
 - Démarrage/arrêt local : `START_GLUCk_ONE_INSPECTION.ps1` et `STOP_GLUCk_ONE_INSPECTION.ps1` (serveurs liés à `127.0.0.1`, base de test séparée, secrets externes neutralisés).
 - Parcours d'inspection avec les limites connues : `documentation/GUIDE_PREMIERE_INSPECTION_GLUCk_ONE.md`.
 - Audits : `documentation/AUDIT_INITIAL_GLUCk_ONE.md`, `documentation/AUDIT_SECURITE_APPROFONDI.md` et `documentation/RAPPORT_SECURITE.md`.
-- GitHub Actions : consulter le statut courant de la [PR de stabilisation](https://github.com/Gluck-side/GLUCK-ONE/pull/3) avant tout déploiement; un ancien résultat ne prouve pas l’état du HEAD actuel.
+- GitHub Actions : consulter le statut courant de la [PR de stabilisation](https://github.com/Gluck-side/Cime/pull/3) avant tout déploiement; un ancien résultat ne prouve pas l’état du HEAD actuel.
 - Les preuves et dépendances externes encore requises sont dans `documentation/INTERVENTIONS_HUMAINES.md`.

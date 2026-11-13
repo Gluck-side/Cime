@@ -63,6 +63,32 @@ class SitePrelaunchTests(unittest.TestCase):
         self.assertIn("signature.status !== 'verified'", download_validator)
         self.assertIn("url.protocol !== 'https:'", download_validator)
 
+    def test_app_and_admin_display_names_match_cime(self):
+        repo = ROOT.parent
+        admin_title = (repo / "gluck_one_admin" / "index.html").read_text(encoding="utf-8")
+        admin_package_path = repo / "gluck_one_admin" / "package.json"
+        admin_package = json.loads(admin_package_path.read_text(encoding="utf-8"))
+        self.assertIn("<title>Cime ADMIN</title>", admin_title)
+        self.assertEqual(admin_package["name"], "cime-admin")
+
+        android_labels_path = (
+            repo / "gluck_one_app" / "android" / "app" / "src" / "main"
+            / "res" / "values" / "strings.xml"
+        )
+        android_labels = android_labels_path.read_text(encoding="utf-8")
+        ios_plist = (repo / "gluck_one_app" / "ios" / "Runner" / "Info.plist").read_text(encoding="utf-8")
+        windows_cmake = (repo / "gluck_one_app" / "windows" / "CMakeLists.txt").read_text(encoding="utf-8")
+        windows_resources = (repo / "gluck_one_app" / "windows" / "runner" / "Runner.rc").read_text(encoding="utf-8")
+        self.assertIn('<string name="app_name">Cime</string>', android_labels)
+        self.assertRegex(ios_plist, r"<key>CFBundleDisplayName</key>\s*<string>Cime</string>")
+        self.assertIn('set(BINARY_NAME "Cime")', windows_cmake)
+        self.assertIn('VALUE "ProductName", "Cime"', windows_resources)
+
+        site_downloads = (ROOT / "downloads.js").read_text(encoding="utf-8")
+        site_script = (ROOT / "site.js").read_text(encoding="utf-8")
+        self.assertIn("root.CimeDownloads", site_downloads)
+        self.assertIn("window.CimeDownloads", site_script)
+
     def test_prelaunch_crawling_is_blocked(self):
         downloads = (ROOT / "telechargements.html").read_text(encoding="utf-8")
         robots = (ROOT / "robots.txt").read_text(encoding="utf-8")

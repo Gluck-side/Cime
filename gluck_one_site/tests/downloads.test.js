@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { validatePublishedDownload } = require('../downloads.js');
 
-const pageOrigin = 'https://gluckone.example';
+const pageOrigin = 'https://cime.example';
 const validItem = {
   status: 'published',
   label: 'Android',

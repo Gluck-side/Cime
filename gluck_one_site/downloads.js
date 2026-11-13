@@ -20,5 +20,5 @@
 
   const api = { validatePublishedDownload };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
-  if (root) root.GluckOneDownloads = api;
+  if (root) root.CimeDownloads = api;
 })(typeof window !== 'undefined' ? window : globalThis);

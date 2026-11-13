@@ -63,7 +63,7 @@ async function renderPublishedDownloads(target){
       const card=Array.from(target.querySelectorAll('[data-platform]'))
         .find(element=>element.dataset.platform===item.platform);
       if(!card)continue;
-      const release=window.GluckOneDownloads?.validatePublishedDownload(item,window.location.origin);
+      const release=window.CimeDownloads?.validatePublishedDownload(item,window.location.origin);
       if(!release)continue;
 
       const action=card.querySelector('.release-action');

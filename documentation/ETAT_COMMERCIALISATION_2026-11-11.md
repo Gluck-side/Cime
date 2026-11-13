@@ -158,3 +158,5 @@ GitHub a confirmé dans le navigateur la connexion de l’appareil et l’autori
 Le test de repli SSH n’a pas établi de connexion : aucun host key GitHub n’est connu localement, et aucune clé d’hôte n’a été récupérée par `ssh-keyscan` sur les ports 22 ou 443. Aucune clé d’hôte n’a été ajoutée à la configuration persistante.
 
 L’OAuth Render affiche un accès à tous les workspaces et des permissions égales au compte Render. L’unique workspace observé précédemment est `My Workspace`; cette portée plus large attend une confirmation spécifique. Aucun service Render ni projet Supabase/PayDunya n’a été modifié pendant cette reprise. Aucun déploiement de production ni paiement réel n’a été lancé.
+
+Le processus OAuth Render de cette reprise a expiré avant réception du callback; l’écran de consentement conservé dans Edge n’est plus relié à une session locale active. En cas d’accord à la portée globale ci-dessus, il faudra demander un nouvel URL OAuth et terminer son callback avant toute inspection ou modification des services.

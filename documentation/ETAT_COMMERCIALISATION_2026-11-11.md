@@ -150,3 +150,11 @@ Le connecteur GitHub authentifié confirme que la PR [#3](https://github.com/Glu
 L’harmonisation locale du workflow a aussi renommé les artefacts de validation Android et Windows en `cime-android-validation-*` et `cime-windows-validation-*` (commit `71588cc`). `git diff --check` ne signale pas d’erreur; ces libellés ne seront confirmés par GitHub Actions qu’après publication du commit.
 
 Le push local est toujours bloqué. Une lecture directe par Git Credential Manager 2.9.1 échoue avec `Failed to enumerate credentials [0x5]`; aucun identifiant GitHub n’est disponible dans le magasin Windows. Le connecteur GitHub de cette session a fourni les diagnostics CI en lecture seule, sans fonction d’écriture de branche. Pour synchroniser le HEAD local, il faut une session GitHub interactive fonctionnelle ou un moyen d’écriture GitHub connecté à Codex.
+
+### Reprise des accès externes — 13 novembre 2026
+
+GitHub a confirmé dans le navigateur la connexion de l’appareil et l’autorisation de Git Credential Manager, après accord explicite du propriétaire aux scopes affichés. Le processus GCM 2.9.1 reste cependant actif sans créer de magasin DPAPI ni exposer de compte à `github list`; son diagnostic se termine à **6 réussis, 1 échoué**. Un GET HTTPS public vers `api.github.com/meta` répond HTTP 200 en 1,9 s. Le résultat GitHub est donc toujours limité à la lecture par le connecteur; aucun push ni nouveau run CI ne couvre le HEAD local `322113b`.
+
+Le test de repli SSH n’a pas établi de connexion : aucun host key GitHub n’est connu localement, et aucune clé d’hôte n’a été récupérée par `ssh-keyscan` sur les ports 22 ou 443. Aucune clé d’hôte n’a été ajoutée à la configuration persistante.
+
+L’OAuth Render affiche un accès à tous les workspaces et des permissions égales au compte Render. L’unique workspace observé précédemment est `My Workspace`; cette portée plus large attend une confirmation spécifique. Aucun service Render ni projet Supabase/PayDunya n’a été modifié pendant cette reprise. Aucun déploiement de production ni paiement réel n’a été lancé.

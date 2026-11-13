@@ -119,7 +119,7 @@ jobs:
       - name: Store unsigned Android validation packages
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: gluck-one-android-validation-${{ github.sha }}
+          name: cime-android-validation-${{ github.sha }}
           path: |
             gluck_one_app/build/app/outputs/flutter-apk/app-release.apk
             gluck_one_app/build/app/outputs/bundle/release/app-release.aab
@@ -145,7 +145,7 @@ jobs:
       - name: Store Windows validation package
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: gluck-one-windows-validation-${{ github.sha }}
+          name: cime-windows-validation-${{ github.sha }}
           path: gluck_one_app/build/windows/x64/runner/Release/
           if-no-files-found: error
           retention-days: 14

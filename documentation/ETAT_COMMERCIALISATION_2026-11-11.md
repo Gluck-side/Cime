@@ -137,6 +137,8 @@ La session OAuth Render a expiré sans autorisation; les noms des projets/servic
 
 Les URL de staging encore consignées (`gluck-one-staging-j6pr.onrender.com` et `gluck-one-admin-staging.onrender.com`) répondent actuellement : API `/health` et `/ready` HTTP 200; `/ready` indique `status=ready` et `database=reachable`; Admin `/` HTTP 200. Le nom d’hôte historique reste donc visible dans les URL, même si les libellés des services avaient été renommés; aucun domaine Cime personnalisé n’est configuré dans ce dépôt.
 
+Le HTML et le bundle réellement servis par l’Admin staging portent encore l’ancien nom : le titre est `GLUCK ONE ADMIN`, le bundle contient `GLUCK ONE` et ne contient aucune occurrence de `Cime`. Le titre local est `Cime ADMIN`. Le rebranding de l’interface n’est donc pas encore visible sur le staging et nécessite la publication préalable de ces commits sur la branche source puis un déploiement staging contrôlé.
+
 Le HTML Admin renvoie une CSP restrictive, HSTS, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy` et `Permissions-Policy`. Le préflight CORS avec `Authorization` et `Content-Type`, utilisés par le client Admin, accepte exactement l’origine `https://gluck-one-admin-staging.onrender.com` et retourne les méthodes attendues; une origine externe de contrôle reçoit HTTP 400 et aucun `Access-Control-Allow-Origin`. `/api/v1/admin/health` sans session répond HTTP 401.
 
 Ce contrôle prouve la disponibilité et les en-têtes des URL actuellement actives, mais n’identifie pas le commit servi. Il ne prouve donc pas que les commits locaux `e90a065` à `ecffaa1` soient déployés. Aucun accès authentifié au tableau Render n’a été obtenu et aucune modification distante n’a été faite.

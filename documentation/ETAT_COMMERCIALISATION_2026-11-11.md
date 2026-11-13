@@ -132,3 +132,11 @@ Le contrôle des surfaces de lancement confirme le nom affiché **Cime** dans An
 Les dernières harmonisations locales sont les commits `e90a065` (lien README vers le remote Cime), `f1ff67f` (espace de noms du portail `CimeDownloads` et domaine d’exemple `cime.example`) et `ea2b2d0` (nom de paquet Admin `cime-admin`). Vérification après ces changements : portail, **7 tests Python et 4 tests Node réussis**; administration, `pnpm build` réussi. Le tree local est propre. Ces commits restent uniquement locaux et n’ont pas de résultat CI distant.
 
 La session OAuth Render a expiré sans autorisation; les noms des projets/services Supabase et Render ne sont donc pas revérifiés dans cet addendum. Une requête GitHub API sans authentification a retourné 404, ce qui ne distingue pas un dépôt privé d’une URL indisponible. Le remote Git configuré localement reste `https://github.com/Gluck-side/Cime.git`; le push n’a toujours pas réussi. Aucun changement distant, déploiement ou paiement réel n’a été effectué.
+
+## Contrôle runtime du staging — 13 novembre 2026
+
+Les URL de staging encore consignées (`gluck-one-staging-j6pr.onrender.com` et `gluck-one-admin-staging.onrender.com`) répondent actuellement : API `/health` et `/ready` HTTP 200; `/ready` indique `status=ready` et `database=reachable`; Admin `/` HTTP 200. Le nom d’hôte historique reste donc visible dans les URL, même si les libellés des services avaient été renommés; aucun domaine Cime personnalisé n’est configuré dans ce dépôt.
+
+Le HTML Admin renvoie une CSP restrictive, HSTS, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy` et `Permissions-Policy`. Le préflight CORS avec `Authorization` et `Content-Type`, utilisés par le client Admin, accepte exactement l’origine `https://gluck-one-admin-staging.onrender.com` et retourne les méthodes attendues; une origine externe de contrôle reçoit HTTP 400 et aucun `Access-Control-Allow-Origin`. `/api/v1/admin/health` sans session répond HTTP 401.
+
+Ce contrôle prouve la disponibilité et les en-têtes des URL actuellement actives, mais n’identifie pas le commit servi. Il ne prouve donc pas que les commits locaux `e90a065` à `ecffaa1` soient déployés. Aucun accès authentifié au tableau Render n’a été obtenu et aucune modification distante n’a été faite.

@@ -63,7 +63,7 @@ jobs:
         working-directory: gluck_one_admin
     steps:
       - uses: actions/checkout@v6
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 11.25.0
       - uses: actions/setup-node@v6
@@ -102,7 +102,7 @@ jobs:
         working-directory: gluck_one_app
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"

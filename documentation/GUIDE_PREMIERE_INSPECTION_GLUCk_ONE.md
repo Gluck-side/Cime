@@ -1,4 +1,4 @@
-# Première inspection humaine de Cime
+# Première inspection humaine de CIME
 
 Ce guide décrit une inspection locale, sans transaction ni déploiement de production. Les limites fonctionnelles connues sont indiquées avant chaque parcours.
 

@@ -1,4 +1,4 @@
-"""Public, non-sensitive contact details for Cime assistance."""
+"""Public, non-sensitive contact details for CIME assistance."""
 
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session

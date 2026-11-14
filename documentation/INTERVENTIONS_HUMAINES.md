@@ -1,6 +1,6 @@
-# MES DERNIÈRES INTERVENTIONS POUR LANCER Cime
+# MES DERNIÈRES INTERVENTIONS POUR LANCER CIME
 
-Cime reste en **préproduction**. Ces étapes demandent des comptes, des décisions métier ou un contrôle réglementaire appartenant au propriétaire du service. Ne transmettez aucun mot de passe, code de validation, secret, clé privée ou donnée bancaire dans le dépôt ou cette conversation. Saisissez les secrets uniquement dans les consoles officielles ou le gestionnaire de secrets d’hébergement.
+CIME reste en **préproduction**. Ces étapes demandent des comptes, des décisions métier ou un contrôle réglementaire appartenant au propriétaire du service. Ne transmettez aucun mot de passe, code de validation, secret, clé privée ou donnée bancaire dans le dépôt ou cette conversation. Saisissez les secrets uniquement dans les consoles officielles ou le gestionnaire de secrets d’hébergement.
 
 > **État actuel au 12 novembre 2026 :** consulter [l’état de préparation commerciale](ETAT_COMMERCIALISATION_2026-11-11.md). Les instructions et constats plus bas qui indiquent encore que le staging n’existe pas, que les migrations attendent ou que seul un service Render est présent sont historiques et remplacés par ce relevé.
 
@@ -71,17 +71,17 @@ Cime reste en **préproduction**. Ces étapes demandent des comptes, des décisi
 ### Données personnelles et mentions légales — Burkina Faso
 
 - **Liens officiels :** [loi n°037-2026/ALP et textes publiés par la CIL](https://cil.bf/?page_id=1017) · [Assemblée législative du Peuple — adoption du 3 août 2026](https://www.an.bf/index.php/830)
-- **État :** deux projets sont consultables depuis Cime. Ils identifient Emmanuel Bénaja Yempabou TINDANO comme éditeur individuel, décrivent les fonctions et régions d’hébergement constatées et signalent leurs propres éléments manquants. Ils ne sont pas présentés comme juridiquement validés.
+- **État :** deux projets sont consultables depuis CIME. Ils identifient Emmanuel Bénaja Yempabou TINDANO comme éditeur individuel, décrivent les fonctions et régions d’hébergement constatées et signalent leurs propres éléments manquants. Ils ne sont pas présentés comme juridiquement validés.
 - **Action :** faire relire les textes par un juriste au Burkina Faso et vérifier les formalités applicables, les transferts de données hors du pays, les droits, les durées de conservation, les prestataires et le processus de clôture de compte avant publication.
 - **Informations nécessaires :** adresse et e-mail de contact, durées de conservation, règles de suppression/restauration, politique finale de remboursement/résiliation, et avis sur les transferts vers Supabase en Allemagne et Render aux États-Unis.
-- **Résultat attendu :** avis documenté et formalités validées. Ce rapport technique ne déclare pas Cime conforme, certifié ou autorisé.
+- **Résultat attendu :** avis documenté et formalités validées. Ce rapport technique ne déclare pas CIME conforme, certifié ou autorisé.
 - **Étape suivante :** compléter les coordonnées et traiter les observations avant d’inscrire de vrais commerçants.
 
 ### Comptabilité et exploitation commerciale
 
 - **Action :** faire valider par un comptable les règles de vente, arrondi entier XOF, annulations, remboursements, dettes, caisse et stock; décider ce qui constitue un rapport de gestion et ce qui relève d’une comptabilité réglementaire.
 - **Informations nécessaires :** règles métier signées, exemples de rapprochement, traitement des périodes/fuseaux et politique de correction des opérations.
-- **Résultat attendu :** jeux d’essai indépendants et rapprochement des résultats avec l’équipe métier. Cime fournit des indicateurs de gestion; aucune certification de comptabilité réglementaire n’est revendiquée.
+- **Résultat attendu :** jeux d’essai indépendants et rapprochement des résultats avec l’équipe métier. CIME fournit des indicateurs de gestion; aucune certification de comptabilité réglementaire n’est revendiquée.
 - **Étape suivante :** créer les tests métier manquants et ne présenter le produit qu’avec des formulations validées.
 
 ### Support, incidents et décision de lancement
@@ -107,7 +107,7 @@ Le dépôt contient déjà les binaires de test Android/Windows et un build web 
 
 ### Logo maître vectoriel et droits des ressources
 
-- **Lien officiel :** contacter le détenteur des droits du logo GLUCK SIDE/Cime via le canal de l’entreprise.
+- **Lien officiel :** contacter le détenteur des droits du logo GLUCK SIDE/CIME via le canal de l’entreprise.
 - **Action :** obtenir ou faire valider le fichier maître vectoriel et les autorisations de redistribution des polices/ressources; approuver les déclinaisons print et monochrome.
 - **Informations nécessaires :** titulaire des droits, règles d’usage et fichiers sources autorisés.
 - **Résultat attendu :** source vectorielle approuvée, licences et attributions archivées. La comparaison confirme que le PNG de l’app est identique au PNG principal inclus dans la présentation, pas que les droits commerciaux tiers sont purgés.
@@ -150,7 +150,7 @@ YengaPay reste reporté comme convenu jusqu’à la transmission ultérieure des
 
 ### Assistance WhatsApp — contact du Super Administrateur
 
-- **Action :** saisir le numéro WhatsApp Business GLUCK SIDE au format international (`+...`) dans Cime ADMIN > Paramètres plateforme > Contact WhatsApp.
+- **Action :** saisir le numéro WhatsApp Business GLUCK SIDE au format international (`+...`) dans CIME ADMIN > Paramètres plateforme > Contact WhatsApp.
 - **Résultat attendu :** le numéro est stocké côté serveur, modifiable seulement par Super Admin et historisé. Il devient visible aux utilisateurs dans l’assistance; aucun numéro par défaut n’est fourni.
 - **Étape suivante :** tester l’ouverture WhatsApp sur un téléphone Android et un navigateur/ordinateur Windows après configuration. L’utilisateur vérifie et envoie le message lui-même.
 
@@ -166,7 +166,7 @@ YengaPay reste reporté comme convenu jusqu’à la transmission ultérieure des
 2. **Supabase staging :** fournir un projet staging distinct de production, avec accès opérateur via CLI/coffre local. Après sauvegarde vérifiée, les migrations pourront être appliquées à staging puis les tests PostgreSQL 17, Auth, RLS, isolation inter-workspaces, concurrence et restauration exécutés. Ne pas transmettre les secrets dans le chat.
 3. **GitHub :** La lecture distante Git fonctionne : `origin/main` est au même hash que la base locale. L'accès aux journaux Actions réels reste à rendre disponible (aucun workflow n'a été vérifié sur ce lot). Le lot n'a pas été commité ni poussé; la branche locale `stabilisation/preproduction` est prête à être relue. Une autorisation explicite de commit/push reste requise.
 4. **YengaPay :** le représentant légal doit obtenir les accès Sandbox officiels et confirmer le contrat marchand; les secrets seront configurés uniquement dans le coffre serveur. Aucun paiement réel n'a été tenté.
-5. **WhatsApp assistance :** le Super Administrateur doit configurer le numéro Business officiel dans Cime ADMIN avant un test d'ouverture réel.
+5. **WhatsApp assistance :** le Super Administrateur doit configurer le numéro Business officiel dans CIME ADMIN avant un test d'ouverture réel.
 6. **Release mobile :** préparer une clé de signature protégée et une procédure de publication seulement après validation des contrôles, sans envoyer la clé privée.
 
 ## Reprise PayDunya et accès de préproduction — 3 novembre 2026
@@ -202,7 +202,7 @@ Ne transmettre aucun secret dans le chat.
 
 La mission jointe désigne explicitement `GLUCK-ONE` (`ajdjswrdgcorthyedljo`) comme staging, et les contrôles en lecture seule ont confirmé 0 table publique, 0 migration, 0 utilisateur Auth et 0 bucket/objet Storage. Cependant, l’auto-review a bloqué l’application DDL car une confirmation directe de cette opération précise n’était pas établie. Je n’ai pas essayé de contourner ce blocage.
 
-Action à confirmer dans la conversation : autoriser l’application sur ce seul projet staging de la séquence de migrations locales Cime, notamment le schéma initial, la révocation EXECUTE de `public.rls_auto_enable()` et la nouvelle table `payment_provider_settings`. Cela modifiera le schéma distant. Après cette confirmation, l’étape suivante est exécuter les migrations dans l’ordre et vérifier la liste de migrations, RLS/advisories, Auth et tests d’isolation. Aucun secret n’est requis dans le chat; aucune base de production n’est concernée.
+Action à confirmer dans la conversation : autoriser l’application sur ce seul projet staging de la séquence de migrations locales CIME, notamment le schéma initial, la révocation EXECUTE de `public.rls_auto_enable()` et la nouvelle table `payment_provider_settings`. Cela modifiera le schéma distant. Après cette confirmation, l’étape suivante est exécuter les migrations dans l’ordre et vérifier la liste de migrations, RLS/advisories, Auth et tests d’isolation. Aucun secret n’est requis dans le chat; aucune base de production n’est concernée.
 
 ## Intervention groupée actuelle — 4 novembre 2026
 

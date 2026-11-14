@@ -16,7 +16,7 @@ from app.support_routes import router as support_router
 from app.domain_routes import router as domain_router
 from app.marketplace_routes import router as marketplace_router
 
-app = FastAPI(title="Cime API", version="0.1.0")
+app = FastAPI(title="CIME API", version="0.1.0")
 app.add_middleware(CORSMiddleware, allow_origins=settings().cors_origins,
     allow_credentials=True, allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "X-Webhook-Hash"])

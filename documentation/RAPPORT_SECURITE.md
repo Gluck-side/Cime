@@ -11,7 +11,7 @@
 
 Les résultats sont ciblés sur le staging et les contrôles automatisés; ils ne constituent pas une certification générale de sécurité. Les limites documentées plus bas restent pertinentes jusqu’à leur vérification.
 
-# Rapport de sécurité — Cime
+# Rapport de sécurité — CIME
 
 **Statut : TERMINÉ PARTIELLEMENT — inspection locale réalisée, validation d'infrastructure bloquée par configuration humaine.**
 
@@ -35,7 +35,7 @@ Les résultats sont ciblés sur le staging et les contrôles automatisés; ils n
 - L'API ne dispose pas de rate limiting applicatif observé.
 - Les builds Android actuels utilisent une signature debug; ils ne sont pas aptes à la publication.
 
-Consulter `AUDIT_SECURITE_APPROFONDI.md` pour les preuves, les niveaux et les corrections recommandées. Cime n'est pas déclaré « 100 % sécurisé ».
+Consulter `AUDIT_SECURITE_APPROFONDI.md` pour les preuves, les niveaux et les corrections recommandées. CIME n'est pas déclaré « 100 % sécurisé ».
 
 ## Audit indépendant — 2 novembre 2026
 

@@ -1,4 +1,4 @@
-# Préparation PayDunya Live — Cime
+# Préparation PayDunya Live — CIME
 
 Dernière mise à jour : 10 novembre 2026
 
@@ -38,7 +38,7 @@ Le modèle Sandbox existant accepte les variables serveur suivantes, sans valeur
 
 La présence des trois identifiants ne prouve pas leur validité. L’API PayDunya documente la création et la confirmation de facture, mais aucun contrôle neutre de connexion n’est utilisé par la console. La page ne crée donc pas de facture « de test » cachée.
 
-Références officielles : [documentation PayDunya HTTP/JSON](https://developers.paydunya.com/doc/FR/http_json) et [documentation SoftPay](https://developers.paydunya.com/doc/FR/softpay). Elles distinguent les endpoints de test `/sandbox-api/v1/` et de production `/api/v1/`, ainsi que les chemins de checkout Sandbox et Live. Elles décrivent la confirmation par token, le callback IPN et les statuts fournisseur. Les moyens de paiement disponibles doivent être vérifiés dans le compte marchand; ils ne sont pas déduits du code de Cime.
+Références officielles : [documentation PayDunya HTTP/JSON](https://developers.paydunya.com/doc/FR/http_json) et [documentation SoftPay](https://developers.paydunya.com/doc/FR/softpay). Elles distinguent les endpoints de test `/sandbox-api/v1/` et de production `/api/v1/`, ainsi que les chemins de checkout Sandbox et Live. Elles décrivent la confirmation par token, le callback IPN et les statuts fournisseur. Les moyens de paiement disponibles doivent être vérifiés dans le compte marchand; ils ne sont pas déduits du code de CIME.
 
 ## Salle de Supercontrôle
 

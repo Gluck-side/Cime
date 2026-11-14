@@ -361,7 +361,7 @@ class _MarketplacePageState extends State<MarketplacePage> {
     final searchable = {'products', 'services', 'clients'}.contains(section);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Marché Cime'),
+        title: const Text('Marché CIME'),
         actions: [
           IconButton(
             onPressed: _load,
@@ -553,7 +553,7 @@ class _MarketplacePageState extends State<MarketplacePage> {
             ),
             isThreeLine: business['description'] != null,
             trailing: IconButton(
-              tooltip: 'Proposer une prestation dans Cime',
+              tooltip: 'Proposer une prestation dans CIME',
               icon: const Icon(Icons.chat_outlined),
               onPressed: () => _contactBusiness(business),
             ),

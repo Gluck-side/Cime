@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "com.gluckone" "\0"
-            VALUE "FileDescription", "Cime" "\0"
+            VALUE "FileDescription", "CIME" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "gluck_one_app" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 com.gluckone. All rights reserved." "\0"
-            VALUE "OriginalFilename", "Cime.exe" "\0"
-            VALUE "ProductName", "Cime" "\0"
+            VALUE "OriginalFilename", "CIME.exe" "\0"
+            VALUE "ProductName", "CIME" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

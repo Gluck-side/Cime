@@ -1,4 +1,4 @@
-"""Workspace-scoped operational tools for Cime business domains."""
+"""Workspace-scoped operational tools for CIME business domains."""
 from datetime import datetime, timezone
 from decimal import Decimal, ROUND_DOWN, ROUND_HALF_UP
 import uuid

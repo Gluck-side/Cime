@@ -74,6 +74,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Audit production dependencies
         run: pnpm audit --prod
+      - name: Test Admin prototype plan controls
+        run: node --test tests/prototype.test.js
       - name: TypeScript and production build
         run: pnpm run build
 

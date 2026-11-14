@@ -1,11 +1,11 @@
-# MES DERNIÈRES INTERVENTIONS POUR LANCER Cime
+# MES DERNIÈRES INTERVENTIONS POUR LANCER CIME
 
 Cette checklist regroupe les interventions du propriétaire. Aucun mot de passe, code de vérification, jeton privé ou secret ne doit être envoyé dans une conversation ou enregistré dans le dépôt. Les builds présents sont des artefacts de validation non signés pour la distribution.
 
 ## 1. GitHub — accès au dépôt et à la CI
 
 - **Plateforme :** [GitHub](https://github.com/) et [secrets GitHub Actions](https://docs.github.com/en/actions/concepts/security/secrets)
-- **Action :** ouvrir le dépôt Cime correct et confirmer l’organisation, le nom du dépôt, la branche par défaut et les règles de protection. Rétablir un checkout Git dans l’environnement de travail ou reconnecter l’intégration GitHub avec le rôle minimal nécessaire.
+- **Action :** ouvrir le dépôt CIME correct et confirmer l’organisation, le nom du dépôt, la branche par défaut et les règles de protection. Rétablir un checkout Git dans l’environnement de travail ou reconnecter l’intégration GitHub avec le rôle minimal nécessaire.
 - **Informations nécessaires :** URL du dépôt, branche cible, identité du propriétaire et personne autorisée à approuver les changements. Ne pas communiquer de PAT ou jeton en clair.
 - **Résultat attendu :** le dépôt et son remote sont vérifiables ; le workflow CI est exécuté sur une branche de travail et ses quatre jobs sont verts.
 - **Étape technique suivante :** vérifier le diff puis préparer un commit/PR. La CI utilise les secrets GitHub uniquement s’ils sont explicitement référencés dans le workflow.
@@ -20,7 +20,7 @@ Cette checklist regroupe les interventions du propriétaire. Aucun mot de passe,
 
 ## 3. Paiements et abonnements — validation commerciale
 
-- **Plateforme :** opérateurs mobile money retenus et écran admin Cime
+- **Plateforme :** opérateurs mobile money retenus et écran admin CIME
 - **Action :** publier les coordonnées officielles du bénéficiaire marchand, définir la preuve acceptable et l’équipe qui rapproche les transactions. Approuver la politique de renouvellement anticipé, prorata, changement de formule, annulation et remboursement.
 - **Informations nécessaires :** nom légal du bénéficiaire, canaux réellement acceptés, règles comptables et responsable de vérification. Ne pas envoyer de numéro bancaire ou donnée de paiement ici.
 - **Résultat attendu :** instructions affichées avant toute demande de transfert ; une procédure opérateur/admin vérifie montant, devise et référence avant approbation.
@@ -44,7 +44,7 @@ Cette checklist regroupe les interventions du propriétaire. Aucun mot de passe,
 
 ## 6. Propriétaire — décisions produit restantes
 
-- **Plateforme :** Cime, toute plateforme
+- **Plateforme :** CIME, toute plateforme
 - **Action :** tester la dictée sur les téléphones cibles et préciser les langues prises en charge ; la saisie textuelle/vocale existe déjà, mais les minutes ne sont pas mesurées et ne constituent pas un quota commercial. Nommer le responsable du support, de l’incident sécurité et de la restauration.
 - **Informations nécessaires :** appareils et langues de lancement, support publié, disponibilité souhaitée et règles de conservation/restauration des données.
 - **Résultat attendu :** fiche commerciale cohérente avec la dictée réellement disponible et procédure humaine documentée.

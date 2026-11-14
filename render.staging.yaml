@@ -1,5 +1,5 @@
-# Cime isolated staging API; keep it separate from the Cime production service.
-# Use only Cime-Staging values and confirm the existing staging Blueprint target before syncing.
+# CIME isolated staging API; keep it separate from the CIME production service.
+# Use only CIME-Staging values and confirm the existing staging Blueprint target before syncing.
 # This file intentionally does not run database migrations or enable auto-deploys.
 services:
   - type: web

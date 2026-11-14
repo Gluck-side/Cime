@@ -50,7 +50,7 @@ class SitePrelaunchTests(unittest.TestCase):
     def test_site_brand_is_the_product_and_not_a_company(self):
         homepage = (ROOT / "index.html").read_text(encoding="utf-8")
         config = json.loads((ROOT / "site-config.json").read_text(encoding="utf-8"))
-        self.assertEqual(config["brandName"], "Cime")
+        self.assertEqual(config["brandName"], "CIME")
         self.assertEqual(config["tagline"], "Gestion simple de votre activité")
         self.assertEqual(config["publisherName"], "Emmanuel Bénaja Yempabou TINDANO")
         self.assertEqual(config["publisherCapacity"], "Personne physique")
@@ -68,7 +68,7 @@ class SitePrelaunchTests(unittest.TestCase):
         admin_title = (repo / "gluck_one_admin" / "index.html").read_text(encoding="utf-8")
         admin_package_path = repo / "gluck_one_admin" / "package.json"
         admin_package = json.loads(admin_package_path.read_text(encoding="utf-8"))
-        self.assertIn("<title>Cime ADMIN</title>", admin_title)
+        self.assertIn("<title>CIME ADMIN</title>", admin_title)
         self.assertEqual(admin_package["name"], "cime-admin")
 
         android_labels_path = (
@@ -79,10 +79,10 @@ class SitePrelaunchTests(unittest.TestCase):
         ios_plist = (repo / "gluck_one_app" / "ios" / "Runner" / "Info.plist").read_text(encoding="utf-8")
         windows_cmake = (repo / "gluck_one_app" / "windows" / "CMakeLists.txt").read_text(encoding="utf-8")
         windows_resources = (repo / "gluck_one_app" / "windows" / "runner" / "Runner.rc").read_text(encoding="utf-8")
-        self.assertIn('<string name="app_name">Cime</string>', android_labels)
-        self.assertRegex(ios_plist, r"<key>CFBundleDisplayName</key>\s*<string>Cime</string>")
-        self.assertIn('set(BINARY_NAME "Cime")', windows_cmake)
-        self.assertIn('VALUE "ProductName", "Cime"', windows_resources)
+        self.assertIn('<string name="app_name">CIME</string>', android_labels)
+        self.assertRegex(ios_plist, r"<key>CFBundleDisplayName</key>\s*<string>CIME</string>")
+        self.assertIn('set(BINARY_NAME "CIME")', windows_cmake)
+        self.assertIn('VALUE "ProductName", "CIME"', windows_resources)
 
         site_downloads = (ROOT / "downloads.js").read_text(encoding="utf-8")
         site_script = (ROOT / "site.js").read_text(encoding="utf-8")

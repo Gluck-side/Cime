@@ -12,7 +12,7 @@ namespace {
 
 void RegisterAuthUrlProtocol() {
   // Scope registration to the current user; no installer or admin privileges
-  // are required for Supabase recovery links to reopen Cime.
+  // are required for Supabase recovery links to reopen CIME.
   std::vector<wchar_t> executable_path(32768);
   const DWORD path_length = GetModuleFileNameW(
       nullptr, executable_path.data(),
@@ -31,7 +31,7 @@ void RegisterAuthUrlProtocol() {
     return;
   }
 
-  constexpr wchar_t kProtocolLabel[] = L"URL:Cime authentication";
+  constexpr wchar_t kProtocolLabel[] = L"URL:CIME authentication";
   constexpr wchar_t kEmpty[] = L"";
   RegSetValueExW(scheme_key, nullptr, 0, REG_SZ,
                  reinterpret_cast<const BYTE*>(kProtocolLabel),
@@ -84,7 +84,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   FlutterWindow window(project);
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(1280, 720);
-  if (!window.Create(L"Cime", origin, size)) {
+  if (!window.Create(L"CIME", origin, size)) {
     return EXIT_FAILURE;
   }
   window.SetQuitOnClose(true);

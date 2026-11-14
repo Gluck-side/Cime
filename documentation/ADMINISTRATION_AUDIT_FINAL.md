@@ -1,4 +1,4 @@
-# Audit final — Administration Cime
+# Audit final — Administration CIME
 
 **Date : 2 novembre 2026**  
 **Périmètre :** interface React/Vite existante, routes FastAPI d’administration, modèles et tests associés. Les vérifications ont été faites sur code et environnement local. Aucun compte Supabase/YengaPay réel ni service de production n’était disponible. Aucun paiement n’a été créé.
@@ -43,7 +43,7 @@ L’administration est désormais un centre de supervision **partiel et connect�
 - Liste d’abonnements avec action de renouvellement manuel; formulaire de confirmation qui rappelle formule, durée, montant minimum et référence.
 - Consultation du journal d’administration; confirmation avant réinitialisation PIN et modification de formule.
 - Indication de l’expiration du jeton, repli vers reconnexion lors d’un 401, et refus de l’interface si le backend retourne 403.
-- Mise en page responsive pour ordinateur/mobile, réutilisant la charte vert profond/vert de Cime. Le symbole officiel existant `gluck_one_app/assets/brand_symbol.png` est repris à l’identique dans `gluck_one_admin/public/brand_symbol.png` (empreinte SHA-256 identique); il n’a pas été redessiné.
+- Mise en page responsive pour ordinateur/mobile, réutilisant la charte vert profond/vert de CIME. Le symbole officiel existant `gluck_one_app/assets/brand_symbol.png` est repris à l’identique dans `gluck_one_admin/public/brand_symbol.png` (empreinte SHA-256 identique); il n’a pas été redessiné.
 
 ## Sécurité et authentification
 
@@ -64,7 +64,7 @@ L’administration est désormais un centre de supervision **partiel et connect�
 
 | Intégration | État observé localement | Ce que la page peut vérifier | Action encore nécessaire |
 |---|---|---|---|
-| Backend Cime | Code local présent; aucun serveur en écoute lors du contrôle préalable | Après démarrage du service, réponse de l’API Admin et requête DB `SELECT 1` | Déployer/configurer l’instance; refaire le test sur l’environnement cible. |
+| Backend CIME | Code local présent; aucun serveur en écoute lors du contrôle préalable | Après démarrage du service, réponse de l’API Admin et requête DB `SELECT 1` | Déployer/configurer l’instance; refaire le test sur l’environnement cible. |
 | Base de données | SQLite configurée pour le contexte local; l’API test s’exécute sur SQLite isolée | Requête `SELECT 1` de l’instance qui traite la requête | Configurer PostgreSQL/Supabase préproduction et valider migrations, rôles et isolation. |
 | Supabase Auth | **NON CONFIGURÉ localement** : URL modèle; aucune disponibilité distante mesurée | GET JWKS public après configuration d’une URL réelle | Projet Supabase, auth, URL/issuer, politiques de session et tests deux comptes. |
 | YengaPay | **NON CONFIGURÉ localement** : URL sandbox par défaut; clé, group ID, project ID et secret webhook absents | GET documenté de lecture du projet, sans paiement, lorsque des identifiants côté serveur existent | Compte sandbox, clés déposées dans un coffre d’hébergement, puis vérification réelle par un administrateur autorisé. |

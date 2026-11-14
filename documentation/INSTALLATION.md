@@ -11,7 +11,7 @@ uvicorn app.main:app --reload
 
 La documentation interactive est disponible sur `http://127.0.0.1:8000/docs`. Ne publiez pas cette configuration SQLite en production. Appliquer les migrations PostgreSQL décrites dans `database/migrations/README.md` avant de connecter Supabase.
 
-## Cime ADMIN
+## CIME ADMIN
 
 Prérequis : Node.js 20.19+ ou 22.12+ et pnpm/npm. Copier `gluck_one_admin/.env.example` en `.env`, régler `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` et `VITE_API_BASE_URL`, puis exécuter `pnpm install`, `pnpm dev`. La version de production est créée avec `pnpm build`. Créer d’abord le profil d’administrateur via une procédure Supabase contrôlée; ne jamais attribuer un rôle depuis le navigateur.
 

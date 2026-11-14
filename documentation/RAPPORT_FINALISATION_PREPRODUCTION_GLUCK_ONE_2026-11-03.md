@@ -1,4 +1,4 @@
-# Rapport de finalisation de la préproduction Cime
+# Rapport de finalisation de la préproduction CIME
 
 **Date : 3 novembre 2026 — branche `stabilisation/preproduction` — commit contrôlé `43052703247c5f1717d8e9423e50789860a3ec8e`.**
 PR [#1 vers main](https://github.com/Gluck-side/GLUCK-ONE/pull/1) ouverte, non fusionnée.
@@ -49,7 +49,7 @@ Aucune migration distante, modification de production, paiement réel, déploiem
 
 ## Résultat du smoke test Android — 3 novembre 2026
 
-ADB disponible; AVD Medium Phone API 37 démarré, APK installé, activité Cime au premier plan, processus actif et aucun FATAL EXCEPTION. L’émulateur a ensuite été arrêté sans effacer ses données. Ce contrôle de démarrage ne valide pas la connexion, les workspaces, les paiements ou la synchronisation distante.
+ADB disponible; AVD Medium Phone API 37 démarré, APK installé, activité CIME au premier plan, processus actif et aucun FATAL EXCEPTION. L’émulateur a ensuite été arrêté sans effacer ses données. Ce contrôle de démarrage ne valide pas la connexion, les workspaces, les paiements ou la synchronisation distante.
 
 ## Complément du centre Super Administrateur — 3 novembre 2026
 

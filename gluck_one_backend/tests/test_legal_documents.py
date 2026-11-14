@@ -14,7 +14,7 @@ def test_legal_documents_are_publicly_readable_but_only_super_admin_can_edit(cli
         "content": None, "updated_at": None,
     }
 
-    content = ("Conditions d’utilisation Cime. " + ("Texte juridique détaillé. " * 8)).strip()
+    content = ("Conditions d’utilisation CIME. " + ("Texte juridique détaillé. " * 8)).strip()
     payload = {"title": "Conditions d’utilisation", "content": content}
     denied = client.put("/api/v1/admin/legal-documents/terms", json=payload)
     assert denied.status_code == 403

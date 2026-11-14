@@ -1,6 +1,6 @@
 # Rapport de stabilisation, paiement et préparation de préproduction
 
-**Projet :** Cime
+**Projet :** CIME
 **Date du contrôle :** 3 novembre 2026
 **Branche locale :** `stabilisation/preproduction`
 **Commit de base :** `e114ee8cf241ab4c16c44ee3d8d20c6528055e74`

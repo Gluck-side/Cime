@@ -15,10 +15,10 @@ class AppLocalizationsPt extends AppLocalizations {
   String get home => 'Início';
 
   @override
-  String get quickEntry => 'Entrada rápida';
+  String get quickEntry => 'VIGIE';
 
   @override
-  String get quickEntryAction => 'Descreva ou dite uma operação';
+  String get quickEntryAction => 'Descreva ou dite uma operação para VIGIE';
 
   @override
   String get marketplace => 'Mercado';
@@ -67,7 +67,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get language => 'Idioma';
 
   @override
-  String get chooseLanguage => 'Escolha o idioma do Cime.';
+  String get chooseLanguage => 'Escolha o idioma do CIME.';
 
   @override
   String get languageSaveFailed =>
@@ -78,7 +78,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get chooseTheme =>
-      'Escolha a aparência do Cime. “Sistema” segue o modo claro ou escuro do seu telefone ou computador.';
+      'Escolha a aparência do CIME. “Sistema” segue o modo claro ou escuro do seu telefone ou computador.';
 
   @override
   String get themeSystem => 'Conforme o dispositivo';
@@ -118,7 +118,7 @@ class AppLocalizationsPt extends AppLocalizations {
       'Conta criada. Confirme seu e-mail antes de entrar.';
 
   @override
-  String get accountCreatedWelcome => 'Conta criada. Boas-vindas ao Cime.';
+  String get accountCreatedWelcome => 'Conta criada. Boas-vindas ao CIME.';
 
   @override
   String get products => 'Produtos';
@@ -433,7 +433,7 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
-  String get backendNotConfigured => 'Cime não está configurado';
+  String get backendNotConfigured => 'CIME não está configurado';
 
   @override
   String get environmentServicesMissing =>
@@ -557,7 +557,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get manualPaymentInstruction =>
-      'Solicitação de pagamento manual: transfira somente após confirmar os dados oficiais do comerciante Cime. Depois, informe a referência para verificação do administrador.';
+      'Solicitação de pagamento manual: transfira somente após confirmar os dados oficiais do comerciante CIME. Depois, informe a referência para verificação do administrador.';
 
   @override
   String get plan => 'Plano';
@@ -606,7 +606,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String manualPaymentConfirmation(String amount, String months, String plan) {
-    return 'Confirma o pagamento de $amount FCFA por $plan ($months meses)? Confira os dados do comerciante Cime antes de transferir. A solicitação ficará aguardando verificação.';
+    return 'Confirma o pagamento de $amount FCFA por $plan ($months meses)? Confira os dados do comerciante CIME antes de transferir. A solicitação ficará aguardando verificação.';
   }
 
   @override
@@ -614,7 +614,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String sandboxConfirmation(String amount, String months, String plan) {
-    return 'Será criada uma solicitação Sandbox de $amount FCFA · $plan · $months meses. Voltar do PayDunya não ativa a assinatura; o Cime verificará o estado no servidor.';
+    return 'Será criada uma solicitação Sandbox de $amount FCFA · $plan · $months meses. Voltar do PayDunya não ativa a assinatura; o CIME verificará o estado no servidor.';
   }
 
   @override
@@ -750,7 +750,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get phoneMustBeVerified =>
-      'O número já precisa estar verificado na sua conta Cime.';
+      'O número já precisa estar verificado na sua conta CIME.';
 
   @override
   String get verifiedWhatsappNumber => 'Número do WhatsApp verificado';
@@ -854,7 +854,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get supportMessageWillNotSend =>
-      'A mensagem é preparada e continua editável. O Cime não a envia: o WhatsApp só abre após sua ação e você escolhe se deseja enviá-la.';
+      'A mensagem é preparada e continua editável. O CIME não a envia: o WhatsApp só abre após sua ação e você escolhe se deseja enviá-la.';
 
   @override
   String get contactAdminWhatsapp =>

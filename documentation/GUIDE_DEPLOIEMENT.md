@@ -4,7 +4,7 @@
 
 Déployer FastAPI derrière HTTPS, sur un service compatible ASGI, avec PostgreSQL. Fournir les variables `.env` par le gestionnaire de secrets de l’hébergeur et définir des origines CORS précises. Appliquer les migrations Alembic/PostgreSQL avant ouverture du service. SQLite est réservé aux tests locaux. Mettre en place des sauvegardes et vérifier une restauration avant la mise en service.
 
-## Cime ADMIN
+## CIME ADMIN
 
 Copier `gluck_one_admin/.env.example` en `.env`, régler les variables `VITE_*`, puis exécuter `pnpm install` et `pnpm build`. Publier `gluck_one_admin/dist/` sur un hébergement statique HTTPS. Les valeurs VITE sont publiques; ne jamais y placer de secret.
 

@@ -1,6 +1,6 @@
 const defaultAuthEmailDomain = 'auth.gluck.local';
 
-/// Resolve the Supabase email used by Cime's password login.
+/// Resolve the Supabase email used by CIME's password login.
 ///
 /// New accounts must use a real email because Supabase confirmation and
 /// recovery links cannot be delivered to the legacy synthetic phone alias.

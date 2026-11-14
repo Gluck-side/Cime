@@ -9,13 +9,13 @@
 	<key>CFBundleIconFile</key>
 	<string></string>
 	<key>CFBundleDisplayName</key>
-	<string>GLUCK ONE</string>
+	<string>CIME</string>
 	<key>CFBundleIdentifier</key>
 	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>GLUCK ONE</string>
+	<string>CIME</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Le microphone sert à dicter les opérations de votre commerce.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

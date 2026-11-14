@@ -80,8 +80,8 @@ Future<Uint8List> buildDailySummaryPdf(
   final reportDate = (generatedAt ?? DateTime.now()).toUtc();
   final pdf = pw.Document(
     theme: await _loadPdfTheme(),
-    title: 'GLUCK ONE - Rapport journalier',
-    author: 'GLUCK ONE',
+    title: 'CIME - Rapport journalier',
+    author: 'CIME',
     subject: 'Résumé journalier de gestion',
   );
   const brand = PdfColor(0.02, 0.30, 0.24);
@@ -101,7 +101,7 @@ Future<Uint8List> buildDailySummaryPdf(
           mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
           children: [
             pw.Text(
-              'GLUCK ONE',
+              'CIME',
               style: pw.TextStyle(
                 color: brand,
                 fontSize: 12,
@@ -226,8 +226,8 @@ Future<Uint8List> buildPeriodReportPdf(
   final generated = (generatedAt ?? DateTime.now()).toUtc();
   final pdf = pw.Document(
     theme: await _loadPdfTheme(),
-    title: 'GLUCK ONE - Rapport de gestion détaillé',
-    author: 'GLUCK ONE',
+    title: 'CIME - Rapport de gestion détaillé',
+    author: 'CIME',
     subject: 'Rapport de gestion par période',
   );
   const brand = PdfColor(0.02, 0.30, 0.24);
@@ -247,7 +247,7 @@ Future<Uint8List> buildPeriodReportPdf(
           mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
           children: [
             pw.Text(
-              'GLUCK ONE',
+              'CIME',
               style: pw.TextStyle(
                 color: brand,
                 fontSize: 12,
@@ -485,11 +485,11 @@ String dailySummaryPdfFileName(DateTime date) {
   final value = date.toUtc();
   final month = value.month.toString().padLeft(2, '0');
   final day = value.day.toString().padLeft(2, '0');
-  return 'gluck-one-rapport-${value.year}-$month-$day.pdf';
+  return 'cime-rapport-${value.year}-$month-$day.pdf';
 }
 
 String periodReportPdfFileName(DateTime startDate, DateTime endDate) =>
-    'gluck-one-rapport-${_dateStamp(startDate)}-${_dateStamp(endDate)}.pdf';
+    'cime-rapport-${_dateStamp(startDate)}-${_dateStamp(endDate)}.pdf';
 
 String _dateStamp(DateTime date) {
   final value = date.toUtc();

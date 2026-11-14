@@ -1,5 +1,5 @@
-# Cime isolated staging service.
-# Create this Blueprint as a NEW service and provide only Cime-Staging values.
+# CIME isolated staging API; keep it separate from the CIME production service.
+# Use only CIME-Staging values and confirm the existing staging Blueprint target before syncing.
 # This file intentionally does not run database migrations or enable auto-deploys.
 services:
   - type: web
@@ -8,9 +8,9 @@ services:
     region: frankfurt
     plan: free
     rootDir: gluck_one_backend
-    buildCommand: pip install -r requirements.txt
+    buildCommand: pip install --require-hashes -r requirements.lock
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
-    healthCheckPath: /health
+    healthCheckPath: /ready
     autoDeployTrigger: "off"
     envVars:
       - key: APP_ENV
@@ -35,3 +35,5 @@ services:
         value: https://api.sandbox.yengapay.com/api/v1
       - key: PAYDUNYA_MODE
         value: test
+      - key: PAYDUNYA_LIVE_ENABLED
+        value: "false"

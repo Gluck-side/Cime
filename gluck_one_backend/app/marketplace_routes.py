@@ -22,7 +22,7 @@ from app.workspace_routes import (
 )
 
 
-router = APIRouter(prefix="/api/v1/marketplace", tags=["marché GLUCK ONE"])
+router = APIRouter(prefix="/api/v1/marketplace", tags=["marché CIME"])
 
 
 def _require_business_workspace(workspace: ActiveWorkspace, db: Session) -> None:

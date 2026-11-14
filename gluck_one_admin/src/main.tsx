@@ -22,6 +22,7 @@ type Integration = {id:string;name:string;configured:boolean;status:string;confi
 type Health = {status:string;version:string;checked_at:string;services:{backend:{status:string;checked_at:string};database:{status:string;checked_at:string}}};
 type CheckResult = {service:string;status:string;checked_at:string;message:string};
 type PaymentProvider = {provider:string;active_provider:string|null;enabled_for_new_payments:boolean;environment:string;currency:string;credentials_configured:boolean;live_mode_supported:boolean;live_mode_enabled:boolean;live_credentials_configured:boolean;live_mode_block_reason:string|null;callback_configuration:{ipn_https_configured:boolean;return_https_configured:boolean;cancel_https_configured:boolean;public_reachability_verified:boolean};payment_counts:{total:number;pending:number;verified:number;rejected:number};last_verified_payment_at:string|null;last_authenticated_ipn_at:string|null;connection_status:string;last_checked_at:string|null;configuration_source:string;payment_methods_status:string;payment_methods_message:string;legacy_providers:{provider:string;new_payments_enabled:boolean;purpose:string}[];updated_at:string|null;updated_by:string|null};
+type LegalDocument = {kind:'terms'|'privacy';title:string;content:string|null;updated_at:string|null};
 type ReadinessStatus = 'VALIDÉ'|'AVERTISSEMENT'|'BLOQUÉ'|'NON VÉRIFIÉ';
 type Tab = 'overview'|'launch'|'integrations'|'payment_configuration'|'subscriptions'|'plans'|'users'|'workspaces'|'payments'|'audit'|'platform';
 const PAYMENT_PAGE_SIZE = 50;
@@ -44,6 +45,7 @@ function App() {
   const [users, setUsers] = useState<User[]>([]);
   const [adminProfile, setAdminProfile] = useState<AdminProfile|null>(null);
   const [supportNumber, setSupportNumber] = useState('');
+  const [legalDocuments, setLegalDocuments] = useState<LegalDocument[]>([]);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [payments, setPayments] = useState<Payment[]>([]);
   const [paymentOffset, setPaymentOffset] = useState(0);
@@ -117,6 +119,7 @@ function App() {
         add('Formules','/admin/plans',setPlans);
         add('Profil administrateur','/me',setAdminProfile);
         add<{configured:boolean;whatsapp_number:string|null}>('Contact assistance','/admin/support/contact',value=>setSupportNumber(value.whatsapp_number||''));
+        add<{documents:LegalDocument[]}>('Documents juridiques','/admin/legal-documents',value=>setLegalDocuments(value.documents));
         add('Configuration des paiements','/admin/payment-provider',setPaymentProvider);
         break;
       case 'integrations':
@@ -160,6 +163,7 @@ function App() {
       case 'platform':
         add('Profil administrateur','/me',setAdminProfile);
         add<{configured:boolean;whatsapp_number:string|null}>('Contact assistance','/admin/support/contact',value=>setSupportNumber(value.whatsapp_number||''));
+        add<{documents:LegalDocument[]}>('Documents juridiques','/admin/legal-documents',value=>setLegalDocuments(value.documents));
         break;
     }
     const results = await Promise.allSettled(jobs.map(job=>job.promise));
@@ -232,6 +236,22 @@ function App() {
       setSupportNumber(result.whatsapp_number||'');
       setNotice(result.configured?'Contact WhatsApp enregistré et journalisé.':'Contact WhatsApp supprimé.');
       await refresh();
+    } catch(error) { setNotice(String(error)); }
+  }
+  async function saveLegalDocument(document:LegalDocument) {
+    if (adminProfile?.role!=='super_admin') {
+      setNotice('La modification des documents juridiques est réservée au Super Administrateur.'); return;
+    }
+    if (!document.content?.trim()) {
+      setNotice('Ajoutez le texte complet du document avant de le publier.'); return;
+    }
+    if (!window.confirm(`Publier immédiatement « ${document.title} » pour tous les utilisateurs ? Vérifiez les coordonnées et les champs à compléter avant publication. La version précédente restera dans le journal administrateur.`)) return;
+    try {
+      const saved = await request<LegalDocument>(`/admin/legal-documents/${document.kind}`,{
+        method:'PUT',body:JSON.stringify({title:document.title,content:document.content}),
+      });
+      setLegalDocuments(previous=>previous.map(item=>item.kind===saved.kind?saved:item));
+      setNotice(`${saved.title} enregistré et journalisé.`);
     } catch(error) { setNotice(String(error)); }
   }
   async function checkService(service:string) {
@@ -332,9 +352,9 @@ function App() {
   }
   const sessionExpiry = useMemo(()=>session?.expires_at ? new Date(session.expires_at*1000).toLocaleString('fr-FR') : '—',[session]);
 
-  if (!configured) return <main className="setup"><h1>GLUCK ONE <b>ADMIN</b></h1><p>Configurez l’URL Supabase, la clé publique et l’URL API dans le fichier local <code>.env</code>, puis redémarrez l’interface.</p><p>Aucune clé secrète ne doit être placée dans le frontend.</p></main>;
+  if (!configured) return <main className="setup"><img className="brand-mark" src="/brand_symbol.png" alt="Logo CIME"/><h1>CIME <b>ADMIN</b></h1><p>Configurez les accès de l’environnement autorisé pour ouvrir la vraie console.</p><p>Aucune clé secrète ne doit être placée dans le frontend.</p><a className="prototype-entry" href="/prototype.html">Ouvrir le prototype de présentation</a></main>;
   if (!session || accessDenied) return <main className="login"><section className="login-card">
-    <img className="brand-mark" src="/brand_symbol.png" alt="Logo GLUCK ONE"/><h1>GLUCK ONE <b>ADMIN</b></h1>
+    <img className="brand-mark" src="/brand_symbol.png" alt="Logo CIME"/><h1>CIME <b>ADMIN</b></h1>
     <p>{accessDenied?'Accès refusé : rôle administrateur requis.':'Console d’administration sécurisée'}</p>
     {accessDenied ? <button onClick={()=>{void supabase!.auth.signOut();setAccessDenied(false);}}>Changer de compte</button> : <form onSubmit={login}>
       <label>Adresse e-mail<input type="email" autoComplete="username" value={email} onChange={e=>setEmail(e.target.value)} required/></label>
@@ -342,6 +362,7 @@ function App() {
       <button disabled={busy}>{busy?'Connexion…':'Se connecter'}</button>
     </form>}
     {notice&&<p className="notice">{notice}</p>}
+    <a className="prototype-entry" href="/prototype.html">Explorer le prototype de la salle de contrôle</a>
   </section></main>;
 
   const tabs:{id:Tab;label:string;icon:string}[] = [
@@ -353,13 +374,13 @@ function App() {
   ];
   const titles:Record<Tab,string> = {overview:'Vue générale',launch:'Préparation au lancement',integrations:'Intégrations et services',payment_configuration:'Configuration des paiements',subscriptions:'Abonnements',plans:'Formules et quotas',users:'Comptes utilisateurs',workspaces:'Entreprises et équipes',payments:'Historique des paiements',audit:'Journal des actions',platform:'Paramètres plateforme'};
   return <div className="layout">
-    <aside><div className="brand"><img className="brand-mark" src="/brand_symbol.png" alt=""/><strong>GLUCK ONE<br/><small>CENTRE DE PILOTAGE</small></strong></div>
+    <aside><div className="brand"><img className="brand-mark" src="/brand_symbol.png" alt=""/><strong>CIME<br/><small>CENTRE DE PILOTAGE</small></strong></div>
       <nav>{tabs.map(item=><button className={tab===item.id?'selected':''} onClick={()=>setTab(item.id)} key={item.id}><span className="nav-icon">{item.icon}</span>{item.label}</button>)}</nav>
       <div className="session-card"><span className="eyebrow">SESSION ADMIN</span><strong>{session.user.email||'Compte authentifié'}</strong><small>Expiration du jeton<br/>{sessionExpiry}</small></div>
       <button className="signout" onClick={()=>void supabase!.auth.signOut()}>Déconnexion</button>
     </aside>
     <main className="content">
-      <header><div><span className="eyebrow">ESPACE SÉCURISÉ · {health?.status==='healthy'?'API DISPONIBLE':'ÉTAT API À VÉRIFIER'}</span><h1>{titles[tab]}</h1><p className="subheading">Administration des services GLUCK ONE</p></div><button className="quiet" disabled={busy} onClick={()=>void refresh()}>{busy?'Actualisation…':'Actualiser les données'}</button></header>
+      <header><div><span className="eyebrow">ESPACE SÉCURISÉ · {health?.status==='healthy'?'API DISPONIBLE':'ÉTAT API À VÉRIFIER'}</span><h1>{titles[tab]}</h1><p className="subheading">Administration des services CIME</p></div><button className="quiet" disabled={busy} onClick={()=>void refresh()}>{busy?'Actualisation…':'Actualiser les données'}</button></header>
       {notice&&<div className="notice" role="status"><span>{notice}</span><button onClick={()=>setNotice('')}>×</button></div>}
       {busy&&<section className="panel" role="status" aria-live="polite">Chargement des données de {titles[tab]}…</section>}
       <div hidden={busy}>
@@ -380,7 +401,7 @@ function App() {
           <p className="muted">La santé API et les paramètres ne suffisent pas à prouver les migrations, l’isolation, les paiements, les sauvegardes ou les builds. Consultez les preuves disponibles et les blocages.</p>
         </section>
       </>}
-      {tab==='launch'&&<LaunchReadiness health={health} integrations={integrations} paymentProvider={paymentProvider} plans={plans} adminProfile={adminProfile} supportNumber={supportNumber} checks={checks}/>}
+      {tab==='launch'&&<LaunchReadiness health={health} integrations={integrations} paymentProvider={paymentProvider} plans={plans} adminProfile={adminProfile} supportNumber={supportNumber} legalDocuments={legalDocuments} checks={checks}/>}
       {tab==='integrations'&&<>
         <section className="panel info-panel"><h2>Secrets et configuration</h2><p>Les clés API et secrets ne sont ni envoyés à cette page ni stockés dans ses données. Le backend les lit depuis ses variables d’environnement. Aucun gestionnaire de secrets n’est relié à cette console; les modifier exige l’accès sécurisé à l’hébergement.</p></section>
         <div className="integration-grid">{integrations.map(item=><IntegrationCard key={item.id} item={item} result={checks[item.id]} checking={checking===item.id} onCheck={()=>void checkService(item.id)}/>)}</div>
@@ -426,7 +447,7 @@ function App() {
         {paymentHasMore&&<button className="quiet" disabled={busy} onClick={()=>void loadMorePayments()}>{busy?'Chargement…':'Charger les paiements suivants'}</button>}
       </section>}
       {tab==='audit'&&<section className="panel table-wrap"><p className="muted">Journal backend des actions enregistrées. Les changements de quotas montrent les valeurs avant/après, l’auteur, la date et la formule.</p><table><thead><tr><th>Date</th><th>Administrateur</th><th>Action</th><th>Cible / formule</th><th>Justification</th><th>Valeurs</th></tr></thead><tbody>{audit.map(entry=><tr key={entry.id}><td>{formatDate(entry.created_at)}</td><td>{entry.actor_name||entry.actor_id||'système'}</td><td><code>{entry.action}</code></td><td>{entry.target_id}</td><td className="justification">{entry.justification}</td><td><code>{JSON.stringify({avant:entry.old_value,apres:entry.new_value})}</code></td></tr>)}</tbody></table>{audit.length===0&&<Empty>Aucune entrée de journal.</Empty>}</section>}
-      {tab==='platform'&&<><section className="panel"><span className="eyebrow">ASSISTANCE</span><h2>Contact WhatsApp Business</h2><p>Ce numéro est public aux utilisateurs de GLUCK ONE. Aucun numéro par défaut n’est fourni. Utilisez le format international E.164.</p>{adminProfile?.role==='super_admin'?<form onSubmit={saveSupportContact}><label>Numéro WhatsApp<input type="tel" inputMode="tel" placeholder="+226XXXXXXXX" pattern="[+][1-9][0-9]{7,14}" value={supportNumber} onChange={event=>setSupportNumber(event.target.value)} aria-describedby="support-number-help"/></label><small id="support-number-help">+ puis le code pays et le numéro, sans espaces ni tirets. Laisser vide pour désactiver le contact.</small><button type="submit">Enregistrer le contact</button></form>:<p><strong>{supportNumber||'Aucun numéro configuré'}</strong><br/>Modification réservée au Super Administrateur.</p>}</section><section className="panel"><h2>Historique de configuration</h2><p>Les modifications sont journalisées avec le numéro précédent, le nouveau numéro, l’administrateur et la date.</p><button className="quiet" onClick={()=>setTab('audit')}>Consulter le journal</button></section></>}
+      {tab==='platform'&&<><section className="panel"><span className="eyebrow">ASSISTANCE</span><h2>Contact WhatsApp Business</h2><p>Ce numéro est public aux utilisateurs de CIME. Aucun numéro par défaut n’est fourni. Utilisez le format international E.164.</p>{adminProfile?.role==='super_admin'?<form onSubmit={saveSupportContact}><label>Numéro WhatsApp<input type="tel" inputMode="tel" placeholder="+226XXXXXXXX" pattern="[+][1-9][0-9]{7,14}" value={supportNumber} onChange={event=>setSupportNumber(event.target.value)} aria-describedby="support-number-help"/></label><small id="support-number-help">+ puis le code pays et le numéro, sans espaces ni tirets. Laisser vide pour désactiver le contact.</small><button type="submit">Enregistrer le contact</button></form>:<p><strong>{supportNumber||'Aucun numéro configuré'}</strong><br/>Modification réservée au Super Administrateur.</p>}</section><section className="panel"><span className="eyebrow">DOCUMENTS PUBLICS</span><h2>Conditions d’utilisation et confidentialité</h2><p>Le texte publié est affiché dans l’application. Chaque modification est conservée dans le journal administrateur. Remplacez le texte complet et faites valider les mentions juridiques avant le pilote payant.</p>{legalDocuments.map(document=><form className="legal-editor" key={document.kind} onSubmit={event=>{event.preventDefault();void saveLegalDocument(document);}}><label>{document.title}<textarea value={document.content||''} maxLength={30000} minLength={100} rows={14} placeholder="Collez ou rédigez ici le texte complet destiné aux utilisateurs." onChange={event=>setLegalDocuments(previous=>previous.map(item=>item.kind===document.kind?{...item,content:event.target.value}:item))} required/></label><small>{document.content?.length||0}/30 000 caractères{document.updated_at?` · Dernière mise à jour ${formatDate(document.updated_at)}`:' · Aucune version serveur enregistrée'}</small>{adminProfile?.role==='super_admin'?<button type="submit">Publier « {document.title} »</button>:<p className="muted">Modification réservée au Super Administrateur.</p>}</form>)}</section><section className="panel"><h2>Historique de configuration</h2><p>Les changements de documents et de paramètres sont journalisés avec leurs valeurs avant/après, l’administrateur et la date.</p><button className="quiet" onClick={()=>setTab('audit')}>Consulter le journal</button></section></>}
       </div>
     </main>
     {(paymentDetailBusy||paymentDetail)&&<div className="modal-backdrop" role="presentation" onClick={event=>{if(event.target===event.currentTarget){setPaymentDetail(null);setPaymentDetailBusy(false);}}}><section className="modal payment-detail-modal" role="dialog" aria-modal="true" aria-labelledby="payment-detail-title"><button className="modal-close" aria-label="Fermer" onClick={()=>{setPaymentDetail(null);setPaymentDetailBusy(false);}}>×</button><span className="eyebrow">TRANSACTION · DONNÉES BACKEND</span><h2 id="payment-detail-title">Détail du paiement</h2>{paymentDetailBusy?<p role="status">Chargement du détail…</p>:paymentDetail&&<><div className="payment-detail-grid"><div><small>Référence</small><strong>{paymentDetail.reference}</strong></div><div><small>Prestataire</small><strong>{paymentDetail.payment_method}</strong></div><div><small>Statut enregistré</small><StatusBadge value={paymentDetail.status}/></div><div><small>Montant</small><strong>{paymentDetail.amount.toLocaleString('fr-FR')} {paymentDetail.currency}</strong></div><div><small>Formule</small><strong>{paymentDetail.plan_code||'—'} · {paymentDetail.months} mois</strong></div><div><small>Créé le</small><strong>{formatDate(paymentDetail.created_at)}</strong></div><div><small>Client</small><strong>{paymentDetail.customer.name||paymentDetail.customer.phone_number||paymentDetail.customer.id}</strong></div><div><small>Espace</small><strong>{paymentDetail.workspace?.name||'Aucun espace rattaché'}</strong></div><div><small>Identifiant prestataire</small><strong>{paymentDetail.provider_transaction_id||'Non disponible'}</strong></div><div><small>Abonnement lié</small><strong>{paymentDetail.subscription_id||'Non activé'}</strong></div></div><h3>Événements d’audit enregistrés</h3>{paymentDetail.audit_events.length?<ul className="payment-audit-events">{paymentDetail.audit_events.map((entry,index)=><li key={`${entry.action}-${entry.created_at}-${index}`}><strong>{entry.action}</strong><small>{formatDate(entry.created_at)} · {entry.actor_id||'service webhook'}</small><p>{entry.justification}</p></li>)}</ul>:<p className="muted">Aucun événement d’audit associé à cette transaction.</p>}<p className="muted">Le backend ne conserve pas un historique complet des notifications PayDunya anciennes. Seules les notifications authentifiées reçues après déploiement de la journalisation apparaîtront ici. Aucun lien de paiement ni secret n’est exposé.</p></>}</section></div>}
@@ -456,14 +477,16 @@ function planAmount(plan:Plan,months:number) {
 }
 function emptyPlan():Plan { return {code:'',label:'',description:'',monthly_price:0,billing_period:'monthly',period_months:1,sort_order:100,promo_price:null,promo_starts_at:null,promo_ends_at:null,archived:false,max_products:0,max_operations_month:0,max_open_credits:0,history_days:0,voice_minutes:0,max_members:null,owner_counts_toward_member_limit:null,features:{},active:true}; }
 function statusLabel(status:string,configured:boolean) { if(status==='reachable')return 'Connexion vérifiée';if(status==='configured_not_checked')return 'Configuré · à tester';if(status==='missing_configuration')return 'Configuration absente';if(status==='not_implemented')return 'Non intégré';if(status==='not_configured')return 'Non configuré';return configured?'Configuré':'Indisponible'; }
-function LaunchReadiness({health,integrations,paymentProvider,plans,adminProfile,supportNumber,checks}:{health:Health|null;integrations:Integration[];paymentProvider:PaymentProvider|null;plans:Plan[];adminProfile:AdminProfile|null;supportNumber:string;checks:Record<string,CheckResult>}) {
+function LaunchReadiness({health,integrations,paymentProvider,plans,adminProfile,supportNumber,legalDocuments,checks}:{health:Health|null;integrations:Integration[];paymentProvider:PaymentProvider|null;plans:Plan[];adminProfile:AdminProfile|null;supportNumber:string;legalDocuments:LegalDocument[];checks:Record<string,CheckResult>}) {
   const databaseHealthy=health?.status==='healthy'&&health.services.backend.status==='healthy'&&health.services.database.status==='healthy';
+  const legalDocumentsPublished=legalDocuments.length===2&&legalDocuments.every(document=>Boolean(document.updated_at&&document.content&&document.content.trim().length>=100));
   const paymentMode=paymentProvider?.environment?.toLowerCase()||'';
   const sandboxMode=paymentMode.includes('sandbox')||paymentMode.includes('test');
   const rows:{title:string;status:ReadinessStatus;risk:string;detail:string;action:string;checkedAt?:string;source:string}[]=[
     {title:'Backend et base configurée',status:!health?'NON VÉRIFIÉ':databaseHealthy?'VALIDÉ':'BLOQUÉ',risk:'CRITIQUE',detail:health?`Contrôle de disponibilité API et requête DB · ${health.version}`:'Le point de santé n’a pas répondu dans cette session.',action:'Actualiser le point de santé; en cas d’échec, corriger la connexion du backend.',checkedAt:health?.checked_at,source:'Contrôle live /admin/health'},
     {title:'Session et rôle administrateur',status:adminProfile?.role==='super_admin'?'AVERTISSEMENT':'BLOQUÉ',risk:'ÉLEVÉ',detail:adminProfile?`Session autorisée pour le rôle ${adminProfile.role}; le refus d’un compte ordinaire n’est pas exécuté par ce tableau.`:'Profil administrateur non chargé.',action:'Effectuer les tests positifs et négatifs de contrôle des routes sur l’environnement cible.',source:'Session et profil de la console'},
-    {title:'Historique des migrations staging',status:'BLOQUÉ',risk:'CRITIQUE',detail:'Dernier audit : les versions du ledger distant ne correspondent pas aux versions des fichiers locaux. Aucune réparation SQL manuelle n’est utilisée.',action:'Authentifier le CLI officiel, puis comparer et aligner avec `supabase migration repair` avant tout db push.',checkedAt:'2026-11-04',source:'Audit staging; état non relu automatiquement par la console'},
+    {title:'Historique des migrations staging',status:'NON VÉRIFIÉ',risk:'CRITIQUE',detail:'Lecture externe du 14 novembre : les 17 migrations présentes localement apparaissent dans le ledger staging. Cette console ne relit pas le ledger en direct et ne confirme ni les politiques RLS effectives ni le schéma complet.',action:'Relire le ledger sur le commit candidat, puis tester Auth, RLS et les parcours sur des comptes de test avant toute qualification.',checkedAt:'2026-11-14',source:'Observation Supabase staging en lecture seule; historique ponctuel, pas un contrôle live'},
+    {title:'Conditions d’utilisation et confidentialité',status:legalDocumentsPublished?'AVERTISSEMENT':legalDocuments.length===2?'BLOQUÉ':'NON VÉRIFIÉ',risk:'CRITIQUE',detail:legalDocumentsPublished?'Deux documents sont publiés depuis la console. Leur validation juridique et les coordonnées obligatoires restent à confirmer.':legalDocuments.length===2?'Les brouillons sont préchargés, mais aucune version n’est publiée sur le service.':'Les documents n’ont pas été chargés depuis l’API.',action:'Compléter les informations manquantes, faire relire les textes et publier les deux versions avant le pilote.',source:'API /admin/legal-documents; publication journalisée'},
     {title:'Auth, RLS et isolation multi-espaces',status:'NON VÉRIFIÉ',risk:'CRITIQUE',detail:'Les résultats Auth/RLS ne sont pas exposés à cette console; l’absence de compte Auth de test empêche un parcours réel de bout en bout.',action:'Créer des comptes de test contrôlés sur staging et exécuter les tests d’accès autorisé/refusé.',source:'Contrôle externe requis'},
     {title:'PayDunya Sandbox et IPN',status:'BLOQUÉ',risk:'CRITIQUE',detail:paymentProvider?`${paymentProvider.provider} · ${paymentProvider.environment} · ${paymentProvider.credentials_configured?'identifiants présents côté serveur':'identifiants Sandbox absents'} · ${paymentProvider.connection_status==='not_checked'?'connexion non vérifiée':paymentProvider.connection_status}. Aucun paiement Sandbox de bout en bout n’est prouvé.`:'Configuration de paiement indisponible dans la session.',action:'Configurer les identifiants Sandbox dans l’hébergement et une URL IPN HTTPS, puis effectuer un test Sandbox volontaire.',checkedAt:paymentProvider?.last_checked_at||undefined,source:'Paramètres backend + preuve de paiement Sandbox absente'},
     {title:'Catalogue et quotas',status:plans.length?'AVERTISSEMENT':'BLOQUÉ',risk:'ÉLEVÉ',detail:plans.length?`${plans.length} formules chargées depuis le backend. Cela ne prouve pas les tests de concurrence ni la configuration du quota DISCOVERY.`:'Aucun catalogue de formules n’a été chargé.',action:'Vérifier les tests de changement de formule, de siège concurrent et la règle métier du quota DISCOVERY.',source:'Données API /admin/plans'},

@@ -1,9 +1,9 @@
 {
-  "name": "gluck-one-admin",
+  "name": "cime-admin",
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "scripts": { "dev": "vite --host 0.0.0.0", "build": "tsc --noEmit && vite build", "preview": "vite preview" },
+  "scripts": { "dev": "vite --host 0.0.0.0", "build": "tsc --noEmit && vite build", "preview": "vite preview", "test:prototype": "node --test tests/prototype.test.js" },
   "dependencies": { "@supabase/supabase-js": "^2.57.0", "react": "^19.1.1", "react-dom": "^19.1.1" },
   "devDependencies": { "@types/react": "^19.1.12", "@types/react-dom": "^19.1.9", "@vitejs/plugin-react": "^5.0.2", "typescript": "~5.9.2", "vite": "^7.1.7" }
 }

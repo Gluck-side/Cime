@@ -3,7 +3,7 @@ String buildSupportMessage({
   required String topic,
   required String message,
 }) {
-  return 'Bonjour, je suis utilisateur de GLUCK ONE. J’ai besoin d’assistance concernant l’application.\n\n'
+  return 'Bonjour, je suis utilisateur de CIME. J’ai besoin d’assistance concernant l’application.\n\n'
       'Entreprise : ${workspaceName.trim().isEmpty ? 'Non précisée' : workspaceName.trim()}\n'
       'Objet : ${topic.trim()}\n'
       'Mon message :\n${message.trim()}';

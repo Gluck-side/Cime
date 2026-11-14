@@ -1,0 +1,424 @@
+{
+  "@@locale": "en",
+  "tagline": "Simple business management",
+  "home": "Home",
+  "quickEntry": "VIGIE",
+  "quickEntryAction": "Describe or dictate an operation to VIGIE",
+  "marketplace": "Marketplace",
+  "industryTools": "Business tools",
+  "phoneOrEmail": "Phone or email",
+  "phoneEmailHint": "+226 70 00 00 00 or name@example.com",
+  "emailAccountHelper": "Use a personal email address to create an account.",
+  "passwordOrOldPin": "Password or old PIN",
+  "signIn": "Sign in",
+  "signingIn": "Signing in…",
+  "createAccountWithEmail": "Create an account with email",
+  "recoverByEmail": "Recover by email",
+  "recoverByWhatsApp": "Recover through WhatsApp",
+  "demoMode": "Try demo mode",
+  "termsPrivacy": "Terms and privacy",
+  "displayAndLanguage": "Language and display",
+  "language": "Language",
+  "chooseLanguage": "Choose the CIME language.",
+  "languageSaveFailed": "The language is active, but could not be saved on this device.",
+  "theme": "Theme",
+  "chooseTheme": "Choose how CIME looks. “System” follows the light or dark mode set on your phone or computer.",
+  "themeSystem": "System default",
+  "themeSystemDescription": "Follow the theme set in your device settings.",
+  "themeLight": "Light",
+  "themeLightDescription": "Always use the light theme.",
+  "themeDark": "Dark",
+  "themeDarkDescription": "Always use the dark theme.",
+  "themeSaveFailed": "The theme is active, but could not be saved on this device.",
+  "connectionRetry": "Could not connect. Check your network and try again.",
+  "enterPassword": "Enter your password.",
+  "passwordMin8": "The password must contain at least 8 characters.",
+  "accountCreatedConfirmEmail": "Account created. Confirm your email address before signing in.",
+  "accountCreatedWelcome": "Account created. Welcome to CIME.",
+  "products": "Products",
+  "sales": "Sales",
+  "purchases": "Purchases",
+  "expenses": "Expenses",
+  "reports": "Reports",
+  "subscription": "Subscription",
+  "team": "Team",
+  "support": "Help and support",
+  "profile": "My profile",
+  "legalInfo": "Legal information",
+  "noAccess": "No features are available for this role.",
+  "dashboardGreeting": "Hello 👋",
+  "dashboardIntro": "Here are your business figures for today.",
+  "pendingSync": "To sync",
+  "revenue": "Revenue",
+  "cashReceived": "Money received",
+  "receivablesCreated": "Receivables created",
+  "grossMargin": "Estimated gross margin",
+  "estimatedProfit": "Estimated profit",
+  "cashFlowToday": "Net cash flow today: {amount}",
+  "@cashFlowToday": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "cashFlowExplanation": "This is the cash movement recorded today, not the total cash balance.",
+  "stockProducts": "Products in stock",
+  "estimateCosts": "Estimates depend on the purchase costs entered.",
+  "productAdd": "Add a product",
+  "productName": "Product name",
+  "nameRequired": "Name is required",
+  "unitWithExample": "Unit (bag, carton…)",
+  "purchasePrice": "Purchase price (FCFA)",
+  "retailPriceDetail": "Retail sale price (FCFA)",
+  "initialStock": "Opening stock",
+  "alertThreshold": "Alert threshold",
+  "cancel": "Cancel",
+  "save": "Save",
+  "productEdit": "Edit product",
+  "unit": "Unit",
+  "unitRequired": "Unit is required",
+  "amountInvalid": "Invalid amount",
+  "quantityInvalid": "Invalid quantity",
+  "quantityPositive": "Quantity must be positive.",
+  "adjustStockFor": "Adjust stock for {name}",
+  "@adjustStockFor": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "quantityVariation": "Change (+ stock in, − stock out)",
+  "quantityExample": "e.g. 2 or -0.5",
+  "adjustmentReason": "Reason for adjustment",
+  "adjustmentReasonRequired": "Reason is required (at least 3 characters)",
+  "archiveProduct": "Archive product?",
+  "archiveProductExplanation": "{name} will no longer be offered for new operations. Its history will be kept.",
+  "@archiveProductExplanation": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "archive": "Archive",
+  "noProduct": "No products.",
+  "addFirstItem": "Add your first item.",
+  "myProducts": "My products",
+  "purchaseAmount": "Purchase",
+  "saleAmount": "Sale",
+  "lowStockLabel": "Low stock · threshold {quantity} {unit}",
+  "@lowStockLabel": {
+    "placeholders": {
+      "quantity": {
+        "type": "String"
+      },
+      "unit": {
+        "type": "String"
+      }
+    }
+  },
+  "productActions": "Product actions",
+  "edit": "Edit",
+  "adjustStock": "Adjust stock",
+  "recentSales": "Recent sales",
+  "noSales": "No sales recorded.",
+  "paid": "Paid",
+  "credit": "Credit",
+  "saleReceived": "received {amount}",
+  "@saleReceived": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "purchaseHeading": "Purchases and supplies",
+  "noPurchases": "No purchases recorded.",
+  "supplierUnknown": "Supplier not specified",
+  "purchaseReceived": "received {amount}",
+  "@purchaseReceived": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "purchaseDebt": "Debt {amount}",
+  "@purchaseDebt": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "newExpense": "New expense",
+  "expenseReason": "Reason (transport, rent…)",
+  "amountFCFA": "Amount in FCFA",
+  "addExpense": "Add an expense",
+  "noExpenses": "No expenses recorded.",
+  "reportToday": "Today",
+  "reportMonth": "This month",
+  "reportCustom": "Custom period",
+  "chooseReportPeriod": "Choose report period",
+  "apply": "Apply",
+  "periodMax": "The report period cannot exceed one year.",
+  "pdfShared": "The PDF report is ready to share.",
+  "pdfPreview": "The PDF report preview is open.",
+  "pdfFailed": "Unable to prepare the PDF report.",
+  "reportUnavailable": "The report for this period is unavailable.",
+  "retry": "Retry",
+  "reportDateRange": "{period} · {start} to {end} UTC",
+  "@reportDateRange": {
+    "placeholders": {
+      "end": {
+        "type": "String"
+      },
+      "period": {
+        "type": "String"
+      },
+      "start": {
+        "type": "String"
+      }
+    }
+  },
+  "preparing": "Preparing…",
+  "sharePDF": "Share PDF",
+  "printSavePDF": "Print / save PDF",
+  "pdfOnly": "The report includes the summary, sales, and expenses. Export is available in PDF format only.",
+  "reportSales": "Sales (revenue)",
+  "reportCashReceived": "Money actually received",
+  "reportSoldCost": "Cost of products sold",
+  "reportGrossMargin": "Estimated gross margin",
+  "reportExpenses": "Operating expenses",
+  "reportProfit": "Estimated profit",
+  "reportDisclaimer": "Local management summary. Margin and profit amounts are estimates; this document does not replace regulated accounting.",
+  "weekPeriod": "7 days",
+  "purchasesUnavailable": "Purchases unavailable: {error}",
+  "@purchasesUnavailable": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "backendNotConfigured": "CIME is not configured",
+  "environmentServicesMissing": "The services required for this version are not configured. Install a build prepared for your environment.",
+  "recoverAccount": "Recover my account",
+  "verifiedAccountEmail": "Verified account email",
+  "sendRecoveryLink": "Send link",
+  "recoveryLinkIfKnown": "If this address is linked to an account, a recovery link will be sent to it.",
+  "recoveryRequestFailed": "Request failed. Check your connection and try again.",
+  "resetPasswordTitle": "Reset password",
+  "passwordEightHint": "Choose a password with at least 8 characters.",
+  "newPassword": "New password",
+  "confirmPassword": "Confirm password",
+  "passwordEightError": "Use at least 8 characters.",
+  "passwordMismatch": "The passwords do not match.",
+  "passwordUpdated": "Your password has been updated.",
+  "passwordUpdateFailed": "Update failed. Try again.",
+  "saving": "Saving…",
+  "refresh": "Refresh",
+  "subscriptionStatus": "Status: {status}",
+  "expiresAt": "Expires: {date}",
+  "gracePeriod": "Grace period: {days} days",
+  "quotaUsed": "Quotas used",
+  "quotaProducts": "Active products",
+  "quotaOperations": "Operations this month",
+  "quotaOpenCredits": "Open customer credits",
+  "quotaHistory": "Visible history (days)",
+  "quotaTrackingUnavailable": "Tracking unavailable",
+  "quotaRemaining": "Remaining: {count}",
+  "featureTitle": "Features",
+  "featureIncluded": "Available · included",
+  "featurePartially": "Partially available",
+  "featurePlannedUnavailable": "Planned in plan · not yet available",
+  "featureNotIncluded": "Not included",
+  "paymentSecureTitle": "Secure PayDunya payment",
+  "paymentSandboxNotice": "PayDunya is connected to the Sandbox. These tests will not activate real payments or commercial subscriptions. The backend confirms payment status with PayDunya.",
+  "paySandbox": "Pay with PayDunya Sandbox",
+  "requestPaidPlan": "Request a paid plan",
+  "manualPaymentInstruction": "Manual payment request: transfer funds only after confirming CIME’s official merchant details, then enter the reference for an administrator to verify.",
+  "plan": "Plan",
+  "billingPeriod": "Billing period",
+  "monthlyOne": "Monthly · 1 monthly payment",
+  "annualConfigured": "Annual · configured price",
+  "annualTenMonths": "Annual · 10 monthly payments (2 free)",
+  "annualDiscountInfo": "Annual payment: 10 × the monthly price, giving you 2 months free. The backend calculates the final amount.",
+  "paymentMethodLabel": "Payment method",
+  "transactionReference": "Transaction reference",
+  "amountToDeclare": "Amount to report: {amount}",
+  "declarePayment": "Report a payment already made",
+  "paymentHistory": "Payment request history",
+  "noPaymentRequests": "No requests recorded.",
+  "verifyPayment": "Verify",
+  "paymentConfirmTitle": "Report payment",
+  "manualPaymentConfirmation": "Confirm that you paid {amount} FCFA for {plan} ({months} months)? Check CIME’s merchant details before transferring. This request will remain pending verification.",
+  "sandboxConfirmTitle": "Open PayDunya payment",
+  "sandboxConfirmation": "A Sandbox request will be created for {amount} FCFA · {plan} · {months} months. Returning from PayDunya does not activate the subscription; CIME will verify the status on the server.",
+  "confirm": "Confirm",
+  "selectPlanReference": "Choose a plan and enter the reference provided after payment.",
+  "selectPlan": "Choose a plan before continuing.",
+  "paymentPendingStatus": "Payment is pending. Try verifying it again later.",
+  "paymentCheckStatus": "Payment is {status}. Try verifying it again later.",
+  "planDiscovery": "Discovery",
+  "planBasic": "Basic",
+  "planStandard": "Standard",
+  "planComplete": "Complete",
+  "statusActive": "Active",
+  "statusPending": "Pending",
+  "statusExpired": "Expired",
+  "demoSubscriptionUnavailable": "Subscription data is unavailable in demo mode",
+  "demoSubscriptionNotice": "The local demo does not contact the backend or show simulated entitlements or payments.",
+  "@subscriptionStatus": {
+    "placeholders": {
+      "status": {
+        "type": "String"
+      }
+    }
+  },
+  "@expiresAt": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "@gracePeriod": {
+    "placeholders": {
+      "days": {
+        "type": "String"
+      }
+    }
+  },
+  "@quotaRemaining": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "@amountToDeclare": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "@manualPaymentConfirmation": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "months": {
+        "type": "String"
+      },
+      "plan": {
+        "type": "String"
+      }
+    }
+  },
+  "@sandboxConfirmation": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "months": {
+        "type": "String"
+      },
+      "plan": {
+        "type": "String"
+      }
+    }
+  },
+  "@paymentCheckStatus": {
+    "placeholders": {
+      "status": {
+        "type": "String"
+      }
+    }
+  },
+  "monthUnit": "month",
+  "yearUnit": "12 months",
+  "noExpiration": "none",
+  "continueAction": "Continue",
+  "plansNotLoaded": "Live plan data could not be loaded.",
+  "quotaUnlimited": "Unlimited",
+  "quotaAvailable": "Available",
+  "quotaLimitReached": "Limit reached",
+  "quotaAppliedHistory": "Applied to sync history",
+  "paymentCompleted": "Completed",
+  "paymentFailed": "Failed",
+  "paymentCanceled": "Canceled",
+  "phoneRecoveryTitle": "Recovery phone",
+  "verifyYourNumber": "Verify your number",
+  "addWhatsAppNumber": "Add a WhatsApp number",
+  "phoneLinkVerifiedSms": "Enter the SMS code sent to {phone}. After verification, this number can receive WhatsApp account recovery codes.",
+  "phoneLinkDescription": "An SMS verifies that you control this number. You can then use it to recover your account through WhatsApp.",
+  "internationalNumber": "International phone number",
+  "smsCodeReceived": "Code received by SMS",
+  "verifying": "Verifying…",
+  "verifyNumber": "Verify number",
+  "sendVerificationSms": "Send verification SMS",
+  "whatsappRecoveryTitle": "WhatsApp recovery",
+  "enterWhatsappCode": "Enter the WhatsApp code",
+  "recoverMyAccount": "Recover my account",
+  "ifPhoneAccountCodeSent": "If this number is linked to an account, a code has been sent to WhatsApp.",
+  "phoneMustBeVerified": "This number must already be verified on your CIME account.",
+  "verifiedWhatsappNumber": "Verified WhatsApp number",
+  "receivedCode": "Code received",
+  "verifyCodeContinue": "Verify code and continue",
+  "receiveWhatsappCode": "Receive a WhatsApp code",
+  "phoneRequired": "Enter a phone number.",
+  "invalidPhone": "Enter a valid international number, for example +226 70 00 00 00.",
+  "enterReceivedCode": "Enter the code you received.",
+  "verificationSmsFailed": "Unable to send the verification SMS. Check the number and try again.",
+  "invalidExpiredCode": "Invalid or expired code. Request a new code.",
+  "whatsappCodeRequestFailed": "Unable to request a code right now. Check the number and try again later.",
+  "supportTitle": "Help and support",
+  "supportCanHelp": "We can help you",
+  "supportReportTechnical": "Report a technical issue",
+  "supportFeaturesHelp": "Get help with features",
+  "supportSubscriptionQuestion": "Ask a question about your subscription",
+  "supportUnconfigured": "The contact service is not configured in this installation.",
+  "supportContactUnavailable": "Support contact is temporarily unavailable ({status}).",
+  "supportContactLoadFailed": "Unable to load support contact details. Try again later.",
+  "supportAdminNotConfigured": "The Super Administrator’s WhatsApp number has not been configured yet.",
+  "businessWhatsappContact": "Business WhatsApp contact: {phone}",
+  "prepareRequest": "Prepare your request",
+  "businessWorkspace": "Business / workspace (editable)",
+  "requestSubject": "Request topic",
+  "supportTopicTechnical": "Technical issue",
+  "supportTopicFeatures": "Help with features",
+  "supportTopicSubscription": "Subscription question",
+  "supportTopicOther": "Other request",
+  "yourMessage": "Your message",
+  "supportMessageSafetyHint": "Describe your request. Do not enter any password or verification code.",
+  "supportMessageWillNotSend": "The message is prepared and remains editable. CIME does not send it: WhatsApp opens only after you act, and you choose whether to send it.",
+  "contactAdminWhatsapp": "Contact the Super Administrator on WhatsApp",
+  "whatsappOpenFallback": "WhatsApp could not open. Copy the message or try again from a compatible browser.",
+  "whatsappOpenFailed": "Unable to open WhatsApp on this device.",
+  "@phoneLinkVerifiedSms": {
+    "placeholders": {
+      "phone": {
+        "type": "String"
+      }
+    }
+  },
+  "@supportContactUnavailable": {
+    "placeholders": {
+      "status": {
+        "type": "String"
+      }
+    }
+  },
+  "@businessWhatsappContact": {
+    "placeholders": {
+      "phone": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneRecoveryGenericError": "Something went wrong. Check the information and try again."
+}

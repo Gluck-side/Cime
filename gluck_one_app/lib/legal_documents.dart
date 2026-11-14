@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
 import 'package:flutter/material.dart';
 
 enum LegalDocumentKind { privacy, terms }
@@ -10,7 +13,9 @@ class LegalDocumentSection {
 }
 
 class LegalDocumentsPage extends StatelessWidget {
-  const LegalDocumentsPage({super.key});
+  const LegalDocumentsPage({this.apiBase = '', super.key});
+
+  final String apiBase;
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -19,7 +24,7 @@ class LegalDocumentsPage extends StatelessWidget {
       padding: const EdgeInsets.all(20),
       children: [
         const Text(
-          'Consultez le projet de conditions d’utilisation et la politique de confidentialité de GLUCK ONE.',
+          'Consultez le projet de conditions d’utilisation et la politique de confidentialité de CIME.',
         ),
         const SizedBox(height: 12),
         ListTile(
@@ -40,25 +45,66 @@ class LegalDocumentsPage extends StatelessWidget {
 
   void _open(BuildContext context, LegalDocumentKind kind) {
     Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => LegalDocumentPage(kind: kind)),
+      MaterialPageRoute<void>(
+        builder: (_) => LegalDocumentPage(kind: kind, apiBase: apiBase),
+      ),
     );
   }
 }
 
-class LegalDocumentPage extends StatelessWidget {
-  const LegalDocumentPage({required this.kind, super.key});
+class LegalDocumentPage extends StatefulWidget {
+  const LegalDocumentPage({required this.kind, this.apiBase = '', super.key});
 
   final LegalDocumentKind kind;
+  final String apiBase;
 
-  String get _title => switch (kind) {
+  @override
+  State<LegalDocumentPage> createState() => _LegalDocumentPageState();
+}
+
+class _LegalDocumentPageState extends State<LegalDocumentPage> {
+  String? _remoteTitle;
+  String? _remoteContent;
+  DateTime? _remoteUpdatedAt;
+
+  String get _title => switch (widget.kind) {
     LegalDocumentKind.privacy => 'Politique de confidentialité',
     LegalDocumentKind.terms => 'Conditions d’utilisation',
   };
 
-  List<LegalDocumentSection> get _sections => switch (kind) {
+  List<LegalDocumentSection> get _sections => switch (widget.kind) {
     LegalDocumentKind.privacy => _privacySections,
     LegalDocumentKind.terms => _termsSections,
   };
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPublishedDocument();
+  }
+
+  Future<void> _loadPublishedDocument() async {
+    final base = widget.apiBase.replaceFirst(RegExp(r'/+$'), '');
+    if (base.isEmpty) return;
+    try {
+      final response = await http
+          .get(Uri.parse('$base/api/v1/legal-documents/${widget.kind.name}'))
+          .timeout(const Duration(seconds: 5));
+      if (response.statusCode != 200) return;
+      final payload = jsonDecode(response.body) as Map<String, dynamic>;
+      final content = payload['content'] as String?;
+      if (!mounted || content == null || content.trim().isEmpty) return;
+      setState(() {
+        _remoteTitle = payload['title'] as String?;
+        _remoteContent = content;
+        _remoteUpdatedAt = DateTime.tryParse(
+          payload['updated_at']?.toString() ?? '',
+        );
+      });
+    } catch (_) {
+      // Keep the bundled legal draft available if the API is offline.
+    }
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -72,28 +118,40 @@ class LegalDocumentPage extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(_title, style: Theme.of(context).textTheme.headlineSmall),
+                Text(
+                  _remoteTitle ?? _title,
+                  style: Theme.of(context).textTheme.headlineSmall,
+                ),
                 const SizedBox(height: 8),
-                const Text('Projet du 9 novembre 2026 · GLUCK ONE'),
-                const SizedBox(height: 16),
-                Card(
-                  color: Theme.of(context).colorScheme.tertiaryContainer,
-                  child: const Padding(
-                    padding: EdgeInsets.all(16),
-                    child: Text(
-                      'Projet de document : les coordonnées de contact, les durées de conservation et les formalités applicables doivent être complétées et validées par un juriste au Burkina Faso avant toute commercialisation.',
+                if (_remoteContent == null) ...[
+                  const Text('Projet du 9 novembre 2026 · CIME'),
+                  const SizedBox(height: 16),
+                  Card(
+                    color: Theme.of(context).colorScheme.tertiaryContainer,
+                    child: const Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Text(
+                        'Projet de document : les coordonnées de contact, les durées de conservation et les formalités applicables doivent être complétées et validées par un juriste au Burkina Faso avant toute commercialisation.',
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(height: 12),
-                for (final section in _sections) ...[
-                  Text(
-                    section.title,
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: 6),
-                  Text(section.body),
-                  const SizedBox(height: 18),
+                  const SizedBox(height: 12),
+                  for (final section in _sections) ...[
+                    Text(
+                      section.title,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 6),
+                    Text(section.body),
+                    const SizedBox(height: 18),
+                  ],
+                ] else ...[
+                  if (_remoteUpdatedAt != null)
+                    Text(
+                      'Version mise à jour le ${_remoteUpdatedAt!.toLocal()}',
+                    ),
+                  const SizedBox(height: 16),
+                  Text(_remoteContent!),
                 ],
               ],
             ),
@@ -107,11 +165,11 @@ class LegalDocumentPage extends StatelessWidget {
 const _privacySections = <LegalDocumentSection>[
   LegalDocumentSection(
     '1. Responsable et contact',
-    'GLUCK ONE est éditée à titre individuel par Emmanuel Bénaja Yempabou TINDANO, personne physique, et non par une société ou un groupe. Adresse postale et adresse e-mail pour les demandes relatives aux données : à compléter avant publication. Les demandes peuvent porter sur l’accès, la rectification, l’effacement, l’opposition ou la portabilité, dans les limites prévues par les règles applicables.',
+    'CIME est éditée à titre individuel par Emmanuel Bénaja Yempabou TINDANO, personne physique, et non par une société ou un groupe. Adresse postale et adresse e-mail pour les demandes relatives aux données : à compléter avant publication. Les demandes peuvent porter sur l’accès, la rectification, l’effacement, l’opposition ou la portabilité, dans les limites prévues par les règles applicables.',
   ),
   LegalDocumentSection(
     '2. Données utilisées',
-    'Selon les fonctions que vous utilisez, GLUCK ONE traite l’identifiant de connexion (numéro de téléphone ou e-mail), l’e-mail de récupération que vous choisissez d’ajouter, le profil, les informations sur votre activité, produits, ventes, achats, stocks, dépenses, rapports, espaces de travail, abonnements, annonces et messages de la place de marché. Les demandes d’assistance et les informations techniques nécessaires au fonctionnement et à la sécurité peuvent aussi être traitées.',
+    'Selon les fonctions que vous utilisez, CIME traite l’identifiant de connexion (numéro de téléphone ou e-mail), l’e-mail de récupération que vous choisissez d’ajouter, le profil, les informations sur votre activité, produits, ventes, achats, stocks, dépenses, rapports, espaces de travail, abonnements, annonces et messages de la place de marché. Les demandes d’assistance et les informations techniques nécessaires au fonctionnement et à la sécurité peuvent aussi être traitées.',
   ),
   LegalDocumentSection(
     '3. Utilisation hors connexion et synchronisation',
@@ -123,15 +181,15 @@ const _privacySections = <LegalDocumentSection>[
   ),
   LegalDocumentSection(
     '5. Saisie vocale et texte',
-    'La saisie vocale s’appuie sur le service de reconnaissance vocale disponible sur votre appareil. GLUCK ONE transmet au backend le texte reconnu afin de proposer une opération; dans ce parcours, le fichier audio brut n’est pas envoyé par l’application au backend GLUCK ONE. Vérifiez et corrigez toujours la proposition avant de l’enregistrer. Le traitement de texte actuel utilise des règles déterministes et n’envoie pas les données à un modèle d’intelligence artificielle externe.',
+    'La saisie vocale s’appuie sur le service de reconnaissance vocale disponible sur votre appareil. CIME transmet au backend le texte reconnu afin de proposer une opération; dans ce parcours, le fichier audio brut n’est pas envoyé par l’application au backend CIME. Vérifiez et corrigez toujours la proposition avant de l’enregistrer. Le traitement de texte actuel utilise des règles déterministes et n’envoie pas les données à un modèle d’intelligence artificielle externe.',
   ),
   LegalDocumentSection(
     '6. Place de marché et rapports',
-    'Les annonces et profils que vous publiez sont visibles par les utilisateurs autorisés de GLUCK ONE; les messages sont accessibles aux participants de la conversation et aux personnes habilitées à administrer l’espace concerné. Les rapports PDF sont générés à votre demande pour être enregistrés ou partagés depuis l’appareil. Évitez d’y inclure ou de les partager avec des personnes non autorisées.',
+    'Les annonces et profils que vous publiez sont visibles par les utilisateurs autorisés de CIME; les messages sont accessibles aux participants de la conversation et aux personnes habilitées à administrer l’espace concerné. Les rapports PDF sont générés à votre demande pour être enregistrés ou partagés depuis l’appareil. Évitez d’y inclure ou de les partager avec des personnes non autorisées.',
   ),
   LegalDocumentSection(
     '7. Paiements',
-    'Les paiements de GLUCK ONE sont actuellement configurés en mode PayDunya Sandbox : aucun paiement réel n’est encaissé par ce parcours. Lorsqu’un prestataire est activé pour des paiements réels après validation, ses propres conditions et sa politique de confidentialité s’appliquent au traitement des informations de paiement qu’il reçoit. GLUCK ONE ne demande pas votre code secret Mobile Money.',
+    'Les paiements de CIME sont actuellement configurés en mode PayDunya Sandbox : aucun paiement réel n’est encaissé par ce parcours. Lorsqu’un prestataire est activé pour des paiements réels après validation, ses propres conditions et sa politique de confidentialité s’appliquent au traitement des informations de paiement qu’il reçoit. CIME ne demande pas votre code secret Mobile Money.',
   ),
   LegalDocumentSection(
     '8. Conservation et droits',
@@ -146,11 +204,11 @@ const _privacySections = <LegalDocumentSection>[
 const _termsSections = <LegalDocumentSection>[
   LegalDocumentSection(
     '1. Éditeur',
-    'GLUCK ONE est conçue et proposée à titre individuel par Emmanuel Bénaja Yempabou TINDANO, personne physique, et non par une entreprise ou un groupe. Adresse et moyen de contact : à compléter avant publication. La présente version est un projet à faire vérifier avant son entrée en vigueur.',
+    'CIME est conçue et proposée à titre individuel par Emmanuel Bénaja Yempabou TINDANO, personne physique, et non par une entreprise ou un groupe. Adresse et moyen de contact : à compléter avant publication. La présente version est un projet à faire vérifier avant son entrée en vigueur.',
   ),
   LegalDocumentSection(
     '2. Objet et compte',
-    'GLUCK ONE aide les commerçants et petites activités à suivre leurs opérations et leur organisation. Vous êtes responsable de la confidentialité de vos identifiants, de l’exactitude des informations saisies et de l’autorisation des personnes que vous invitez. Utilisez une adresse de récupération à laquelle vous avez accès et signalez sans délai la perte ou l’usage non autorisé de votre compte.',
+    'CIME aide les commerçants et petites activités à suivre leurs opérations et leur organisation. Vous êtes responsable de la confidentialité de vos identifiants, de l’exactitude des informations saisies et de l’autorisation des personnes que vous invitez. Utilisez une adresse de récupération à laquelle vous avez accès et signalez sans délai la perte ou l’usage non autorisé de votre compte.',
   ),
   LegalDocumentSection(
     '3. Fonctionnalités et limites',
@@ -158,7 +216,7 @@ const _termsSections = <LegalDocumentSection>[
   ),
   LegalDocumentSection(
     '4. Données et sauvegardes',
-    'Certaines fonctions restent disponibles hors connexion et se synchronisent lorsque le réseau revient. Une synchronisation ne remplace pas une sauvegarde indépendante. Avant d’utiliser GLUCK ONE pour des données importantes, assurez-vous de pouvoir accéder à votre compte et exporter les rapports dont vous avez besoin. Les règles définitives de restitution et de suppression des données doivent être précisées avant commercialisation.',
+    'Certaines fonctions restent disponibles hors connexion et se synchronisent lorsque le réseau revient. Une synchronisation ne remplace pas une sauvegarde indépendante. Avant d’utiliser CIME pour des données importantes, assurez-vous de pouvoir accéder à votre compte et exporter les rapports dont vous avez besoin. Les règles définitives de restitution et de suppression des données doivent être précisées avant commercialisation.',
   ),
   LegalDocumentSection(
     '5. Abonnements',
@@ -166,15 +224,15 @@ const _termsSections = <LegalDocumentSection>[
   ),
   LegalDocumentSection(
     '6. Paiements',
-    'PayDunya est actuellement en mode Sandbox. Ce mode sert aux essais et ne permet pas d’encaisser un paiement réel avec l’application actuelle. Tout passage à un prestataire en mode réel fera l’objet d’une information et d’une validation distinctes. N’envoyez jamais votre code PIN Mobile Money à GLUCK ONE ou à une autre personne.',
+    'PayDunya est actuellement en mode Sandbox. Ce mode sert aux essais et ne permet pas d’encaisser un paiement réel avec l’application actuelle. Tout passage à un prestataire en mode réel fera l’objet d’une information et d’une validation distinctes. N’envoyez jamais votre code PIN Mobile Money à CIME ou à une autre personne.',
   ),
   LegalDocumentSection(
     '7. Place de marché',
-    'Les annonces de produits et de services, les profils et les messages sont publiés par les utilisateurs. Vous devez disposer des droits nécessaires et fournir des informations exactes. Les utilisateurs conviennent directement du prix, de la qualité, de la livraison et du règlement. GLUCK ONE fournit un espace de mise en relation et ne garantit pas l’identité, la disponibilité, la qualité ou l’exécution d’une annonce, d’une livraison ou d’un service. Les règles de signalement et de modération doivent être complétées avant l’ouverture publique.',
+    'Les annonces de produits et de services, les profils et les messages sont publiés par les utilisateurs. Vous devez disposer des droits nécessaires et fournir des informations exactes. Les utilisateurs conviennent directement du prix, de la qualité, de la livraison et du règlement. CIME fournit un espace de mise en relation et ne garantit pas l’identité, la disponibilité, la qualité ou l’exécution d’une annonce, d’une livraison ou d’un service. Les règles de signalement et de modération doivent être complétées avant l’ouverture publique.',
   ),
   LegalDocumentSection(
     '8. Usage et disponibilité',
-    'N’utilisez pas GLUCK ONE pour enfreindre la loi, tromper d’autres utilisateurs, accéder à un espace sans autorisation ou perturber le service. Une maintenance, une panne de réseau ou un incident chez un prestataire peut rendre certaines fonctions indisponibles. Nous informerons les utilisateurs des changements importants par les moyens disponibles.',
+    'N’utilisez pas CIME pour enfreindre la loi, tromper d’autres utilisateurs, accéder à un espace sans autorisation ou perturber le service. Une maintenance, une panne de réseau ou un incident chez un prestataire peut rendre certaines fonctions indisponibles. Nous informerons les utilisateurs des changements importants par les moyens disponibles.',
   ),
   LegalDocumentSection(
     '9. Responsabilité et réclamations',

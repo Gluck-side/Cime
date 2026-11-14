@@ -121,13 +121,13 @@ abstract class AppLocalizations {
   /// No description provided for @quickEntry.
   ///
   /// In fr, this message translates to:
-  /// **'Saisie rapide'**
+  /// **'VIGIE'**
   String get quickEntry;
 
   /// No description provided for @quickEntryAction.
   ///
   /// In fr, this message translates to:
-  /// **'Décrire ou dicter une opération'**
+  /// **'Décrire ou dicter une opération à VIGIE'**
   String get quickEntryAction;
 
   /// No description provided for @marketplace.
@@ -223,7 +223,7 @@ abstract class AppLocalizations {
   /// No description provided for @chooseLanguage.
   ///
   /// In fr, this message translates to:
-  /// **'Choisissez la langue de Cime.'**
+  /// **'Choisissez la langue de CIME.'**
   String get chooseLanguage;
 
   /// No description provided for @languageSaveFailed.
@@ -241,7 +241,7 @@ abstract class AppLocalizations {
   /// No description provided for @chooseTheme.
   ///
   /// In fr, this message translates to:
-  /// **'Choisissez l’apparence de Cime. Le réglage « Selon l’appareil » suit automatiquement le mode clair ou sombre de votre téléphone ou ordinateur.'**
+  /// **'Choisissez l’apparence de CIME. Le réglage « Selon l’appareil » suit automatiquement le mode clair ou sombre de votre téléphone ou ordinateur.'**
   String get chooseTheme;
 
   /// No description provided for @themeSystem.
@@ -313,7 +313,7 @@ abstract class AppLocalizations {
   /// No description provided for @accountCreatedWelcome.
   ///
   /// In fr, this message translates to:
-  /// **'Compte créé. Bienvenue sur Cime.'**
+  /// **'Compte créé. Bienvenue sur CIME.'**
   String get accountCreatedWelcome;
 
   /// No description provided for @products.
@@ -895,7 +895,7 @@ abstract class AppLocalizations {
   /// No description provided for @backendNotConfigured.
   ///
   /// In fr, this message translates to:
-  /// **'Cime n’est pas configuré'**
+  /// **'CIME n’est pas configuré'**
   String get backendNotConfigured;
 
   /// No description provided for @environmentServicesMissing.
@@ -1111,7 +1111,7 @@ abstract class AppLocalizations {
   /// No description provided for @manualPaymentInstruction.
   ///
   /// In fr, this message translates to:
-  /// **'Demande de paiement manuel : effectuez le transfert uniquement après avoir confirmé les coordonnées officielles Cime, puis saisissez la référence pour vérification par un administrateur.'**
+  /// **'Demande de paiement manuel : effectuez le transfert uniquement après avoir confirmé les coordonnées officielles CIME, puis saisissez la référence pour vérification par un administrateur.'**
   String get manualPaymentInstruction;
 
   /// No description provided for @plan.
@@ -1201,7 +1201,7 @@ abstract class AppLocalizations {
   /// No description provided for @manualPaymentConfirmation.
   ///
   /// In fr, this message translates to:
-  /// **'Confirmez-vous avoir payé {amount} FCFA pour {plan} ({months} mois) ? Vérifiez les coordonnées marchand Cime avant tout transfert. Cette demande restera en attente de vérification.'**
+  /// **'Confirmez-vous avoir payé {amount} FCFA pour {plan} ({months} mois) ? Vérifiez les coordonnées marchand CIME avant tout transfert. Cette demande restera en attente de vérification.'**
   String manualPaymentConfirmation(String amount, String months, String plan);
 
   /// No description provided for @sandboxConfirmTitle.
@@ -1213,7 +1213,7 @@ abstract class AppLocalizations {
   /// No description provided for @sandboxConfirmation.
   ///
   /// In fr, this message translates to:
-  /// **'La demande Sandbox sera créée pour {amount} FCFA · {plan} · {months} mois. Le retour depuis PayDunya ne suffit pas à activer l’abonnement; Cime vérifiera le statut côté serveur.'**
+  /// **'La demande Sandbox sera créée pour {amount} FCFA · {plan} · {months} mois. Le retour depuis PayDunya ne suffit pas à activer l’abonnement; CIME vérifiera le statut côté serveur.'**
   String sandboxConfirmation(String amount, String months, String plan);
 
   /// No description provided for @confirm.
@@ -1459,7 +1459,7 @@ abstract class AppLocalizations {
   /// No description provided for @phoneMustBeVerified.
   ///
   /// In fr, this message translates to:
-  /// **'Le numéro doit déjà être vérifié dans votre compte Cime.'**
+  /// **'Le numéro doit déjà être vérifié dans votre compte CIME.'**
   String get phoneMustBeVerified;
 
   /// No description provided for @verifiedWhatsappNumber.
@@ -1639,7 +1639,7 @@ abstract class AppLocalizations {
   /// No description provided for @supportMessageWillNotSend.
   ///
   /// In fr, this message translates to:
-  /// **'Le message est préparé et reste modifiable. Cime ne l’envoie pas : WhatsApp s’ouvre seulement après votre action, puis vous choisissez vous-même de l’envoyer.'**
+  /// **'Le message est préparé et reste modifiable. CIME ne l’envoie pas : WhatsApp s’ouvre seulement après votre action, puis vous choisissez vous-même de l’envoyer.'**
   String get supportMessageWillNotSend;
 
   /// No description provided for @contactAdminWhatsapp.

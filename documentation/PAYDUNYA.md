@@ -1,4 +1,4 @@
-# PayDunya — intégration Cime
+# PayDunya — intégration CIME
 
 **Rôle :** passerelle des nouvelles demandes d’abonnement. Le code local accepte Sandbox en staging et inclut un mode Live protégé; la configuration actuelle reste en Sandbox et les paiements Live ne sont pas activés. Les transactions YengaPay antérieures restent dans l’historique et leur webhook de compatibilité reste disponible pendant le rapprochement; aucun nouveau checkout YengaPay n’est créé.
 
@@ -12,7 +12,7 @@ Chaque facture inclut une référence GLUCK unique et les identifiants du worksp
 
 La redirection vers l’application n’active rien. Flutter propose une action volontaire « Vérifier » qui demande au backend de lire le statut PayDunya. Le backend vérifie le code de réponse et l’empreinte SHA-512 documentée, puis contrôle le statut `completed`, le token, la référence, le workspace, la formule, la durée et le montant exact avant d’activer l’abonnement associé au workspace. L’IPN `application/x-www-form-urlencoded` valide également le hash documenté et déclenche une nouvelle lecture du statut auprès de PayDunya. Les callbacks répétés sont sérialisés en verrouillant le paiement et les workspaces, puis traités idempotemment.
 
-La réponse officielle d’état d’une facture ne documente pas toujours un champ devise. Cime exige donc que le propriétaire confirme que l’application marchande Sandbox est configurée en XOF et que `PAYDUNYA_CURRENCY=XOF` soit explicitement renseigné. Si un champ devise est présent dans la réponse fournisseur, il doit également être `XOF`. Cette configuration ne remplace pas la confirmation humaine du compte et de la devise.
+La réponse officielle d’état d’une facture ne documente pas toujours un champ devise. CIME exige donc que le propriétaire confirme que l’application marchande Sandbox est configurée en XOF et que `PAYDUNYA_CURRENCY=XOF` soit explicitement renseigné. Si un champ devise est présent dans la réponse fournisseur, il doit également être `XOF`. Cette configuration ne remplace pas la confirmation humaine du compte et de la devise.
 
 ## Variables serveur
 

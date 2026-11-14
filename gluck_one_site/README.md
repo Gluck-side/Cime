@@ -1,4 +1,4 @@
-# Site institutionnel Cime
+# Site institutionnel CIME
 
 Vitrine statique, FAQ, assistance, informations légales et portail de téléchargement. Le site ne contient ni l’application complète, ni l’API, ni les binaires Android/Windows. Le portail redirige vers un stockage externe de versions publiées.
 
@@ -10,7 +10,7 @@ Pour l’aperçu, lancer un serveur statique depuis ce dossier, par exemple avec
 
 ## Identité et informations juridiques
 
-site-config.json centralise la marque, le sous-titre, le nom/capacité de l’éditeur, les contacts et l’état de publication. Les coordonnées non renseignées restent des champs à compléter. L’identité par défaut est Emmanuel Bénaja Yempabou TINDANO, personne physique; valider le statut, l’adresse, les identifiants et les obligations avant publication. La marque Cime ne dépend pas d’une société particulière.
+site-config.json centralise la marque, le sous-titre, le nom/capacité de l’éditeur, les contacts et l’état de publication. Les coordonnées non renseignées restent des champs à compléter. L’identité par défaut est Emmanuel Bénaja Yempabou TINDANO, personne physique; valider le statut, l’adresse, les identifiants et les obligations avant publication. La marque CIME ne dépend pas d’une société particulière.
 
 Les documents de conditions et de confidentialité sont configurables depuis la salle de contrôle de l’application. Les copies statiques du site servent à l’aperçu et doivent être synchronisées avec les versions approuvées avant toute ouverture publique.
 

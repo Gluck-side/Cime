@@ -1,4 +1,4 @@
-# Guide d’utilisation Cime
+# Guide d’utilisation CIME
 
 ## Démarrage
 

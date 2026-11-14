@@ -8,7 +8,7 @@ const validItem = {
   label: 'Android',
   version: '1.2.3',
   fileName: 'cime.apk',
-  url: 'https://github.com/Gluck-side/Cime/releases/download/v1.2.3/cime.apk',
+  url: 'https://github.com/Gluck-side/CIME/releases/download/v1.2.3/cime.apk',
   sha256: 'a'.repeat(64),
   signature: { status: 'verified' }
 };

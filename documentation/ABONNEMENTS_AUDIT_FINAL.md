@@ -1,4 +1,4 @@
-# Audit final — abonnements, quotas et droits Cime
+# Audit final — abonnements, quotas et droits CIME
 
 **Date de contrôle initial : 2 novembre 2026 — réévaluation : 3 novembre 2026**
 **Périmètre :** catalogue de formules, droits, quotas, demandes et validation manuelle des paiements, affichage Flutter, synchronisation historique et administration.  
@@ -158,7 +158,7 @@ Un premier rendu offline a repris le dialecte SQLite du profil local et échoué
 
 ## Vérification de la présentation et de la salle de contrôle — 9 novembre 2026
 
-Source de référence : `GLUCK_ONE_Presentation_Objectifs_Fonctionnalites_Formules_2026-11-06.docx`. Le contrôle porte sur les valeurs par défaut du catalogue, leur application dans le backend et leur édition dans Cime ADMIN. Une requête SQL en lecture seule sur Supabase `GLUCK-ONE-STAGING` confirme maintenant les quatre lignes du catalogue et les plafonds Basic/Standard/Complete ci-dessous. Cette lecture ne prouve pas que la console modifiable ou le backend local soient déployés sur Render.
+Source de référence : `GLUCK_ONE_Presentation_Objectifs_Fonctionnalites_Formules_2026-11-06.docx`. Le contrôle porte sur les valeurs par défaut du catalogue, leur application dans le backend et leur édition dans CIME ADMIN. Une requête SQL en lecture seule sur Supabase `GLUCK-ONE-STAGING` confirme maintenant les quatre lignes du catalogue et les plafonds Basic/Standard/Complete ci-dessous. Cette lecture ne prouve pas que la console modifiable ou le backend local soient déployés sur Render.
 
 | Formule | Prix mensuel | Produits maximum | Opérations par mois | Créances ouvertes maximum | Membres, propriétaire inclus |
 |---|---:|---:|---:|---:|---:|

@@ -1,4 +1,4 @@
-# Backend Cime
+# Backend CIME
 
 Serveur métier FastAPI. Montants en entiers FCFA, quantités décimales exactes et dates enregistrées en UTC. Le client doit envoyer le jeton d’accès Supabase dans `Authorization: Bearer`. Le rôle est lu depuis la base et non depuis les métadonnées du jeton.
 

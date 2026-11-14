@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.assistant import extract_numbers, parse_operation
+from app.assistant_provider import LocalRulesProvider
 from app.models import Subscription, SubscriptionPlan, SubscriptionStatus
 
 
@@ -77,6 +78,15 @@ def test_parse_only_proposes_values_without_saving():
     assert result["total"] == 45000
 
 
+def test_vigie_provider_boundary_defaults_to_local_rules_without_external_calls():
+    provider = LocalRulesProvider()
+    proposal = provider.propose("j'ai vendu 3 sacs de riz à 15 000", [RICE])
+    assert provider.provider_id == "local_rules"
+    assert provider.external is False
+    assert proposal.type == "sale"
+    assert proposal.total == 45000
+
+
 def test_vendor_phrase_with_explicit_unit_price_is_parsed_for_quick_sale():
     result = parse_operation(
         "j'ai vendu 5 sacs du riz à 25000 francs l'unité", [RICE])
@@ -107,6 +117,8 @@ def test_api_parse_is_read_only_until_explicit_confirmation(client):
     parsed = client.post("/api/v1/assistant/parse", json={"text": "j'ai vendu 2 sacs de riz à 15 000"})
     assert parsed.status_code == 200
     assert parsed.json()["saved"] is False
+    assert parsed.json()["assistant"] == {
+        "name": "VIGIE", "provider": "local_rules", "external": False}
     assert client.get("/api/v1/sales").json() == []
     confirmation = client.post("/api/v1/assistant/confirm", json={"operation_type": "sale",
         "sale": {"operation_id": str(uuid.uuid4()), "items": [{"product_id": product["id"], "quantity": 2}],

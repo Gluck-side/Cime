@@ -1,10 +1,10 @@
-# Cime — registre des traitements et inventaire des données
+# CIME — registre des traitements et inventaire des données
 
 **État :** audit technique de préproduction arrêté au 12 novembre 2026. Il décrit le code et le projet Supabase staging; ce n’est ni une politique publiée ni une validation juridique.
 
 ## Résumé exécutif
 
-- Cime traite ou est conçu pour traiter les comptes, coordonnées, membres/employés, noms et contacts de clients/fournisseurs/invités/destinataires, opérations commerciales et financières, place de marché et métadonnées techniques d’authentification/synchronisation.
+- CIME traite ou est conçu pour traiter les comptes, coordonnées, membres/employés, noms et contacts de clients/fournisseurs/invités/destinataires, opérations commerciales et financières, place de marché et métadonnées techniques d’authentification/synchronisation.
 - Flutter conserve localement des opérations SQLite, puis les synchronise vers l’API FastAPI sur Render et PostgreSQL Supabase. Supabase Auth gère identifiants, confirmation, connexion, récupération et sessions.
 - Le staging vérifié est Supabase GLUCK-ONE-STAGING, projet sytvjinzmrjrrmztufsd, région eu-central-1 (Francfort), et Render gluck-one-staging-j6pr, région Frankfurt. Au contrôle du 12 novembre, Auth comptait 0 utilisateur; les 26 tables publiques étaient sans données métier. Seuls les catalogues/configurations contenaient des lignes : 4 offres, 6 types d’espace, 60 permissions et 1 réglage de paiement; le contenu de ces réglages n’a pas été lu.
 - Un service Render nommé GLUCK-ONE, marqué Production et situé en Oregon, est présent. Ses secrets, DATABASE_URL et base cible n’ont pas été consultés. La région Supabase et les flux de production sont donc inconnus. Aucune donnée ni configuration de production n’a été modifiée.

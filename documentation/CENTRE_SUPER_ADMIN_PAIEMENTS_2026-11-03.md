@@ -51,4 +51,4 @@ Ces tests ne prouvent pas encore l’application des migrations PostgreSQL/Supab
 
 ## Intervention restante
 
-Autoriser explicitement l’application des migrations versionnées sur le projet staging `ajdjswrdgcorthyedljo` (schéma vide constaté), incluant l’initialisation Cime et la migration de révocation EXECUTE de `rls_auto_enable()`. Après autorisation, vérifier les migrations, advisories, politiques RLS et tests Auth/isolation. Aucun changement de production n’est requis ni autorisé.
+Autoriser explicitement l’application des migrations versionnées sur le projet staging `ajdjswrdgcorthyedljo` (schéma vide constaté), incluant l’initialisation CIME et la migration de révocation EXECUTE de `rls_auto_enable()`. Après autorisation, vérifier les migrations, advisories, politiques RLS et tests Auth/isolation. Aucun changement de production n’est requis ni autorisé.

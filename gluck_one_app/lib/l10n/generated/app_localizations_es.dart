@@ -15,10 +15,10 @@ class AppLocalizationsEs extends AppLocalizations {
   String get home => 'Inicio';
 
   @override
-  String get quickEntry => 'Entrada rápida';
+  String get quickEntry => 'VIGIE';
 
   @override
-  String get quickEntryAction => 'Describe o dicta una operación';
+  String get quickEntryAction => 'Describir o dictar una operación a VIGIE';
 
   @override
   String get marketplace => 'Mercado';
@@ -68,7 +68,7 @@ class AppLocalizationsEs extends AppLocalizations {
   String get language => 'Idioma';
 
   @override
-  String get chooseLanguage => 'Elige el idioma de Cime.';
+  String get chooseLanguage => 'Elige el idioma de CIME.';
 
   @override
   String get languageSaveFailed =>
@@ -79,7 +79,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get chooseTheme =>
-      'Elige el aspecto de Cime. «Sistema» sigue el modo claro u oscuro de tu teléfono u ordenador.';
+      'Elige el aspecto de CIME. «Sistema» sigue el modo claro u oscuro de tu teléfono u ordenador.';
 
   @override
   String get themeSystem => 'Según el dispositivo';
@@ -120,7 +120,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get accountCreatedWelcome =>
-      'Cuenta creada. Te damos la bienvenida a Cime.';
+      'Cuenta creada. Te damos la bienvenida a CIME.';
 
   @override
   String get products => 'Productos';
@@ -435,7 +435,7 @@ class AppLocalizationsEs extends AppLocalizations {
   }
 
   @override
-  String get backendNotConfigured => 'Cime no está configurado';
+  String get backendNotConfigured => 'CIME no está configurado';
 
   @override
   String get environmentServicesMissing =>
@@ -560,7 +560,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get manualPaymentInstruction =>
-      'Solicitud de pago manual: realiza la transferencia solo después de confirmar los datos oficiales del comercio Cime. Después, introduce la referencia para que la verifique un administrador.';
+      'Solicitud de pago manual: realiza la transferencia solo después de confirmar los datos oficiales del comercio CIME. Después, introduce la referencia para que la verifique un administrador.';
 
   @override
   String get plan => 'Plan';
@@ -609,7 +609,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String manualPaymentConfirmation(String amount, String months, String plan) {
-    return '¿Confirmas que pagaste $amount FCFA por $plan ($months meses)? Comprueba los datos del comercio Cime antes de transferir. La solicitud quedará pendiente de verificación.';
+    return '¿Confirmas que pagaste $amount FCFA por $plan ($months meses)? Comprueba los datos del comercio CIME antes de transferir. La solicitud quedará pendiente de verificación.';
   }
 
   @override
@@ -617,7 +617,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String sandboxConfirmation(String amount, String months, String plan) {
-    return 'Se creará una solicitud Sandbox por $amount FCFA · $plan · $months meses. Volver de PayDunya no activa la suscripción; Cime verificará el estado en el servidor.';
+    return 'Se creará una solicitud Sandbox por $amount FCFA · $plan · $months meses. Volver de PayDunya no activa la suscripción; CIME verificará el estado en el servidor.';
   }
 
   @override
@@ -753,7 +753,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get phoneMustBeVerified =>
-      'El número ya debe estar verificado en tu cuenta de Cime.';
+      'El número ya debe estar verificado en tu cuenta de CIME.';
 
   @override
   String get verifiedWhatsappNumber => 'Número de WhatsApp verificado';
@@ -857,7 +857,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get supportMessageWillNotSend =>
-      'El mensaje se prepara y sigue siendo editable. Cime no lo envía: WhatsApp solo se abre tras tu acción y tú decides si lo envías.';
+      'El mensaje se prepara y sigue siendo editable. CIME no lo envía: WhatsApp solo se abre tras tu acción y tú decides si lo envías.';
 
   @override
   String get contactAdminWhatsapp =>

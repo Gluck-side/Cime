@@ -1,4 +1,4 @@
-# Rapport de tests et compilations — Cime
+# Rapport de tests et compilations — CIME
 
 **État vérifié le 12 novembre 2026.** Pour les conclusions et les blocages de mise en marché, consulter [l’état de préparation commerciale](ETAT_COMMERCIALISATION_2026-11-11.md). Les sections datées plus bas conservent les campagnes antérieures.
 
@@ -99,7 +99,7 @@ Les validations ci-dessus portent sur le checkout local. Elles ne constituent pa
 - Référence : le logo intégré `gluck_one_app/assets/logo.png` est identique pixel à pixel à `word/media/image1.png` du document de présentation V2 (SHA-256 `9ea97fe7f67c1625cbb1671da41e6b0538e6685a6efc79e0f61d6d4b50699dc2`). Le symbole carré source est `GLUCK_ONE_symbole_fond_blanc.png`. Son fond blanc a été supprimé pour l’emblème d’icône; la forme, les couleurs et le symbole n’ont pas été redessinés.
 - `flutter analyze --no-pub` : réussi, « No issues found ». `flutter test --no-pub` : 2 tests passés, code retour 0.
 - `flutter build apk --release --no-pub` : réussi, 55,5 Mo. `flutter build appbundle --release --no-pub` : réussi, 54,8 Mo. `flutter build windows --release --no-pub` : réussi. Les trois compilations ont été exécutées après le changement des ressources de plateforme.
-- APK : `aapt dump badging` rapporte `com.gluckone.gluck_one_app`, version `0.1.0`, libellé « Cime », SDK cible 36. `apksigner verify --verbose` réussit avec une signature v2 et un signataire (clé debug). `adb install -r` renvoie `Success` sur AVD `Medium_Phone_API_37.0`; l’application s’ouvre en mode démo. Dans la fiche Android App info, une capture montre l’emblème officiel et le nom « Cime ».
+- APK : `aapt dump badging` rapporte `com.gluckone.gluck_one_app`, version `0.1.0`, libellé « CIME », SDK cible 36. `apksigner verify --verbose` réussit avec une signature v2 et un signataire (clé debug). `adb install -r` renvoie `Success` sur AVD `Medium_Phone_API_37.0`; l’application s’ouvre en mode démo. Dans la fiche Android App info, une capture montre l’emblème officiel et le nom « CIME ».
 - Limite du contrôle visuel Android : au retour vers le lanceur, l’AVD a présenté « Pixel Launcher isn’t responding ». La fiche App info confirme icône et libellé installés, mais le tiroir d’applications n’est pas déclaré validé. À refaire sur un AVD stable ou un appareil physique.
 - Android : manifeste avec icône normale/ronde et adaptive icon foreground/background/monochrome; écran natif de démarrage référence `launch_logo.png`. Windows : `.ico` multi-résolution référencé par le runner et inclus dans l’EXE reconstruit. iOS/macOS : assets catalog remplis et métadonnées d’affichage renseignées, mais pas de Xcode sur cet hôte Windows, donc aucun build ni contrôle sur appareil Apple.
 - Artefacts copiés dans `outputs/android/` et `outputs/windows/`; le ZIP portable Windows a été renouvelé. L’archive complète `GLUCK_ONE_full_delivery_2026-11-01.zip` demeure inchangée et protégée; la reprise est livrée dans une archive distincte.
@@ -232,7 +232,7 @@ Ces résultats remplacent les totaux antérieurs lorsqu’ils sont différents.
 - Backend : `python -m compileall` puis `pytest -q` — **133 réussis, 0 échec**, 1 avertissement Starlette/AnyIO.
 - Flutter : `flutter test --no-pub` — **15 réussis, 0 échec**.
 - Flutter analyse complète : terminée en 88,4 s mais avec code de sortie 1 et **33 diagnostics de niveau info**, tous `curly_braces_in_flow_control_structures` dans `lib/main.dart`; aucun diagnostic error/warning affiché. Donc l'analyse n'est pas propre et n'est pas déclarée validée.
-- Android : `flutter build apk --debug` — **réussi** après 263,6 s. APK : `gluck_one_app/build/app/outputs/flutter-apk/app-debug.apk`, 185 539 621 octets, horodatage UTC 2026-11-03 14:59:45, SHA-256 `7330C7231D8A3C5678349FB73EF51FB1F3DDFEC8832E16F77EA7380BD9F29A3A`. `aapt dump badging` confirme `com.gluckone.gluck_one_app`, version `0.1.0`, libellé `Cime`, target SDK 36. C'est un build Debug, pas une preuve de publication/signature Release.
+- Android : `flutter build apk --debug` — **réussi** après 263,6 s. APK : `gluck_one_app/build/app/outputs/flutter-apk/app-debug.apk`, 185 539 621 octets, horodatage UTC 2026-11-03 14:59:45, SHA-256 `7330C7231D8A3C5678349FB73EF51FB1F3DDFEC8832E16F77EA7380BD9F29A3A`. `aapt dump badging` confirme `com.gluckone.gluck_one_app`, version `0.1.0`, libellé `CIME`, target SDK 36. C'est un build Debug, pas une preuve de publication/signature Release.
 - Appareil Android : `adb devices -l` ne détecte aucun appareil ni émulateur; installation et parcours sur appareil non exécutés.
 - Admin web : `pnpm build` — compilation TypeScript et build Vite réussis, 71 modules.
 - Windows Debug : l'exécutable généré lors de la validation précédente reste identifié par SHA-256 `70DC7EA50033FA7921261B18416C78246CBD9B673814D0A86C1851EA64F8A0F3`; aucun nouveau build Windows n'a été nécessaire dans cette reprise.
@@ -282,7 +282,7 @@ Aucun test Auth/RLS/isolation réel, backup/restore Supabase, appel PayDunya San
 
 ## Smoke test Android — 3 novembre 2026
 
-ADB a détecté un AVD API 37. Installation de l’APK Debug réussie; processus Cime actif, activité au premier plan et aucun FATAL EXCEPTION dans AndroidRuntime. L’émulateur a été arrêté en conservant ses données. Aucun parcours E2E Auth/workspace/abonnement/paiement n’est validé sans backend staging.
+ADB a détecté un AVD API 37. Installation de l’APK Debug réussie; processus CIME actif, activité au premier plan et aucun FATAL EXCEPTION dans AndroidRuntime. L’émulateur a été arrêté en conservant ses données. Aucun parcours E2E Auth/workspace/abonnement/paiement n’est validé sans backend staging.
 
 ## Tests du centre Super Administrateur paiements — 3 novembre 2026
 

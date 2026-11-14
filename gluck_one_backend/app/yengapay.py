@@ -60,7 +60,7 @@ async def create_payment_intent(reference: str, amount: int, title: str) -> dict
     headers = {"x-api-key": cfg.yengapay_api_key.get_secret_value(),
         "Content-Type": "application/json"}
     body = {"paymentAmount": amount, "reference": reference,
-        "articles": [{"title": title, "description": "Abonnement Cime", "price": amount}]}
+        "articles": [{"title": title, "description": "Abonnement CIME", "price": amount}]}
     try:
         async with httpx.AsyncClient(timeout=15) as client:
             response = await client.post(endpoint, headers=headers, json=body)

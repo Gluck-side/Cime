@@ -1,6 +1,7 @@
 import uuid
 from datetime import datetime
 from decimal import Decimal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 
@@ -289,6 +290,32 @@ class SubscriptionMe(BaseModel):
 
 class AssistantParseRequest(BaseModel):
     text: str = Field(min_length=2, max_length=1000)
+
+
+class AssistantProposal(BaseModel):
+    """Provider-neutral, validated shape returned by VIGIE before user review."""
+    type: Literal["sale", "purchase", "expense", "unknown"]
+    product_id: str | None
+    product: str | None
+    quantity: str = Field(min_length=1, max_length=40)
+    unit: str | None
+    unit_price: int | None = Field(ge=0)
+    total: int | None = Field(ge=0)
+    confidence: float = Field(ge=0, le=1)
+    ambiguities: list[str]
+
+
+class AssistantProviderInfo(BaseModel):
+    name: Literal["VIGIE"] = "VIGIE"
+    provider: str
+    external: bool
+
+
+class AssistantParseResponse(BaseModel):
+    proposal: AssistantProposal
+    saved: Literal[False] = False
+    message: str
+    assistant: AssistantProviderInfo
 
 
 class AssistantConfirmRequest(BaseModel):

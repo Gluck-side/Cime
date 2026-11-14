@@ -15,10 +15,11 @@ class AppLocalizationsDe extends AppLocalizations {
   String get home => 'Startseite';
 
   @override
-  String get quickEntry => 'Schnelleingabe';
+  String get quickEntry => 'VIGIE';
 
   @override
-  String get quickEntryAction => 'Einen Vorgang beschreiben oder diktieren';
+  String get quickEntryAction =>
+      'Beschreiben oder diktieren Sie einen Vorgang an VIGIE';
 
   @override
   String get marketplace => 'Marktplatz';
@@ -67,7 +68,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get language => 'Sprache';
 
   @override
-  String get chooseLanguage => 'Wählen Sie die Sprache von Cime.';
+  String get chooseLanguage => 'Wählen Sie die Sprache von CIME.';
 
   @override
   String get languageSaveFailed =>
@@ -78,7 +79,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get chooseTheme =>
-      'Wählen Sie das Erscheinungsbild von Cime. „System“ folgt dem hellen oder dunklen Modus Ihres Geräts.';
+      'Wählen Sie das Erscheinungsbild von CIME. „System“ folgt dem hellen oder dunklen Modus Ihres Geräts.';
 
   @override
   String get themeSystem => 'Wie auf dem Gerät';
@@ -119,8 +120,7 @@ class AppLocalizationsDe extends AppLocalizations {
       'Konto erstellt. Bestätigen Sie Ihre E-Mail-Adresse, bevor Sie sich anmelden.';
 
   @override
-  String get accountCreatedWelcome =>
-      'Konto erstellt. Willkommen bei Cime.';
+  String get accountCreatedWelcome => 'Konto erstellt. Willkommen bei CIME.';
 
   @override
   String get products => 'Produkte';
@@ -436,7 +436,7 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
-  String get backendNotConfigured => 'Cime ist nicht konfiguriert';
+  String get backendNotConfigured => 'CIME ist nicht konfiguriert';
 
   @override
   String get environmentServicesMissing =>
@@ -560,7 +560,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get manualPaymentInstruction =>
-      'Manuelle Zahlungsanfrage: Überweisen Sie erst, nachdem Sie die offiziellen Cime-Händlerdaten bestätigt haben. Geben Sie anschließend die Referenz zur Prüfung durch einen Administrator ein.';
+      'Manuelle Zahlungsanfrage: Überweisen Sie erst, nachdem Sie die offiziellen CIME-Händlerdaten bestätigt haben. Geben Sie anschließend die Referenz zur Prüfung durch einen Administrator ein.';
 
   @override
   String get plan => 'Tarif';
@@ -609,7 +609,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String manualPaymentConfirmation(String amount, String months, String plan) {
-    return 'Bestätigen Sie die Zahlung von $amount FCFA für $plan ($months Monate)? Prüfen Sie vor der Überweisung die Händlerdaten von Cime. Diese Anfrage muss noch bestätigt werden.';
+    return 'Bestätigen Sie die Zahlung von $amount FCFA für $plan ($months Monate)? Prüfen Sie vor der Überweisung die Händlerdaten von CIME. Diese Anfrage muss noch bestätigt werden.';
   }
 
   @override
@@ -617,7 +617,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String sandboxConfirmation(String amount, String months, String plan) {
-    return 'Eine Sandbox-Anfrage über $amount FCFA · $plan · $months Monate wird erstellt. Die Rückkehr von PayDunya aktiviert das Abo nicht; Cime prüft den Status auf dem Server.';
+    return 'Eine Sandbox-Anfrage über $amount FCFA · $plan · $months Monate wird erstellt. Die Rückkehr von PayDunya aktiviert das Abo nicht; CIME prüft den Status auf dem Server.';
   }
 
   @override
@@ -753,7 +753,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get phoneMustBeVerified =>
-      'Diese Nummer muss bereits in Ihrem Cime-Konto bestätigt sein.';
+      'Diese Nummer muss bereits in Ihrem CIME-Konto bestätigt sein.';
 
   @override
   String get verifiedWhatsappNumber => 'Bestätigte WhatsApp-Nummer';
@@ -856,7 +856,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get supportMessageWillNotSend =>
-      'Die Nachricht wird vorbereitet und bleibt bearbeitbar. Cime sendet sie nicht: WhatsApp wird erst nach Ihrer Aktion geöffnet; Sie entscheiden selbst, ob Sie sie senden.';
+      'Die Nachricht wird vorbereitet und bleibt bearbeitbar. CIME sendet sie nicht: WhatsApp wird erst nach Ihrer Aktion geöffnet; Sie entscheiden selbst, ob Sie sie senden.';
 
   @override
   String get contactAdminWhatsapp =>

@@ -80,8 +80,8 @@ Future<Uint8List> buildDailySummaryPdf(
   final reportDate = (generatedAt ?? DateTime.now()).toUtc();
   final pdf = pw.Document(
     theme: await _loadPdfTheme(),
-    title: 'Cime - Rapport journalier',
-    author: 'Cime',
+    title: 'CIME - Rapport journalier',
+    author: 'CIME',
     subject: 'Résumé journalier de gestion',
   );
   const brand = PdfColor(0.02, 0.30, 0.24);
@@ -101,7 +101,7 @@ Future<Uint8List> buildDailySummaryPdf(
           mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
           children: [
             pw.Text(
-              'Cime',
+              'CIME',
               style: pw.TextStyle(
                 color: brand,
                 fontSize: 12,
@@ -226,8 +226,8 @@ Future<Uint8List> buildPeriodReportPdf(
   final generated = (generatedAt ?? DateTime.now()).toUtc();
   final pdf = pw.Document(
     theme: await _loadPdfTheme(),
-    title: 'Cime - Rapport de gestion détaillé',
-    author: 'Cime',
+    title: 'CIME - Rapport de gestion détaillé',
+    author: 'CIME',
     subject: 'Rapport de gestion par période',
   );
   const brand = PdfColor(0.02, 0.30, 0.24);
@@ -247,7 +247,7 @@ Future<Uint8List> buildPeriodReportPdf(
           mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
           children: [
             pw.Text(
-              'Cime',
+              'CIME',
               style: pw.TextStyle(
                 color: brand,
                 fontSize: 12,

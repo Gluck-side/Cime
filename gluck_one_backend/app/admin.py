@@ -131,7 +131,7 @@ def admin_integrations(admin: AdminProfile):
          "test_available": False, "details": "Aucun fournisseur ni service de notification n’est intégré."},
         {"id": "backups", "name": "Sauvegardes", "configured": False,
          "status": "not_configured", "configuration_source": None,
-         "test_available": False, "details": "Aucun service de sauvegarde/restauration n’est connecté à Cime."},
+         "test_available": False, "details": "Aucun service de sauvegarde/restauration n’est connecté à CIME."},
     ]}
 
 
@@ -768,7 +768,7 @@ def create_plan(payload: PlanCreate, admin: SuperAdminProfile, db: Session = Dep
     row = SubscriptionPlan(code=code, **normalized_payload)
     db.add(row)
     db.add(AdminAuditLog(actor_id=admin.id, action="plan.created", target_id=code,
-        justification="Création de formule via Cime ADMIN",
+        justification="Création de formule via CIME ADMIN",
         old_value=None, new_value=payload.model_dump(mode="json")))
     db.commit()
     db.refresh(row)
@@ -814,8 +814,8 @@ def update_plan(code: str, payload: PlanUpsert, admin: SuperAdminProfile, db: Se
     seat_changed = bool({"max_members", "owner_counts_toward_member_limit"} & payload.model_fields_set)
     db.add(AdminAuditLog(actor_id=admin.id,
         action="plan.member_quota.updated" if seat_changed else "plan.updated", target_id=code,
-        justification="Mise à jour du quota global de membres via Cime ADMIN"
-            if seat_changed else "Mise à jour de formule via Cime ADMIN",
+        justification="Mise à jour du quota global de membres via CIME ADMIN"
+            if seat_changed else "Mise à jour de formule via CIME ADMIN",
         old_value=old_value, new_value=payload.model_dump(mode="json")))
     db.commit()
     db.refresh(row)

@@ -22,7 +22,7 @@ void main() {
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           home: const AssistanceSupportPage(
             apiBase: '',
-            workspaceName: 'Cime demo',
+            workspaceName: 'CIME demo',
           ),
         ),
       );

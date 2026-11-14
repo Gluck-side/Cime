@@ -29,6 +29,8 @@ import 'legal_documents.dart';
 import 'phone_recovery.dart';
 import 'workspace_cache.dart';
 import 'language_settings.dart';
+import 'demo_industry_catalog.dart';
+import 'demo_vigie_page.dart';
 import 'l10n/generated/app_localizations.dart';
 
 const _brandGreen = Color(0xFF064C3D);
@@ -94,7 +96,7 @@ class GluckApp extends StatelessWidget {
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: Listenable.merge([displaySettings, languageSettings]),
     builder: (context, _) => MaterialApp(
-      title: 'Cime',
+      title: 'CIME',
       debugShowCheckedModeBanner: false,
       locale: languageSettings.locale,
       supportedLocales: AppLocalizations.supportedLocales,
@@ -287,7 +289,10 @@ class _AuthGateState extends State<AuthGate> {
         demo: true,
         displaySettings: widget.displaySettings,
         languageSettings: widget.languageSettings,
-        onSignOut: () => setState(() => _demo = false),
+        onSignOut: () {
+          DemoIndustryAccess.instance.reset();
+          setState(() => _demo = false);
+        },
       );
     }
     final session = Supabase.instance.client.auth.currentSession;
@@ -875,6 +880,204 @@ class LocalStore {
 
   Future<List<Map<String, Object?>>> purchases() async =>
       db.query('purchases', orderBy: 'occurred_at DESC', limit: 100);
+
+  /// Seeds only the isolated local showcase database. These rows are synthetic
+  /// and deliberately bypass the outbox so they can never sync to a server.
+  Future<void> seedDemoDataIfEmpty() async {
+    final existing = await db.query('products', columns: ['id'], limit: 1);
+    if (existing.isNotEmpty) return;
+
+    final now = DateTime.now().toUtc();
+    String atDay(int daysAgo, {int hour = 10}) => DateTime.utc(
+      now.year,
+      now.month,
+      now.day - daysAgo,
+      hour,
+    ).toIso8601String();
+    const products = [
+      {
+        'id': 'demo-riz-local',
+        'name': 'Riz local · sac 25 kg',
+        'sku': 'CIME-DEMO-001',
+        'category': 'Céréales',
+        'unit': 'sac',
+        'purchase_price': 18000,
+        'average_cost': 18000,
+        'retail_price': 25000,
+        'wholesale_price': 23500,
+        'stock_milli': 12000,
+        'alert_milli': 2000,
+      },
+      {
+        'id': 'demo-huile-20l',
+        'name': 'Huile végétale · bidon 20 L',
+        'sku': 'CIME-DEMO-002',
+        'category': 'Épicerie',
+        'unit': 'bidon',
+        'purchase_price': 20000,
+        'average_cost': 20000,
+        'retail_price': 25000,
+        'wholesale_price': 24000,
+        'stock_milli': 8_000,
+        'alert_milli': 1_000,
+      },
+      {
+        'id': 'demo-sucre-kg',
+        'name': 'Sucre en poudre',
+        'sku': 'CIME-DEMO-003',
+        'category': 'Épicerie',
+        'unit': 'kg',
+        'purchase_price': 650,
+        'average_cost': 650,
+        'retail_price': 800,
+        'wholesale_price': 750,
+        'stock_milli': 35_000,
+        'alert_milli': 5_000,
+      },
+      {
+        'id': 'demo-savon',
+        'name': 'Savon de ménage',
+        'sku': 'CIME-DEMO-004',
+        'category': 'Entretien',
+        'unit': 'pièce',
+        'purchase_price': 400,
+        'average_cost': 400,
+        'retail_price': 600,
+        'wholesale_price': 550,
+        'stock_milli': 24_000,
+        'alert_milli': 3_000,
+      },
+    ];
+    await db.transaction((txn) async {
+      for (final product in products) {
+        await txn.insert('products', {
+          ...product,
+          'archived': 0,
+          'updated_at': atDay(0),
+        });
+      }
+
+      const sales = [
+        {
+          'id': 'demo-sale-today',
+          'product_id': 'demo-riz-local',
+          'product_name': 'Riz local · sac 25 kg',
+          'quantity_milli': 1_000,
+          'unit_price': 25_000,
+          'unit_cost': 18_000,
+          'days_ago': 0,
+          'total': 25_000,
+        },
+        {
+          'id': 'demo-sale-yesterday',
+          'product_id': 'demo-huile-20l',
+          'product_name': 'Huile végétale · bidon 20 L',
+          'quantity_milli': 1_000,
+          'unit_price': 25_000,
+          'unit_cost': 20_000,
+          'days_ago': 1,
+          'total': 25_000,
+        },
+        {
+          'id': 'demo-sale-three-days',
+          'product_id': 'demo-sucre-kg',
+          'product_name': 'Sucre en poudre',
+          'quantity_milli': 5_000,
+          'unit_price': 800,
+          'unit_cost': 650,
+          'days_ago': 3,
+          'total': 4_000,
+        },
+      ];
+      for (final sale in sales) {
+        final id = sale['id']! as String;
+        final occurredAt = atDay(sale['days_ago']! as int);
+        await txn.insert('sales', {
+          'id': id,
+          'operation_id': id,
+          'occurred_at': occurredAt,
+          'total': sale['total'],
+          'paid': sale['total'],
+          'payment_method': 'cash',
+          'customer': null,
+          'due_date': null,
+        });
+        await txn.insert('sale_items', {
+          'sale_id': id,
+          'product_id': sale['product_id'],
+          'product_name': sale['product_name'],
+          'quantity_milli': sale['quantity_milli'],
+          'unit_price': sale['unit_price'],
+          'unit_cost': sale['unit_cost'],
+        });
+      }
+
+      for (final purchase in [
+        (
+          id: 'demo-purchase-rice',
+          productId: 'demo-riz-local',
+          productName: 'Riz local · sac 25 kg',
+          quantityMilli: 5_000,
+          unitCost: 18_000,
+          daysAgo: 5,
+          supplier: 'Grossiste de démonstration',
+        ),
+        (
+          id: 'demo-purchase-oil',
+          productId: 'demo-huile-20l',
+          productName: 'Huile végétale · bidon 20 L',
+          quantityMilli: 3_000,
+          unitCost: 20_000,
+          daysAgo: 2,
+          supplier: 'Dépôt fictif CIME',
+        ),
+      ]) {
+        final occurredAt = atDay(purchase.daysAgo);
+        final total = purchase.quantityMilli * purchase.unitCost ~/ 1000;
+        await txn.insert('purchases', {
+          'id': purchase.id,
+          'operation_id': purchase.id,
+          'occurred_at': occurredAt,
+          'total': total,
+          'paid': total,
+          'supplier': purchase.supplier,
+        });
+        await txn.insert('purchase_items', {
+          'purchase_id': purchase.id,
+          'product_id': purchase.productId,
+          'product_name': purchase.productName,
+          'quantity_milli': purchase.quantityMilli,
+          'unit_cost': purchase.unitCost,
+        });
+      }
+
+      for (final expense in [
+        (
+          id: 'demo-expense-transport',
+          label: 'Transport du stock',
+          category: 'Transport',
+          amount: 3_500,
+          daysAgo: 0,
+        ),
+        (
+          id: 'demo-expense-packaging',
+          label: 'Emballages',
+          category: 'Fournitures',
+          amount: 1_500,
+          daysAgo: 2,
+        ),
+      ]) {
+        await txn.insert('expenses', {
+          'id': expense.id,
+          'operation_id': expense.id,
+          'label': expense.label,
+          'category': expense.category,
+          'amount': expense.amount,
+          'occurred_at': atDay(expense.daysAgo),
+        });
+      }
+    });
+  }
 
   Future<void> addPurchase({
     required String productId,
@@ -1679,6 +1882,7 @@ class _HomePageState extends State<HomePage> {
   Future<void> _initializeWorkspace() async {
     if (widget.demo) {
       await LocalStore.instance.open(scope: 'demo');
+      await LocalStore.instance.seedDemoDataIfEmpty();
       return;
     }
     final user = Supabase.instance.client.auth.currentUser;
@@ -1878,7 +2082,7 @@ class _HomePageState extends State<HomePage> {
                   ? 'Session de démonstration'
                   : profileName?.isNotEmpty == true
                   ? profileName!
-                  : 'Compte Cime',
+                  : 'Compte CIME',
             ),
             if (user?.phone?.isNotEmpty == true)
               Text('Téléphone vérifié : ${user!.phone}'),
@@ -2467,7 +2671,7 @@ class _HomePageState extends State<HomePage> {
           child: ListView(
             children: [
               const ListTile(
-                title: Text('Cime'),
+                title: Text('CIME'),
                 subtitle: Text('Gestion simple de votre activité'),
                 isThreeLine: true,
               ),
@@ -2481,6 +2685,49 @@ class _HomePageState extends State<HomePage> {
                     Navigator.pop(context);
                   },
                 ),
+              if (widget.demo) ...[
+                ListTile(
+                  leading: const Icon(Icons.auto_awesome_outlined),
+                  title: const Text('VIGIE · assistant de gestion'),
+                  subtitle: const Text('Exemple de saisie, sans connexion'),
+                  onTap: () {
+                    Navigator.pop(context);
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const DemoVigiePage(),
+                      ),
+                    );
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.category_outlined),
+                  title: const Text('Fiches métier'),
+                  subtitle: const Text('34 fiches · niveaux Basique à Complet'),
+                  onTap: () {
+                    Navigator.pop(context);
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const DemoIndustryCatalogPage(),
+                      ),
+                    );
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.tune),
+                  title: const Text('Contrôle des formules · Démo'),
+                  subtitle: const Text(
+                    'Ouvrir/verrouiller les fiches par niveau',
+                  ),
+                  onTap: () {
+                    Navigator.pop(context);
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const DemoPlanControlPage(),
+                      ),
+                    );
+                  },
+                ),
+              ],
               if (canOpenDomainTools)
                 ListTile(
                   leading: const Icon(Icons.auto_awesome_mosaic_outlined),
@@ -2545,10 +2792,18 @@ class _HomePageState extends State<HomePage> {
         title: Row(
           children: [
             Image.asset(
-              'assets/logo.png',
-              width: compactPhone ? 80 : 102,
-              height: 46,
+              'assets/brand_symbol.png',
+              width: compactPhone ? 34 : 40,
+              height: compactPhone ? 34 : 40,
               fit: BoxFit.contain,
+            ),
+            const SizedBox(width: 8),
+            Text(
+              'CIME',
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                fontWeight: FontWeight.w900,
+                color: Theme.of(context).colorScheme.primary,
+              ),
             ),
             const Spacer(),
             if (!widget.demo && _workspace != null)
@@ -3197,8 +3452,8 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
       );
       final token = invite['token'] as String;
       final message =
-          'Invitation Cime pour ${invite['role']}. '
-          'Connectez-vous à Cime avec ${invite['phone_number']}, choisissez « Saisir un code d’invitation » '
+          'Invitation CIME pour ${invite['role']}. '
+          'Connectez-vous à CIME avec ${invite['phone_number']}, choisissez « Saisir un code d’invitation » '
           'dans le menu des espaces et saisissez : $token';
       if (!mounted) return;
       await showDialog<void>(
@@ -3251,7 +3506,7 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
         ),
       );
       final message =
-          'Invitation Cime pour ${renewed['role']}. Connectez-vous avec '
+          'Invitation CIME pour ${renewed['role']}. Connectez-vous avec '
           '${renewed['phone_number']}, puis saisissez ce nouveau code dans le menu des espaces : ${renewed['token']}';
       await Clipboard.setData(ClipboardData(text: message));
       if (mounted) {
@@ -4970,22 +5225,7 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     if (widget.demo) {
-      return ListView(
-        padding: const EdgeInsets.all(20),
-        children: [
-          Text(
-            l10n.subscription,
-            style: Theme.of(context).textTheme.headlineSmall,
-          ),
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.info_outline),
-              title: Text(l10n.demoSubscriptionUnavailable),
-              subtitle: Text(l10n.demoSubscriptionNotice),
-            ),
-          ),
-        ],
-      );
+      return const DemoSubscriptionCatalogPage();
     }
     final current = _subscription;
     final currentPlan = current?['plan'] as Map<String, dynamic>?;

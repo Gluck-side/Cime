@@ -1,13 +1,13 @@
-# Conditions d’utilisation Cime — projet de travail
+# Conditions d’utilisation CIME — projet de travail
 
 > **BROUILLON — version 2026-11-12-draft-0.2 — NON VALIDÉ JURIDIQUEMENT — NE PAS PUBLIER**
-> Ce texte a été préparé à partir de l’architecture et des fonctions vérifiées du dépôt. Il ne remplace pas un avis juridique au Burkina Faso et dans les pays effectivement servis. Les informations entre crochets doivent être renseignées depuis la configuration juridique de Cime et revues par un professionnel avant toute ouverture commerciale.
+> Ce texte a été préparé à partir de l’architecture et des fonctions vérifiées du dépôt. Il ne remplace pas un avis juridique au Burkina Faso et dans les pays effectivement servis. Les informations entre crochets doivent être renseignées depuis la configuration juridique de CIME et revues par un professionnel avant toute ouverture commerciale.
 
 ## 1. Éditeur et service
 
-Cime est un produit indépendant de toute société particulière, destiné au suivi d’activités commerciales. L’éditeur actuellement renseigné dans la configuration est [[publisherName]], [[publisherCapacity]]. Son adresse et ses coordonnées officielles restent à compléter dans les mentions légales. L’identité de l’éditeur peut être mise à jour dans la configuration juridique sans changer la marque ou le fonctionnement du produit. Le service est encore en préparation de préproduction. La disponibilité commerciale, les offres et les canaux de support doivent être confirmés avant publication.
+CIME est un produit indépendant de toute société particulière, destiné au suivi d’activités commerciales. L’éditeur actuellement renseigné dans la configuration est [[publisherName]], [[publisherCapacity]]. Son adresse et ses coordonnées officielles restent à compléter dans les mentions légales. L’identité de l’éditeur peut être mise à jour dans la configuration juridique sans changer la marque ou le fonctionnement du produit. Le service est encore en préparation de préproduction. La disponibilité commerciale, les offres et les canaux de support doivent être confirmés avant publication.
 
-Cime fournit des fonctions de gestion et des indicateurs destinés à aider l’utilisateur à suivre son activité. Il ne constitue pas, à lui seul, un logiciel de comptabilité réglementaire, un conseil fiscal ou juridique, ni une garantie de résultats commerciaux. Les rapports doivent être interprétés au regard de leur périmètre et des fonctions réellement activées.
+CIME fournit des fonctions de gestion et des indicateurs destinés à aider l’utilisateur à suivre son activité. Il ne constitue pas, à lui seul, un logiciel de comptabilité réglementaire, un conseil fiscal ou juridique, ni une garantie de résultats commerciaux. Les rapports doivent être interprétés au regard de leur périmètre et des fonctions réellement activées.
 
 ## 2. Compte, espaces et accès
 
@@ -15,7 +15,7 @@ L’utilisateur doit protéger ses moyens d’authentification et fournir des in
 
 ## 3. Exactitude des données commerciales
 
-L’utilisateur et l’organisation qui utilise l’espace restent responsables de l’exactitude et de la mise à jour des données qu’ils saisissent ou importent, notamment les ventes, prix, quantités, stocks, achats, dépenses, dettes, créances et informations de clients ou fournisseurs. Ils restent responsables des décisions prises à partir de ces informations. L’éditeur de Cime demeure responsable de ses propres obligations légales concernant la sécurité, la confidentialité, le traitement et la disponibilité des données dans les limites du droit applicable. Cette répartition ne supprime aucun droit impératif de l’utilisateur.
+L’utilisateur et l’organisation qui utilise l’espace restent responsables de l’exactitude et de la mise à jour des données qu’ils saisissent ou importent, notamment les ventes, prix, quantités, stocks, achats, dépenses, dettes, créances et informations de clients ou fournisseurs. Ils restent responsables des décisions prises à partir de ces informations. L’éditeur de CIME demeure responsable de ses propres obligations légales concernant la sécurité, la confidentialité, le traitement et la disponibilité des données dans les limites du droit applicable. Cette répartition ne supprime aucun droit impératif de l’utilisateur.
 
 Les sommes et indicateurs affichés sont des outils de gestion. Les opérations de retour, remboursement, règlement ultérieur, rapprochement et clôture comptable ne sont pas toutes disponibles ou validées. Les utilisateurs ne doivent pas utiliser un résultat comme justificatif réglementaire sans vérification professionnelle.
 
@@ -35,9 +35,9 @@ Les prestataires, régions d’hébergement, sous-traitants, niveaux de service 
 
 ## 6. Conservation, exports et sauvegardes
 
-L’application conserve certaines données localement sur l’appareil et peut synchroniser des opérations vers le backend. À la date de cette version, une procédure opérationnelle de sauvegarde et de restauration de données Cime n’est pas démontrée comme implémentée et testée. Aucun engagement de restauration, fréquence de sauvegarde ou durée de conservation n’est donc formulé ici. Les fonctions d’export et de suppression doivent également être vérifiées avant publication.
+L’application conserve certaines données localement sur l’appareil et peut synchroniser des opérations vers le backend. À la date de cette version, une procédure opérationnelle de sauvegarde et de restauration de données CIME n’est pas démontrée comme implémentée et testée. Aucun engagement de restauration, fréquence de sauvegarde ou durée de conservation n’est donc formulé ici. Les fonctions d’export et de suppression doivent également être vérifiées avant publication.
 
-Jusqu’à validation documentée des sauvegardes, les utilisateurs doivent conserver des copies indépendantes des éléments indispensables à leur activité et ne pas considérer une copie locale ou la disponibilité d’un prestataire comme une sauvegarde Cime garantie. L’éditeur doit définir avant lancement les durées de conservation, la récupération, l’export, la suppression, la conservation après résiliation et les mesures de réponse à la perte de données.
+Jusqu’à validation documentée des sauvegardes, les utilisateurs doivent conserver des copies indépendantes des éléments indispensables à leur activité et ne pas considérer une copie locale ou la disponibilité d’un prestataire comme une sauvegarde CIME garantie. L’éditeur doit définir avant lancement les durées de conservation, la récupération, l’export, la suppression, la conservation après résiliation et les mesures de réponse à la perte de données.
 
 ## 7. Assistance et réclamations
 

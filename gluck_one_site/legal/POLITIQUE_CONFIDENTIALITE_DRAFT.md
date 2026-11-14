@@ -1,15 +1,15 @@
-# Politique de confidentialité Cime — projet de travail
+# Politique de confidentialité CIME — projet de travail
 
 > **BROUILLON — version 2026-11-12-draft-0.2 — NON VALIDÉ JURIDIQUEMENT — NE PAS PUBLIER**
 > Cette note décrit l’architecture visible dans le dépôt; elle ne constitue pas une déclaration de conformité. L’identité du responsable, les prestataires d’hébergement, les durées de conservation, les pays de traitement et les formalités applicables doivent être confirmés avant toute commercialisation.
 
 ## 1. Responsable et contact
 
-Responsable de traitement envisagé : **[[publisherName]] ([[publisherCapacity]])**, **[[publisherAddress]]**. Contact pour les données personnelles et les demandes de droits : **[[publisherEmail]]**. Ces valeurs sont modifiables dans la configuration juridique de Cime. Le rôle exact de l’éditeur et de chaque entreprise cliente doit être analysé pour chaque traitement.
+Responsable de traitement envisagé : **[[publisherName]] ([[publisherCapacity]])**, **[[publisherAddress]]**. Contact pour les données personnelles et les demandes de droits : **[[publisherEmail]]**. Ces valeurs sont modifiables dans la configuration juridique de CIME. Le rôle exact de l’éditeur et de chaque entreprise cliente doit être analysé pour chaque traitement.
 
 ## 2. Données traitées selon les fonctions utilisées
 
-Cime peut traiter :
+CIME peut traiter :
 
 - des informations de compte et d’authentification traitées par Supabase Auth (par exemple numéro utilisé comme identifiant, identifiant de compte et jetons de session conservés par les composants techniques) ;
 - des données commerciales saisies par l’utilisateur, notamment produits, prix, ventes, achats, dépenses, inventaire, clients, fournisseurs, dettes et créances ;
@@ -37,7 +37,7 @@ Les durées exactes par catégorie (compte, historique commercial, facturation, 
 
 ## 7. Sécurité, disponibilité et sauvegardes
 
-Le code prévoit des contrôles d’authentification backend et des permissions d’espace; leur efficacité en production doit être validée sur l’environnement de lancement. Aucun système de sauvegarde/restauration Cime n’est déclaré opérationnel sans exercice concluant. Les mécanismes du fournisseur d’hébergement ne constituent pas automatiquement une sauvegarde exploitable par l’éditeur. L’application peut contenir des copies locales; les utilisateurs doivent protéger leur appareil et définir leur propre conservation jusqu’à mise en place d’une procédure vérifiée.
+Le code prévoit des contrôles d’authentification backend et des permissions d’espace; leur efficacité en production doit être validée sur l’environnement de lancement. Aucun système de sauvegarde/restauration CIME n’est déclaré opérationnel sans exercice concluant. Les mécanismes du fournisseur d’hébergement ne constituent pas automatiquement une sauvegarde exploitable par l’éditeur. L’application peut contenir des copies locales; les utilisateurs doivent protéger leur appareil et définir leur propre conservation jusqu’à mise en place d’une procédure vérifiée.
 
 En cas d’incident, les rôles, délais d’escalade, notification aux personnes et notification à l’autorité doivent être formalisés selon la loi applicable. Aucun délai réglementaire n’est affirmé dans ce brouillon.
 
@@ -47,7 +47,7 @@ Les personnes pourront demander l’accès, la rectification, l’opposition, l�
 
 ## 9. Enfants, données sensibles et données client
 
-Cime est conçu pour la gestion d’activité; aucune finalité visant les enfants ni aucun traitement de données sensibles n’est annoncé. Les utilisateurs doivent éviter de saisir des données personnelles non nécessaires concernant des clients ou fournisseurs et les informer de leurs propres pratiques lorsqu’ils déterminent les finalités du traitement. Toute fonction nouvelle impliquant des données sensibles doit faire l’objet d’une analyse juridique et de sécurité préalable.
+CIME est conçu pour la gestion d’activité; aucune finalité visant les enfants ni aucun traitement de données sensibles n’est annoncé. Les utilisateurs doivent éviter de saisir des données personnelles non nécessaires concernant des clients ou fournisseurs et les informer de leurs propres pratiques lorsqu’ils déterminent les finalités du traitement. Toute fonction nouvelle impliquant des données sensibles doit faire l’objet d’une analyse juridique et de sécurité préalable.
 
 ## 10. Réclamations et mise à jour
 

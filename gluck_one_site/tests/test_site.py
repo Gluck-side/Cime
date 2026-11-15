@@ -38,7 +38,8 @@ class SitePrelaunchTests(unittest.TestCase):
         downloads = (ROOT / "telechargements.html").read_text(encoding="utf-8")
         manifest = json.loads((ROOT / "downloads.json").read_text(encoding="utf-8"))
         self.assertIn('data-release-manifest="downloads.json"', downloads)
-        self.assertIn("service de livraison externe", downloads)
+        self.assertIn("Quand une version sera prête", downloads)
+        self.assertIn("Aucun fichier d’installation n’est encore disponible", downloads)
         self.assertNotIn("outputs/", downloads)
         self.assertNotIn("APK Debug", downloads)
         self.assertEqual(manifest["channel"], "preparing")
@@ -100,7 +101,8 @@ class SitePrelaunchTests(unittest.TestCase):
         homepage = (ROOT / "index.html").read_text(encoding="utf-8")
         self.assertIn('href="faq.html"', homepage)
         self.assertIn("noindex,nofollow", faq)
-        self.assertIn("aucun paiement réel ni paiement sandbox complet", faq.lower())
+        self.assertIn("les paiements réels ne sont pas activés", faq.lower())
+        self.assertIn("paiement de démonstration", faq.lower())
         self.assertIn("ne sont pas approuvées", faq)
 
     def test_legal_pages_are_explicitly_drafts(self):

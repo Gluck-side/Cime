@@ -4,53 +4,56 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="robots" content="noindex,nofollow">
-  <meta name="description" content="Questions fréquentes sur CIME, sa préversion et ses téléchargements de test.">
-  <title>FAQ — CIME</title>
+  <meta name="description" content="Découvrez à quoi sert CIME, ce qui est prêt et ce qui reste en préparation.">
+  <title>Questions fréquentes — CIME</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <div class="preview-banner">Site de préproduction — informations à confirmer avant lancement</div>
+  <div class="preview-banner">CIME est en préversion : les informations et services sont encore en cours de vérification.</div>
   <header class="site-header">
     <a class="brand" href="index.html"><img src="assets/brand_symbol.png" alt=""><span>CIME</span></a>
     <nav aria-label="Navigation principale">
-      <a href="index.html#produit">Produit</a><a href="index.html#offres">Offres</a>
-      <a href="telechargements.html">Téléchargements</a><a href="assistance.html">Assistance</a>
+      <a href="index.html#produit">Découvrir CIME</a><a href="index.html#offres">Formules envisagées</a>
+      <a href="telechargements.html">Téléchargements</a><a href="assistance.html">Nous contacter</a>
     </nav>
   </header>
   <main class="page">
-    <p class="eyebrow">AIDE ET INFORMATIONS</p>
-    <h1>Questions fréquentes</h1>
-    <div class="status">Cette page décrit la préversion locale vérifiée le 4 novembre 2026. Les fonctions connectées et les conditions commerciales ne sont pas ouvertes au public.</div>
+    <p class="eyebrow">VOUS VOUS POSEZ DES QUESTIONS ?</p>
+    <h1>Les réponses, simplement.</h1>
+    <div class="status">CIME est encore en phase de test. Cette page vous indique clairement ce que vous pouvez découvrir aujourd’hui et ce qui n’est pas encore ouvert.</div>
     <section class="document">
       <h2>À quoi sert CIME ?</h2>
-      <p>CIME est une application de suivi de gestion destinée notamment aux petits commerces : produits et stocks, ventes, achats, dépenses, clients, fournisseurs et indicateurs de gestion. Elle ne prétend pas remplacer un outil de comptabilité réglementaire.</p>
+      <p>CIME veut aider les commerçants et les petites organisations à mieux suivre leurs produits, leurs ventes, leurs achats, leurs dépenses et les sommes qu’on leur doit. L’idée est de retrouver les informations importantes au même endroit, au lieu de les chercher dans plusieurs cahiers ou téléphones.</p>
 
-      <h2>Les données restent-elles accessibles hors connexion ?</h2>
-      <p>L’application Flutter possède un stockage local et des parcours de saisie hors connexion. La synchronisation nécessite une API et une authentification configurées. Le build livré pour test n’a pas d’URL de staging et fonctionne en mode local/démo; il ne valide donc pas la synchronisation multi-appareils.</p>
+      <h2>Puis-je déjà utiliser CIME pour mon activité ?</h2>
+      <p>Une version de démonstration permet de découvrir certaines fonctions avec des exemples fictifs. Elle n’est pas encore prête à recevoir les données réelles de votre activité. Nous vérifions encore la connexion, le partage entre appareils et les autres services avant l’ouverture.</p>
 
-      <h2>Quels sont les tarifs ?</h2>
-      <p>Le catalogue backend contient des valeurs par défaut de 0, 3 000, 7 500 et 15 000 FCFA par mois, avec des plafonds initiaux de membres configurés séparément. Ces valeurs ne constituent pas encore une offre commerciale publiée; le propriétaire doit confirmer les offres et leurs conditions.</p>
+      <h2>Est-ce que mes informations se retrouvent sur un autre téléphone ?</h2>
+      <p>Pas encore dans la version de démonstration disponible. Elle garde ses exemples sur l’appareil utilisé. Vos informations ne se retrouvent pas automatiquement sur vos autres appareils; cette possibilité doit encore être testée.</p>
 
-      <h2>PayDunya accepte-t-il de vrais paiements ?</h2>
-      <p>Le code actuel est verrouillé en mode Sandbox/test. Aucun paiement réel ni paiement Sandbox complet n’a été effectué dans cette session. Une redirection de succès ne suffit pas à activer un abonnement : le backend doit confirmer la facture auprès du prestataire.</p>
+      <h2>Combien coûtera CIME ?</h2>
+      <p>Les montants actuellement envisagés sont de 3 000, 7 500 et 15 000 F CFA par mois, avec une formule gratuite pour découvrir l’application. Un paiement annuel au prix de 10 mois est aussi prévu. Ces tarifs et les services compris restent à confirmer : aucune souscription n’est encore proposée sur cette vitrine.</p>
 
-      <h2>Les builds disponibles sont-ils des versions commerciales ?</h2>
-      <p>Non. L’APK est signé par la clé Android Debug et l’archive Windows n’est pas signée Authenticode. Les deux builds sont locaux/démo; le test d’installation sur téléphone et sur un autre PC n’est pas validé. Ils ne sont pas proposés en téléchargement public.</p>
+      <h2>Puis-je payer un abonnement maintenant ?</h2>
+      <p>Non. Les paiements réels ne sont pas activés. Le parcours de paiement de bout en bout n’a pas encore été validé avec un paiement de démonstration; aucun abonnement payant ne doit donc être souscrit à ce stade.</p>
 
-      <h2>Les sauvegardes et restaurations sont-elles garanties ?</h2>
-      <p>Aucune procédure de sauvegarde et de restauration n’a été démontrée sur un environnement staging. Ne considérez pas les données de préversion comme protégées par une restauration vérifiée.</p>
+      <h2>Où télécharger l’application ?</h2>
+      <p>Aucune version prête à être installée et distribuée au public n’est publiée pour le moment. Les versions de démonstration ne sont pas des versions commerciales. La page <a href="telechargements.html">Téléchargements</a> sera mise à jour quand les fichiers auront été vérifiés.</p>
 
-      <h2>Où contacter le support ?</h2>
-      <p>Le numéro WhatsApp Business et l’adresse officielle de support ne sont pas configurés. La page <a href="assistance.html">Assistance</a> indique les informations à compléter; ne communiquez jamais votre mot de passe, votre code PIN ou un code de vérification reçu par SMS ou WhatsApp.</p>
+      <h2>Mes données sont-elles sauvegardées ?</h2>
+      <p>La procédure de sauvegarde et de restauration n’a pas encore été vérifiée. N’utilisez pas la version de démonstration pour conserver les seules copies d’informations importantes.</p>
 
-      <h2>Les documents juridiques sont-ils approuvés ?</h2>
-      <p>Non. Conditions, politique de confidentialité et mentions sont des brouillons à compléter; elles ne sont pas approuvées pour publication et doivent être examinées par l’éditeur configuré et son conseil compétent.</p>
+      <h2>Comment joindre l’assistance ?</h2>
+      <p>Le numéro WhatsApp Business et l’adresse officielle ne sont pas encore renseignés. Consultez la page <a href="assistance.html">Assistance</a> pour savoir quoi préparer. Ne communiquez jamais votre mot de passe, votre code PIN ou un code de vérification reçu par SMS ou WhatsApp.</p>
+
+      <h2>Les conditions et la politique de confidentialité sont-elles définitives ?</h2>
+      <p>Pas encore. Les conditions, la politique de confidentialité et les mentions légales affichées ici sont des brouillons. Elles ne sont pas approuvées et doivent être complétées et relues avant le lancement.</p>
     </section>
     <p><a href="index.html">Retour à l’accueil</a></p>
   </main>
   <footer>
-    <div><strong>CIME · Gestion simple de votre activité</strong><p>Préversion locale, non publiée.</p></div>
-    <div class="footer-links"><a href="telechargements.html">Téléchargements</a><a href="legal/conditions.html">Conditions</a><a href="legal/confidentialite.html">Confidentialité</a><a href="legal/mentions.html">Mentions légales</a><a href="assistance.html">Assistance</a></div>
+    <div><strong>CIME · Gestion simple de votre activité</strong><p>Projet en préversion.</p></div>
+    <div class="footer-links"><a href="telechargements.html">Téléchargements</a><a href="index.html#offres">Formules</a><a href="legal/conditions.html">Conditions</a><a href="legal/confidentialite.html">Confidentialité</a><a href="legal/mentions.html">Mentions légales</a><a href="assistance.html">Assistance</a></div>
   </footer>
   <script src="site.js" defer></script>
 </body>

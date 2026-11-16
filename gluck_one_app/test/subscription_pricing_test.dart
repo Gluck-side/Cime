@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gluck_one_app/demo_industry_catalog.dart';
 import 'package:gluck_one_app/l10n/generated/app_localizations.dart';
 import 'package:gluck_one_app/main.dart' show SubscriptionPage;
 import 'package:gluck_one_app/subscription_pricing.dart';
@@ -64,39 +65,29 @@ void main() {
   testWidgets('subscription demo follows the selected language', (
     tester,
   ) async {
-    const labels = {
-      'fr': (
-        'Abonnement',
-        'Données d’abonnement non disponibles en démonstration',
-      ),
-      'en': ('Subscription', 'Subscription data is unavailable in demo mode'),
-      'de': ('Abonnement', 'Abonnementdaten sind im Demomodus nicht verfügbar'),
-      'it': (
-        'Abbonamento',
-        'Dati dell’abbonamento non disponibili in modalità demo',
-      ),
-      'es': (
-        'Suscripción',
-        'Los datos de suscripción no están disponibles en modo de demostración',
-      ),
-      'pt': (
-        'Assinatura',
-        'Dados de assinatura indisponíveis no modo de demonstração',
-      ),
-    };
-
-    for (final entry in labels.entries) {
+    for (final locale in AppLocalizations.supportedLocales) {
       await tester.pumpWidget(
         MaterialApp(
-          locale: Locale(entry.key),
+          locale: locale,
           supportedLocales: AppLocalizations.supportedLocales,
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           home: Scaffold(body: SubscriptionPage(demo: true, workspaceId: null)),
         ),
       );
-      expect(find.text(entry.value.$1), findsOneWidget, reason: entry.key);
-      expect(find.text(entry.value.$2), findsOneWidget, reason: entry.key);
-      expect(tester.takeException(), isNull, reason: entry.key);
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(DemoSubscriptionCatalogPage)),
+      )!;
+      expect(
+        find.text(l10n.subscription),
+        findsOneWidget,
+        reason: locale.languageCode,
+      );
+      expect(
+        find.text(l10n.demoSubscriptionNotice),
+        findsOneWidget,
+        reason: locale.languageCode,
+      );
+      expect(tester.takeException(), isNull, reason: locale.languageCode);
     }
   });
 }

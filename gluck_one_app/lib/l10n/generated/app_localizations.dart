@@ -1297,7 +1297,7 @@ abstract class AppLocalizations {
   /// No description provided for @demoSubscriptionNotice.
   ///
   /// In fr, this message translates to:
-  /// **'La démo locale ne contacte pas le backend et ne présente aucun droit ou paiement simulé.'**
+  /// **'Cette démonstration affiche des tarifs et limites indicatifs. Aucun abonnement ni paiement n’est créé ou confirmé.'**
   String get demoSubscriptionNotice;
 
   /// No description provided for @monthUnit.

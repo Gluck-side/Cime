@@ -666,7 +666,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get demoSubscriptionNotice =>
-      'Die lokale Demo verbindet sich nicht mit dem Backend und zeigt keine simulierten Ansprüche oder Zahlungen.';
+      'Diese Demo zeigt Beispielpreise und Limits. Sie erstellt oder bestätigt kein Abonnement und keine Zahlung.';
 
   @override
   String get monthUnit => 'Monat';

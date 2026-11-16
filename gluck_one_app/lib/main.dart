@@ -31,6 +31,7 @@ import 'workspace_cache.dart';
 import 'language_settings.dart';
 import 'demo_industry_catalog.dart';
 import 'demo_vigie_page.dart';
+import 'launch_scope.dart';
 import 'l10n/generated/app_localizations.dart';
 
 const _brandGreen = Color(0xFF064C3D);
@@ -2239,34 +2240,54 @@ class _HomePageState extends State<HomePage> {
                   labelText: 'Type d’espace',
                   border: OutlineInputBorder(),
                 ),
-                items: const [
+                items: [
                   DropdownMenuItem(
                     value: 'business',
-                    child: Text('Entreprise'),
+                    child: Text(
+                      commercialLaunchEdition
+                          ? 'Commerce général / boutique spécialisée'
+                          : 'Entreprise',
+                    ),
                   ),
-                  DropdownMenuItem(
-                    value: 'association',
-                    child: Text('Association / tontine'),
-                  ),
-                  DropdownMenuItem(value: 'family', child: Text('Famille')),
-                  DropdownMenuItem(
-                    value: 'agriculture',
-                    child: Text('Agriculture'),
-                  ),
-                  DropdownMenuItem(value: 'livestock', child: Text('Élevage')),
-                  DropdownMenuItem(
-                    value: 'restaurant',
-                    child: Text('Restauration'),
-                  ),
-                  DropdownMenuItem(
-                    value: 'hospitality',
-                    child: Text('Hôtellerie'),
-                  ),
-                  DropdownMenuItem(
-                    value: 'import_export',
-                    child: Text('Import-export'),
-                  ),
-                  DropdownMenuItem(value: 'delivery', child: Text('Livraison')),
+                  if (commercialLaunchEdition)
+                    const DropdownMenuItem(
+                      value: 'restaurant',
+                      child: Text('Commerce spécialisé · Restauration'),
+                    ),
+                  if (!commercialLaunchEdition) ...[
+                    const DropdownMenuItem(
+                      value: 'association',
+                      child: Text('Association / tontine'),
+                    ),
+                    const DropdownMenuItem(
+                      value: 'family',
+                      child: Text('Famille'),
+                    ),
+                    const DropdownMenuItem(
+                      value: 'agriculture',
+                      child: Text('Agriculture'),
+                    ),
+                    const DropdownMenuItem(
+                      value: 'livestock',
+                      child: Text('Élevage'),
+                    ),
+                    const DropdownMenuItem(
+                      value: 'restaurant',
+                      child: Text('Restauration'),
+                    ),
+                    const DropdownMenuItem(
+                      value: 'hospitality',
+                      child: Text('Hôtellerie'),
+                    ),
+                    const DropdownMenuItem(
+                      value: 'import_export',
+                      child: Text('Import-export'),
+                    ),
+                    const DropdownMenuItem(
+                      value: 'delivery',
+                      child: Text('Livraison'),
+                    ),
+                  ],
                 ],
                 onChanged: (value) {
                   if (value != null) {

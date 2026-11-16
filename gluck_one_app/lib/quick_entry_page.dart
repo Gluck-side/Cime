@@ -167,7 +167,8 @@ class _QuickEntryPageState extends State<QuickEntryPage> {
     final text = _text.text.trim();
     if (text.length < 2) {
       setState(
-        () => _error = 'Décrivez d’abord une vente, un achat ou une dépense.',
+        () => _error =
+            'Décrivez une vente, un achat, une dépense ou un mouvement de stock.',
       );
       return;
     }
@@ -192,7 +193,9 @@ class _QuickEntryPageState extends State<QuickEntryPage> {
           _productSelectedExplicitly =
               proposal['product_id'] != null &&
               !(proposal['ambiguities'] as List? ?? []).any(
-                (item) => item.toString().contains('Plusieurs produits'),
+                (item) =>
+                    item.toString().contains('Plusieurs produits') ||
+                    item.toString().contains('Vérifiez le produit proposé'),
               );
         });
       }
@@ -307,7 +310,7 @@ class _QuickEntryPageState extends State<QuickEntryPage> {
       );
       return;
     }
-    if (kind == 'sale' || kind == 'purchase') {
+    if (kind == 'sale' || kind == 'purchase' || kind == 'stock_adjust') {
       if (_selectedProductId == null || !_productSelectedExplicitly) {
         setState(
           () => _error =
@@ -315,14 +318,40 @@ class _QuickEntryPageState extends State<QuickEntryPage> {
         );
         return;
       }
-      if (proposal['unit_price'] == null ||
-          proposal['quantity'] == null ||
-          ((proposal['total'] as num?)?.toInt() ?? 0) <= 0) {
+      final parsedQuantity =
+          double.tryParse(proposal['quantity']?.toString() ?? '') ?? 0;
+      if ((kind == 'sale' || kind == 'purchase') &&
+          (proposal['unit_price'] == null ||
+              ((proposal['total'] as num?)?.toInt() ?? 0) <= 0)) {
         setState(
-          () => _error =
-              'Le prix ou la quantité manque. Corrigez votre phrase puis réessayez.',
+          () =>
+              _error = 'Le prix manque. Corrigez votre phrase puis réessayez.',
         );
         return;
+      }
+      if (parsedQuantity == 0) {
+        setState(
+          () => _error =
+              'La quantité est absente ou nulle. Corrigez la phrase puis réessayez.',
+        );
+        return;
+      }
+      if (kind == 'stock_adjust') {
+        final selected = _products.where(
+          (item) => item['id']?.toString() == _selectedProductId,
+        );
+        final current = selected.isEmpty
+            ? null
+            : double.tryParse(
+                selected.first['stock_quantity']?.toString() ?? '',
+              );
+        if (current != null && current + parsedQuantity < 0) {
+          setState(
+            () => _error =
+                'Cette sortie dépasserait le stock disponible (${current.toStringAsFixed(3)}).',
+          );
+          return;
+        }
       }
     }
     final totalAmount = (proposal['total'] as num?)?.toInt() ?? 0;
@@ -332,7 +361,11 @@ class _QuickEntryPageState extends State<QuickEntryPage> {
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) => AlertDialog(
-          title: const Text('Confirmer l’opération'),
+          title: Text(
+            kind == 'stock_adjust'
+                ? 'Confirmer le mouvement de stock'
+                : 'Confirmer l’opération',
+          ),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -375,7 +408,11 @@ class _QuickEntryPageState extends State<QuickEntryPage> {
                   Navigator.pop(dialogContext, totalAmount);
                 }
               },
-              child: const Text('Enregistrer'),
+              child: Text(
+                kind == 'stock_adjust'
+                    ? 'Enregistrer le mouvement'
+                    : 'Enregistrer',
+              ),
             ),
           ],
         ),
@@ -425,6 +462,18 @@ class _QuickEntryPageState extends State<QuickEntryPage> {
               : 'Dépense saisie par commande vocale',
           'amount': amount > 0 ? amount : null,
         };
+      } else if (kind == 'stock_adjust') {
+        final phrase = _text.text.trim();
+        body['stock_adjustment'] = {
+          'product_id': _selectedProductId,
+          'operation_id': id,
+          'quantity_delta': quantity,
+          'note': phrase.isEmpty
+              ? 'Mouvement de stock saisi par VIGIE'
+              : phrase.length > 240
+              ? phrase.substring(0, 240)
+              : phrase,
+        };
       } else {
         throw StateError(
           'Cette phrase ne correspond pas encore à une opération reconnue.',
@@ -460,6 +509,7 @@ class _QuickEntryPageState extends State<QuickEntryPage> {
       'sale' => 'Vente',
       'purchase' => 'Achat et ajout au stock',
       'expense' => 'Dépense',
+      'stock_adjust' => 'Mouvement de stock',
       _ => 'Opération',
     };
     final quantity = proposal['quantity']?.toString() ?? '';
@@ -467,8 +517,28 @@ class _QuickEntryPageState extends State<QuickEntryPage> {
     final unit = proposal['unit']?.toString() ?? '';
     final price = proposal['unit_price']?.toString() ?? '—';
     final total = proposal['total']?.toString() ?? '—';
+    if (proposal['type'] == 'stock_adjust') {
+      final delta = double.tryParse(quantity) ?? 0;
+      final selected = _products.where(
+        (item) => item['id']?.toString() == _selectedProductId,
+      );
+      final current = selected.isEmpty
+          ? null
+          : double.tryParse(selected.first['stock_quantity']?.toString() ?? '');
+      final movement = delta > 0 ? 'Entrée' : 'Sortie';
+      final deltaLabel = _formatQuantity(delta.abs());
+      final quantityLabel = '$deltaLabel ${unit.isEmpty ? '' : '$unit '}';
+      final after = current == null ? null : current + delta;
+      final afterLabel = after == null ? null : _formatQuantity(after);
+      return '$movement de stock\n$quantityLabel$product${current == null ? '' : '\nStock actuel : ${_formatQuantity(current)}\nAprès mouvement : $afterLabel'}\n\nAucun achat ni coût ne sera créé. Vérifiez la quantité et le produit avant l’enregistrement.';
+    }
     return '$kind\n$quantity $unit $product\nPrix unitaire : $price FCFA\nTotal : $total FCFA\n\nVérifiez les informations et le montant réglé avant l’enregistrement.';
   }
+
+  String _formatQuantity(double value) => value
+      .toStringAsFixed(3)
+      .replaceFirst(RegExp(r'0+$'), '')
+      .replaceFirst(RegExp(r'\.$'), '');
 
   @override
   void initState() {
@@ -494,7 +564,7 @@ class _QuickEntryPageState extends State<QuickEntryPage> {
             padding: const EdgeInsets.all(16),
             children: [
               const Text(
-                'Écrivez ou dictez une seule opération. Rien ne s’enregistre avant votre confirmation.',
+                'Décrivez une vente, un achat, une dépense ou un mouvement de stock. Exemple : « ajoute 5 sacs de riz au stock ». VIGIE prépare la saisie; vous vérifiez avant de confirmer.',
               ),
               const SizedBox(height: 12),
               TextField(
@@ -504,8 +574,7 @@ class _QuickEntryPageState extends State<QuickEntryPage> {
                 maxLength: 1000,
                 textCapitalization: TextCapitalization.sentences,
                 decoration: InputDecoration(
-                  hintText:
-                      'Ex. : J’ai vendu 5 sacs de riz à 25 000 francs l’unité.',
+                  hintText: 'Ex. : Ajoute 5 sacs de riz au stock.',
                   border: const OutlineInputBorder(),
                   suffixIcon: IconButton(
                     onPressed: _toggleDictation,
@@ -547,7 +616,8 @@ class _QuickEntryPageState extends State<QuickEntryPage> {
 
   Widget _buildProposal(Map<String, dynamic> proposal) {
     final type = proposal['type']?.toString() ?? 'unknown';
-    final hasProduct = type == 'sale' || type == 'purchase';
+    final hasProduct =
+        type == 'sale' || type == 'purchase' || type == 'stock_adjust';
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -600,7 +670,11 @@ class _QuickEntryPageState extends State<QuickEntryPage> {
                 onPressed: _saving || type == 'unknown' ? null : _confirm,
                 icon: const Icon(Icons.check),
                 label: Text(
-                  _saving ? 'Enregistrement…' : 'Vérifier et enregistrer',
+                  _saving
+                      ? 'Enregistrement…'
+                      : type == 'stock_adjust'
+                      ? 'Vérifier et mettre à jour le stock'
+                      : 'Vérifier et enregistrer',
                 ),
               ),
             ),

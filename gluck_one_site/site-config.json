@@ -4,7 +4,9 @@
   "publisherName": "Emmanuel Bénaja Yempabou TINDANO",
   "publisherCapacity": "Personne physique",
   "publisherAddress": null,
-  "publisherEmail": null,
-  "supportWhatsApp": null,
+  "publisherEmail": "emmanuelbenajayempaboutindano@gmail.com",
+  "supportEmail": "emmanuelbenajayempaboutindano@gmail.com",
+  "supportWhatsApp": "+22653518565",
+  "supportPhone": "+226 07 23 05 15",
   "releaseManifest": "downloads.json"
 }

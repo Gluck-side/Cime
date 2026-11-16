@@ -294,7 +294,7 @@ class AssistantParseRequest(BaseModel):
 
 class AssistantProposal(BaseModel):
     """Provider-neutral, validated shape returned by VIGIE before user review."""
-    type: Literal["sale", "purchase", "expense", "unknown"]
+    type: Literal["sale", "purchase", "expense", "stock_adjust", "unknown"]
     product_id: str | None
     product: str | None
     quantity: str = Field(min_length=1, max_length=40)
@@ -318,15 +318,20 @@ class AssistantParseResponse(BaseModel):
     assistant: AssistantProviderInfo
 
 
+class AssistantStockAdjustment(StockAdjustment):
+    product_id: uuid.UUID
+
+
 class AssistantConfirmRequest(BaseModel):
-    operation_type: str = Field(pattern="^(sale|purchase|expense)$")
+    operation_type: str = Field(pattern="^(sale|purchase|expense|stock_adjust)$")
     sale: SaleCreate | None = None
     purchase: PurchaseCreate | None = None
     expense: ExpenseCreate | None = None
+    stock_adjustment: AssistantStockAdjustment | None = None
 
     @model_validator(mode="after")
     def exactly_one_operation(self):
-        selected = [self.sale, self.purchase, self.expense]
+        selected = [self.sale, self.purchase, self.expense, self.stock_adjustment]
         if sum(value is not None for value in selected) != 1:
             raise ValueError("Une seule opération confirmée est requise.")
         if (self.operation_type == "sale") != (self.sale is not None):
@@ -334,6 +339,8 @@ class AssistantConfirmRequest(BaseModel):
         if (self.operation_type == "purchase") != (self.purchase is not None):
             raise ValueError("Le contenu confirmé doit correspondre au type annoncé.")
         if (self.operation_type == "expense") != (self.expense is not None):
+            raise ValueError("Le contenu confirmé doit correspondre au type annoncé.")
+        if (self.operation_type == "stock_adjust") != (self.stock_adjustment is not None):
             raise ValueError("Le contenu confirmé doit correspondre au type annoncé.")
         return self
 

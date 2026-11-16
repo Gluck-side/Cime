@@ -27,7 +27,7 @@ class SitePrelaunchTests(unittest.TestCase):
             parser = LocalReferences()
             parser.feed(page.read_text(encoding="utf-8"))
             for reference in parser.references:
-                if reference.startswith(("#", "https://", "http://", "mailto:")):
+                if reference.startswith(("#", "https://", "http://", "mailto:", "tel:")):
                     continue
                 target = (page.parent / reference.split("#", 1)[0]).resolve()
                 if target.is_dir():
@@ -63,6 +63,18 @@ class SitePrelaunchTests(unittest.TestCase):
         download_validator = (ROOT / "downloads.js").read_text(encoding="utf-8")
         self.assertIn("signature.status !== 'verified'", download_validator)
         self.assertIn("url.protocol !== 'https:'", download_validator)
+
+    def test_public_contact_channels_are_present_and_actionable(self):
+        config = json.loads((ROOT / "site-config.json").read_text(encoding="utf-8"))
+        assistance = (ROOT / "assistance.html").read_text(encoding="utf-8")
+        faq = (ROOT / "faq.html").read_text(encoding="utf-8")
+        self.assertEqual(config["supportWhatsApp"], "+22653518565")
+        self.assertEqual(config["supportPhone"], "+226 07 23 05 15")
+        self.assertEqual(config["supportEmail"], "emmanuelbenajayempaboutindano@gmail.com")
+        self.assertIn('href="https://wa.me/22653518565"', assistance)
+        self.assertIn('href="tel:+22607230515"', assistance)
+        self.assertIn('href="mailto:emmanuelbenajayempaboutindano@gmail.com"', assistance)
+        self.assertIn("WhatsApp, téléphone ou e-mail", faq)
 
     def test_app_and_admin_display_names_match_cime(self):
         repo = ROOT.parent

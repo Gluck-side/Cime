@@ -270,7 +270,7 @@
   "statusPending": "Pending",
   "statusExpired": "Expired",
   "demoSubscriptionUnavailable": "Subscription data is unavailable in demo mode",
-  "demoSubscriptionNotice": "The local demo does not contact the backend or show simulated entitlements or payments.",
+  "demoSubscriptionNotice": "This demo shows example prices and limits. It does not create or confirm a subscription or payment.",
   "@subscriptionStatus": {
     "placeholders": {
       "status": {

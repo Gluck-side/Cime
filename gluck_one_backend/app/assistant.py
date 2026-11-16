@@ -17,7 +17,10 @@ IGNORED_PRODUCT_WORDS = {"je", "j'ai", "ai", "vendu", "vends", "vente", "achete"
     "bouteille", "bouteilles", "litre", "litres", "litre(s)", "kg", "kilo", "kilos",
     "boite", "boites", "d", "chacun", "chacune", "environ", "approvisionne",
     "stock", "mettre", "mis", "en", "ou", "tout", "simplement", "u", "il", "me",
-    "doit", "credit"}
+    "doit", "credit", "ajoute", "ajouter", "ajout", "ajoutee", "met", "mets",
+    "recu", "recois",
+    "entree", "sortie", "sorti", "sors", "retire", "retirer", "enleve",
+    "diminue", "perdu", "perte", "casse", "brise", "inventaire", "quantite"}
 
 
 def normalize(text: str) -> str:
@@ -51,7 +54,7 @@ def parse_number_words(words: list[str]) -> int:
 def extract_numbers(text: str) -> list[tuple[int, int, Decimal]]:
     normalized = normalize(text)
     spans: list[tuple[int, int, Decimal]] = []
-    pattern = re.compile(r"(?<!\w)\d[\d\s]*(?:[,.]\d+)?")
+    pattern = re.compile(r"(?<!\w)\d+(?:[ \u00a0]\d{3})*(?:[,.]\d+)?(?!\w)")
     for match in pattern.finditer(normalized):
         raw = match.group(0).strip()
         compact = raw.replace(" ", "")
@@ -75,7 +78,7 @@ def extract_numbers(text: str) -> list[tuple[int, int, Decimal]]:
             continue
         word = token.group(0).replace("-", " ")
         parts = word.split()
-        if parts[0] not in NUMBER_WORDS:
+        if parts[0] not in NUMBER_WORDS or parts[0] == "et":
             index += 1
             continue
         run = [parts[0]]
@@ -95,19 +98,48 @@ def extract_numbers(text: str) -> list[tuple[int, int, Decimal]]:
 
 def parse_operation(text: str, products: list[object]) -> dict:
     normalized = normalize(text)
-    if any(word in normalized for word in ("depense", "paye", "transport", "loyer", "electricite")):
-        kind = "expense"
-    elif any(word in normalized for word in ("achete", "achat", "approvisionne")):
-        kind = "purchase"
-    elif any(word in normalized for word in ("vendu", "vends", "vente", "doit", "credit")):
+    has_sale = bool(re.search(r"\b(vendu|vends|vente|doit|credit)\b", normalized))
+    has_purchase = bool(re.search(r"\b(achete|achat|approvisionne)\b", normalized))
+    has_expense = bool(re.search(
+        r"\b(depense|paye|transport|loyer|electricite)\b", normalized))
+    stock_in = bool(re.search(
+        r"\b(ajoute|ajouter|ajoutee|met|mets|mettre|recu|recois|entree|rentre)\b",
+        normalized))
+    stock_out = bool(re.search(
+        r"\b(retire|retirer|sorti|sortie|sors|enleve|diminue|perdu|perte|casse|brise)\b",
+        normalized))
+    explicit_stock = bool(re.search(r"\b(stock|inventaire)\b", normalized))
+    stock_unit = bool(re.search(
+        r"\b(sacs?|cartons?|kg|kilos?|bidons?|bouteilles?|unites?|pieces?|boites?)\b",
+        normalized))
+    named_product = any(
+        normalize(product.name).strip() in normalized
+        for product in products if normalize(product.name).strip())
+    ambiguities: list[str] = []
+    if has_sale and has_purchase:
+        kind = "unknown"
+        ambiguities.append("La phrase semble contenir une vente et un achat; décrivez une seule opération.")
+    elif has_sale:
         kind = "sale"
+    elif has_purchase:
+        kind = "purchase"
+    elif stock_in and stock_out:
+        kind = "unknown"
+        ambiguities.append("La phrase contient une entrée et une sortie de stock; décrivez un seul mouvement.")
+    elif stock_in or stock_out:
+        if explicit_stock or stock_unit or named_product:
+            kind = "stock_adjust"
+        else:
+            kind = "unknown"
+            ambiguities.append("Précisez le produit et sa quantité pour décrire un mouvement de stock.")
+    elif has_expense:
+        kind = "expense"
     else:
         kind = "unknown"
     numbers = extract_numbers(text)
-    ambiguities: list[str] = []
     matched = None
     raw_candidate = ""
-    if kind in {"sale", "purchase"}:
+    if kind in {"sale", "purchase", "stock_adjust"}:
         residual = re.sub(r"\d[\d\s.,]*", " ", normalized)
         residual = re.sub(r"\b[dl]'", " ", residual)
         residual = " ".join(word for word in residual.split() if word not in IGNORED_PRODUCT_WORDS and word not in NUMBER_WORDS)
@@ -129,11 +161,18 @@ def parse_operation(text: str, products: list[object]) -> dict:
             matched = candidates[0][1]
             if len(candidates) > 1 and candidates[0][0] - candidates[1][0] < 0.08:
                 ambiguities.append("Plusieurs produits correspondent; choisissez la bonne fiche.")
+            elif candidates[0][0] < 0.8:
+                ambiguities.append("Vérifiez le produit proposé dans la liste avant de continuer.")
         else:
             ambiguities.append("Produit inconnu; choisissez ou créez une fiche produit.")
     debt_expression = "il me doit" in normalized or "elle me doit" in normalized
     price_marker = re.search(r"\b(a|pour|total)\b", normalized)
-    if kind in {"sale", "purchase"} and numbers:
+    if kind == "stock_adjust":
+        quantity = numbers[0][2] if numbers else Decimal("0")
+        if quantity <= 0:
+            ambiguities.append("Quantité manquante; indiquez combien d’unités entrent ou sortent du stock.")
+        amount_numbers = []
+    elif kind in {"sale", "purchase"} and numbers:
         if debt_expression:
             quantity, amount_numbers = Decimal("1"), numbers
         elif len(numbers) == 1 and price_marker and numbers[0][0] > price_marker.start():
@@ -141,7 +180,15 @@ def parse_operation(text: str, products: list[object]) -> dict:
         elif len(numbers) == 1:
             quantity, amount_numbers = numbers[0][2], []
         else:
-            quantity, amount_numbers = numbers[0][2], numbers[1:]
+            quantity = numbers[0][2]
+            # Keep the last commercial amount (for example a container size
+            # may also appear earlier). If a payment amount is stated later,
+            # use the last amount before that payment phrase; receipt/payment
+            # is separately confirmed by the user in the app.
+            payment_marker = re.search(r"\b(paye|regle|recu|encaisse)\b", normalized)
+            candidates = [item for item in numbers[1:] if not payment_marker
+                          or item[0] < payment_marker.start()]
+            amount_numbers = candidates[-1:] if candidates else []
     else:
         quantity, amount_numbers = Decimal("1"), numbers
     amount = int(amount_numbers[-1][2]) if amount_numbers else None
@@ -159,6 +206,9 @@ def parse_operation(text: str, products: list[object]) -> dict:
             total_amount = amount
             if quantity > 0 and Decimal(amount) % quantity == 0:
                 unit_price = int(Decimal(amount) / quantity)
+            else:
+                ambiguities.append(
+                    "Le total ne se répartit pas exactement entre les unités; vérifiez le prix unitaire.")
         else:
             unit_price = amount
             total_amount = int(quantity * amount)
@@ -168,9 +218,14 @@ def parse_operation(text: str, products: list[object]) -> dict:
             total_amount = None
         else:
             total_amount = amount
-    if kind == "unknown":
-        ambiguities.append("Type d’opération non reconnu; précisez vente, achat ou dépense.")
-    confidence = 0.95 if matched and amount is not None and kind != "unknown" else 0.45
+    if kind == "stock_adjust":
+        total_amount = None
+    if kind == "unknown" and not ambiguities:
+        ambiguities.append("Type non reconnu; précisez vente, achat, dépense ou mouvement de stock.")
+    confidence = (0.95 if matched and (amount is not None or kind == "stock_adjust") and not ambiguities
+                  and kind != "unknown" else 0.7 if matched and amount is not None else 0.45)
+    if kind == "stock_adjust" and stock_out:
+        quantity = -quantity
     return {"type": kind, "product_id": str(matched.id) if matched else None,
         "product": matched.name if matched else (raw_candidate or None), "quantity": str(quantity),
         "unit": unit, "unit_price": unit_price, "total": total_amount,

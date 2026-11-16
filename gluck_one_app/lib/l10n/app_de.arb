@@ -270,7 +270,7 @@
   "statusPending": "Ausstehend",
   "statusExpired": "Abgelaufen",
   "demoSubscriptionUnavailable": "Abonnementdaten sind im Demomodus nicht verfügbar",
-  "demoSubscriptionNotice": "Die lokale Demo verbindet sich nicht mit dem Backend und zeigt keine simulierten Ansprüche oder Zahlungen.",
+  "demoSubscriptionNotice": "Diese Demo zeigt Beispielpreise und Limits. Sie erstellt oder bestätigt kein Abonnement und keine Zahlung.",
   "@subscriptionStatus": {
     "placeholders": {
       "status": {

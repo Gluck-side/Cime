@@ -270,7 +270,7 @@
   "statusPending": "Pendente",
   "statusExpired": "Expirado",
   "demoSubscriptionUnavailable": "Dados de assinatura indisponíveis no modo de demonstração",
-  "demoSubscriptionNotice": "A demonstração local não acessa o backend nem apresenta direitos ou pagamentos simulados.",
+  "demoSubscriptionNotice": "Esta demonstração apresenta preços e limites de exemplo. Não cria nem confirma assinaturas ou pagamentos.",
   "@subscriptionStatus": {
     "placeholders": {
       "status": {

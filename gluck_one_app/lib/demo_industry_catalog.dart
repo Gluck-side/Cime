@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import 'l10n/generated/app_localizations.dart';
+import 'launch_scope.dart';
+
 /// Read-only showcase catalog for the local prototype. These sheets mirror the
 /// backend catalog; demo visitors can inspect them without connecting to a
 /// server or writing business data.
@@ -421,6 +424,14 @@ const demoIndustrySheets = <DemoIndustrySheet>[
   ),
 ];
 
+/// Keep the showcase aligned with the first commercial release scope while
+/// retaining the full catalog in source for later sector releases.
+List<DemoIndustrySheet> get visibleDemoIndustrySheets => commercialLaunchEdition
+    ? demoIndustrySheets
+          .where((sheet) => commercialIndustryDomains.contains(sheet.domain))
+          .toList(growable: false)
+    : demoIndustrySheets;
+
 /// Local-only access rules for the presentation prototype. The real product
 /// uses the backend subscription feature catalog; this controller never calls
 /// the API and exists only to demonstrate Super Admin configuration.
@@ -497,6 +508,30 @@ class DemoPlanOffer {
   final List<String> highlights;
 }
 
+String _localizedDemoPlanLabel(AppLocalizations? l10n, DemoIndustryPlan plan) =>
+    switch (plan) {
+      DemoIndustryPlan.basic => l10n?.planBasic ?? plan.label,
+      DemoIndustryPlan.standard => l10n?.planStandard ?? plan.label,
+      DemoIndustryPlan.complete => l10n?.planComplete ?? plan.label,
+    };
+
+String _demoLocalizedText(
+  String locale,
+  String fr,
+  String en,
+  String de,
+  String it,
+  String es,
+  String pt,
+) => switch (locale) {
+  'en' => en,
+  'de' => de,
+  'it' => it,
+  'es' => es,
+  'pt' => pt,
+  _ => fr,
+};
+
 /// Presentation values mirror the local backend defaults. The real Admin
 /// catalog remains the source of truth after connection; nothing is purchased
 /// or persisted from this offline presentation page.
@@ -560,21 +595,35 @@ class _DemoSubscriptionCatalogPageState
     builder: (context, _) {
       final access = DemoIndustryAccess.instance;
       final theme = Theme.of(context);
+      final l10n = AppLocalizations.of(context);
+      final locale = Localizations.localeOf(context).languageCode;
       return ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Text('Formules CIME', style: theme.textTheme.headlineSmall),
-          const SizedBox(height: 8),
-          const Text(
-            'Choisissez une formule pour parcourir la démonstration avec ses accès métier. Ce choix est local : aucun abonnement ni paiement n’est créé.',
+          Text(
+            l10n?.subscription ?? 'Abonnement',
+            style: theme.textTheme.headlineSmall,
           ),
+          const SizedBox(height: 8),
+          Text(
+            l10n?.demoSubscriptionNotice ??
+                'La démo locale ne contacte pas le backend et ne crée aucun paiement.',
+          ),
+          const SizedBox(height: 8),
+          Text('Formules CIME', style: theme.textTheme.titleMedium),
           const SizedBox(height: 12),
           SegmentedButton<bool>(
-            segments: const [
-              ButtonSegment(value: false, label: Text('Mensuel')),
+            segments: [
+              ButtonSegment(
+                value: false,
+                label: Text(l10n?.monthlyOne ?? 'Mensuel · 1 mensualité'),
+              ),
               ButtonSegment(
                 value: true,
-                label: Text('Annuel · 2 mois offerts'),
+                label: Text(
+                  l10n?.annualTenMonths ??
+                      'Annuel · 10 mensualités (2 offertes)',
+                ),
               ),
             ],
             selected: {_annual},
@@ -582,10 +631,11 @@ class _DemoSubscriptionCatalogPageState
                 setState(() => _annual = selection.single),
           ),
           if (_annual)
-            const Padding(
+            Padding(
               padding: EdgeInsets.only(top: 8),
               child: Text(
-                'Paiement annuel : 10 mensualités pour 12 mois d’accès.',
+                l10n?.annualDiscountInfo ??
+                    'Paiement annuel : 10 mensualités pour 12 mois d’accès.',
               ),
             ),
           const SizedBox(height: 12),
@@ -601,7 +651,7 @@ class _DemoSubscriptionCatalogPageState
                       children: [
                         Expanded(
                           child: Text(
-                            offer.tier.label,
+                            _localizedDemoPlanLabel(l10n, offer.tier),
                             style: theme.textTheme.titleLarge?.copyWith(
                               fontWeight: FontWeight.w800,
                             ),
@@ -612,7 +662,7 @@ class _DemoSubscriptionCatalogPageState
                       ],
                     ),
                     Text(
-                      '${NumberFormat.decimalPattern('fr_FR').format(_annual ? offer.monthlyPrice * 10 : offer.monthlyPrice)} FCFA · ${_annual ? '12 mois' : 'mois'}',
+                      '${NumberFormat.decimalPattern(locale).format(_annual ? offer.monthlyPrice * 10 : offer.monthlyPrice)} FCFA · ${_annual ? '12 ${l10n?.monthUnit ?? 'mois'}' : l10n?.monthUnit ?? 'mois'}',
                       style: theme.textTheme.titleMedium?.copyWith(
                         color: theme.colorScheme.primary,
                         fontWeight: FontWeight.w700,
@@ -642,8 +692,24 @@ class _DemoSubscriptionCatalogPageState
                         onPressed: () => access.selectPlan(offer.tier),
                         child: Text(
                           access.selectedPlan == offer.tier
-                              ? 'Formule sélectionnée'
-                              : 'Choisir pour la démonstration',
+                              ? _demoLocalizedText(
+                                  locale,
+                                  'Formule sélectionnée',
+                                  'Plan selected',
+                                  'Tarif ausgewählt',
+                                  'Piano selezionato',
+                                  'Plan seleccionado',
+                                  'Plano selecionado',
+                                )
+                              : _demoLocalizedText(
+                                  locale,
+                                  'Choisir pour la démonstration',
+                                  'Choose for demo',
+                                  'Für die Demo auswählen',
+                                  'Scegli per la demo',
+                                  'Elegir para la demostración',
+                                  'Escolher para demonstração',
+                                ),
                         ),
                       ),
                     ),
@@ -651,8 +717,9 @@ class _DemoSubscriptionCatalogPageState
                 ),
               ),
             ),
-          const Text(
-            'Tarifs et limites affichés à titre de démonstration selon les valeurs par défaut locales. Le Super Administrateur peut les configurer dans le service réel; aucun paiement n’est déclenché ici.',
+          Text(
+            l10n?.demoSubscriptionNotice ??
+                'Tarifs et limites affichés à titre de démonstration; aucun paiement n’est déclenché ici.',
           ),
         ],
       );
@@ -680,7 +747,7 @@ class _DemoIndustryCatalogPageState extends State<DemoIndustryCatalogPage> {
         final theme = Theme.of(context);
         final query = _query.trim().toLowerCase();
         final selectedPlan = DemoIndustryAccess.instance.selectedPlan;
-        final sheets = demoIndustrySheets
+        final sheets = visibleDemoIndustrySheets
             .where((sheet) {
               final accessible = DemoIndustryAccess.instance.isAvailable(
                 sheet,
@@ -977,7 +1044,9 @@ class DemoPlanControlPage extends StatelessWidget {
     animation: DemoIndustryAccess.instance,
     builder: (context, _) {
       final theme = Theme.of(context);
-      final domains = demoIndustrySheets.map((sheet) => sheet.domain).toSet();
+      final domains = visibleDemoIndustrySheets
+          .map((sheet) => sheet.domain)
+          .toSet();
       return Scaffold(
         appBar: AppBar(
           title: const Text('Contrôle des formules · Démo'),
@@ -1013,10 +1082,10 @@ class DemoPlanControlPage extends StatelessWidget {
               ExpansionTile(
                 title: Text(domain),
                 subtitle: Text(
-                  '${demoIndustrySheets.where((sheet) => sheet.domain == domain).length} fiches métier',
+                  '${visibleDemoIndustrySheets.where((sheet) => sheet.domain == domain).length} fiches métier',
                 ),
                 children: [
-                  for (final sheet in demoIndustrySheets.where(
+                  for (final sheet in visibleDemoIndustrySheets.where(
                     (item) => item.domain == domain,
                   ))
                     Card(
@@ -1095,7 +1164,7 @@ class _IndustrySearchDelegate extends SearchDelegate<void> {
   Widget buildSuggestions(BuildContext context) => _results(context);
 
   Widget _results(BuildContext context) {
-    final matches = demoIndustrySheets.where(
+    final matches = visibleDemoIndustrySheets.where(
       (sheet) => '${sheet.title} ${sheet.domain} ${sheet.description}'
           .toLowerCase()
           .contains(query.toLowerCase()),

@@ -7,7 +7,7 @@ from app.auth import CurrentProfile
 from app.db import get_db
 from app.models import Product
 from app.plans import require_feature
-from app.routers import create_expense, create_purchase, create_sale
+from app.routers import adjust_stock, create_expense, create_purchase, create_sale
 from app.schemas import (AssistantConfirmRequest, AssistantParseRequest,
                          AssistantParseResponse)
 from app.workspace_routes import ActiveWorkspace, require_workspace_permission
@@ -47,4 +47,8 @@ def confirm_operation(payload: AssistantConfirmRequest, profile: CurrentProfile,
         return {"type": "purchase", "result": create_purchase(payload.purchase, profile, workspace, db)}
     if payload.expense:
         return {"type": "expense", "result": create_expense(payload.expense, profile, workspace, db)}
+    if payload.stock_adjustment:
+        adjustment = payload.stock_adjustment
+        result = adjust_stock(adjustment.product_id, adjustment, profile, workspace, db)
+        return {"type": "stock_adjust", "result": result}
     raise HTTPException(422, "Aucune opération à confirmer.")

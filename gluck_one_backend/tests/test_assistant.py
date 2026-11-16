@@ -1,12 +1,19 @@
 import uuid
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
 
 from app.assistant import extract_numbers, parse_operation
+from app.assistant_routes import confirm_operation, parse_text
 from app.assistant_provider import LocalRulesProvider
-from app.models import Subscription, SubscriptionPlan, SubscriptionStatus
+from app.models import (Profile, Product, Purchase, Role, Subscription,
+                        SubscriptionPlan, SubscriptionStatus, Workspace,
+                        WorkspaceType)
+from app.routers import create_product
+from app.schemas import AssistantConfirmRequest, AssistantParseRequest, ProductCreate
+from app.workspace_routes import WorkspaceContext
 
 
 RICE = SimpleNamespace(id=uuid.uuid4(), name="riz", unit="sac")
@@ -71,6 +78,12 @@ def test_two_similar_products_require_user_choice():
     assert any("Plusieurs produits" in issue for issue in result["ambiguities"])
 
 
+def test_fuzzy_product_match_is_proposed_but_requires_review():
+    result = parse_operation("j'ai vendu trois sacs de rzi à 15 000", [RICE])
+    assert result["product_id"] == str(RICE.id)
+    assert any("Vérifiez le produit proposé" in issue for issue in result["ambiguities"])
+
+
 def test_parse_only_proposes_values_without_saving():
     result = parse_operation("j'ai vendu 3 sacs de riz à 15 000", [RICE])
     assert result["quantity"] == "3"
@@ -111,6 +124,62 @@ def test_purchase_of_packaged_oil_keeps_packaging_and_quantity_distinct():
     assert not result["ambiguities"]
 
 
+def test_sale_with_paid_amount_stays_a_sale_and_uses_quoted_price():
+    result = parse_operation(
+        "j'ai vendu 2 sacs de riz à 15 000 et payé 10 000", [RICE])
+    assert result["type"] == "sale"
+    assert result["quantity"] == "2"
+    assert result["unit_price"] == 15000
+    assert result["total"] == 30000
+
+
+def test_sentence_with_sale_and_purchase_is_flagged_as_ambiguous():
+    result = parse_operation(
+        "j'ai vendu un sac de riz puis acheté un carton de savon", [RICE, SOAP])
+    assert result["type"] == "unknown"
+    assert any("vente et un achat" in issue for issue in result["ambiguities"])
+
+
+def test_non_divisible_total_is_reported_as_ambiguous():
+    result = parse_operation(
+        "j'ai vendu 2 sacs de riz pour 25 001 au total", [RICE])
+    assert result["total"] == 25001
+    assert result["unit_price"] is None
+    assert any("ne se répartit pas exactement" in issue for issue in result["ambiguities"])
+
+
+@pytest.mark.parametrize(
+    "phrase,expected_delta",
+    [
+        ("ajoute 5 sacs de riz au stock", "5"),
+        ("j'ai reçu trois sacs de riz en stock", "3"),
+        ("retire 2 sacs de riz du stock", "-2"),
+        ("j'ai perdu un sac de riz", "-1"),
+    ],
+)
+def test_vigie_parses_stock_movements_without_inventing_costs(phrase, expected_delta):
+    result = parse_operation(phrase, [RICE])
+    assert result["type"] == "stock_adjust"
+    assert result["product_id"] == str(RICE.id)
+    assert result["quantity"] == expected_delta
+    assert result["unit_price"] is None
+    assert result["total"] is None
+    assert not result["ambiguities"]
+
+
+def test_received_money_is_not_misclassified_as_a_stock_movement():
+    result = parse_operation("j'ai reçu 5000 pour le transport", [RICE])
+    assert result["type"] == "unknown"
+    assert result["product_id"] is None
+
+
+def test_purchase_still_records_cost_instead_of_plain_stock_adjustment():
+    result = parse_operation("j'ai acheté 4 cartons de savon à 2500", [SOAP])
+    assert result["type"] == "purchase"
+    assert result["quantity"] == "4"
+    assert result["unit_price"] == 2500
+
+
 def test_api_parse_is_read_only_until_explicit_confirmation(client):
     product = client.post("/api/v1/products", json={"name": "riz", "unit": "sac",
         "purchase_price": 10000, "retail_price": 15000, "stock_quantity": 5}).json()
@@ -125,6 +194,71 @@ def test_api_parse_is_read_only_until_explicit_confirmation(client):
                  "amount_paid": 30000, "payment_method": "cash"}})
     assert confirmation.status_code == 200
     assert client.get("/api/v1/sales").json()[0]["total_amount"] == 30000
+
+
+def test_vigie_stock_confirmation_handlers_persist_only_the_stock_movement(database):
+    db = database()
+    user = Profile(id=uuid.uuid4(), role=Role.merchant)
+    workspace_id = uuid.uuid4()
+    workspace = WorkspaceType(code="business", label="Commerce", enabled=True)
+    business = Workspace(id=workspace_id, workspace_type="business", name="Épicerie test",
+        owner_user_id=user.id, created_by=user.id)
+    db.add_all([user, workspace, business])
+    db.commit()
+    context = WorkspaceContext(
+        id=workspace_id, owner_user_id=user.id, role="owner", is_owner=True,
+        permissions=frozenset(),
+    )
+    product = create_product(ProductCreate(name="riz", unit="sac", purchase_price=10000,
+        retail_price=15000, stock_quantity=5), user, context, db)
+
+    parsed = parse_text(AssistantParseRequest(text="ajoute 3 sacs de riz au stock"),
+        user, context, db, LocalRulesProvider())
+    assert parsed["saved"] is False
+    assert parsed["proposal"].type == "stock_adjust"
+    assert db.get(Product, product.id).stock_quantity == Decimal("5.000")
+
+    confirmation_payload = AssistantConfirmRequest.model_validate({
+        "operation_type": "stock_adjust",
+        "stock_adjustment": {
+            "product_id": str(product.id),
+            "operation_id": str(uuid.uuid4()),
+            "quantity_delta": "3",
+            "note": "Ajout de stock par VIGIE",
+        },
+    })
+    confirmation = confirm_operation(confirmation_payload, user, context, db)
+    assert confirmation["type"] == "stock_adjust"
+    assert db.get(Product, product.id).stock_quantity == Decimal("8.000")
+    assert db.query(Purchase).count() == 0
+    db.close()
+
+
+def test_api_vigie_stock_entry_saves_only_after_confirmation(client, database):
+    product = client.post("/api/v1/products", json={"name": "riz", "unit": "sac",
+        "purchase_price": 10000, "retail_price": 15000, "stock_quantity": 5}).json()
+    parsed = client.post("/api/v1/assistant/parse", json={
+        "text": "ajoute 3 sacs de riz au stock"})
+    assert parsed.status_code == 200
+    assert parsed.json()["proposal"]["type"] == "stock_adjust"
+    assert parsed.json()["saved"] is False
+    assert client.get("/api/v1/products").json()[0]["stock_quantity"] == "5.000"
+
+    confirmation = client.post("/api/v1/assistant/confirm", json={
+        "operation_type": "stock_adjust",
+        "stock_adjustment": {
+            "product_id": product["id"],
+            "operation_id": str(uuid.uuid4()),
+            "quantity_delta": "3",
+            "note": "Ajout de stock par VIGIE",
+        },
+    })
+    assert confirmation.status_code == 200
+    assert confirmation.json()["type"] == "stock_adjust"
+    assert client.get("/api/v1/products").json()[0]["stock_quantity"] == "8.000"
+    db = database()
+    assert db.query(Purchase).count() == 0
+    db.close()
 
 
 def test_api_confirmation_enforces_assistant_plan_feature(client, database):

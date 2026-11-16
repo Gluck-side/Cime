@@ -270,7 +270,7 @@
   "statusPending": "In attesa",
   "statusExpired": "Scaduto",
   "demoSubscriptionUnavailable": "Dati dell’abbonamento non disponibili in modalità demo",
-  "demoSubscriptionNotice": "La demo locale non contatta il backend e non mostra diritti o pagamenti simulati.",
+  "demoSubscriptionNotice": "Questa demo mostra prezzi e limiti d’esempio. Non crea né conferma abbonamenti o pagamenti.",
   "@subscriptionStatus": {
     "placeholders": {
       "status": {

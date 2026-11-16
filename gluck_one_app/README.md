@@ -14,6 +14,7 @@ Fournir au build les valeurs `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `AUTH_EMAIL_DO
 - Cible de compilation actuelle : API 36.
 - ABI incluses : `arm64-v8a`, `armeabi-v7a` et `x86_64`.
 - Identifiant Android actuel : `com.gluckone.gluck_one_app`. Le confirmer et le garder stable avant la première publication, car le changer après publication crée une application distincte dans les boutiques.
+- Tout build de release Android ou Windows utilise le même périmètre commercial CIME : commerce général et restauration spécialisée. Les autres secteurs restent dans le code et le mode de développement, mais ne sont pas proposés dans cette édition de lancement. Le périmètre peut être forcé avec `--dart-define=CIME_COMMERCIAL_LAUNCH=true`.
 
 Pour créer les livrables :
 
@@ -22,6 +23,7 @@ flutter test
 flutter analyze
 flutter build apk --release
 flutter build appbundle --release
+flutter build windows --release
 ```
 
 Les sorties sont placées dans `build/app/outputs/flutter-apk/` (APK) et `build/app/outputs/bundle/release/` (AAB). Les builds de release restent non signés lorsque les variables protégées `ANDROID_KEYSTORE_PATH`, `ANDROID_KEY_ALIAS`, `ANDROID_KEYSTORE_PASSWORD` et `ANDROID_KEY_PASSWORD` ne sont pas définies. Une clé de téléversement Android conservée en lieu sûr est nécessaire avant l’envoi vers Google Play.

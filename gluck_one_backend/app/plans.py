@@ -48,15 +48,15 @@ class Plan:
 
 DEFAULT_PLANS = {
     "discovery": Plan("discovery", "Découverte", 0, 5, 15, 5, 3, 10,
-        {"offline": True, "daily_summary": True, "weekly_chart": True, "voice_input": True}),
+        {"offline": True, "daily_summary": True, "weekly_chart": False, "voice_input": True}),
     "basic": Plan("basic", "Basique", 3000, 25, 150, 15, 3650, 60,
-        {"multi_workspace": True, "workspace_association": True, "workspace_delivery": True, "offline": True, "daily_summary": True, "weekly_chart": True, "voice_input": True, "rankings": True, "basic_pdf": True, "image_export": True},
+        {"multi_workspace": True, "workspace_association": True, "workspace_delivery": True, "offline": True, "daily_summary": True, "weekly_chart": False, "voice_input": True, "rankings": False, "basic_pdf": True, "image_export": False},
         max_members=2, owner_counts_toward_member_limit=True),
     "standard": Plan("standard", "Standard", 7500, 60, 500, 25, 3650, 160,
-        {"multi_workspace": True, "workspace_association": True, "workspace_delivery": True, "workspace_restaurant": True, "workspace_hospitality": True, "workspace_import_export": True, "offline": True, "daily_summary": True, "weekly_chart": True, "voice_input": True, "rankings": True, "basic_pdf": True, "image_export": True, "alerts": True, "full_debts": True, "detailed_pdf": True, "csv_export": True, "analytics": True},
+        {"multi_workspace": True, "workspace_association": True, "workspace_delivery": True, "workspace_restaurant": True, "workspace_hospitality": True, "workspace_import_export": True, "offline": True, "daily_summary": True, "weekly_chart": False, "voice_input": True, "rankings": False, "basic_pdf": True, "image_export": False, "alerts": False, "full_debts": True, "detailed_pdf": True, "csv_export": False, "analytics": False},
         max_members=5, owner_counts_toward_member_limit=True),
     "complete": Plan("complete", "Complet", 15000, 150, 1500, 50, 3650, 300,
-        {"multi_workspace": True, "workspace_association": True, "workspace_delivery": True, "workspace_restaurant": True, "workspace_hospitality": True, "workspace_import_export": True, "offline": True, "daily_summary": True, "weekly_chart": True, "voice_input": True, "rankings": True, "basic_pdf": True, "image_export": True, "alerts": True, "full_debts": True, "detailed_pdf": True, "csv_export": True, "analytics": True, "assistant_advanced": True, "forecasts": True, "anomalies": True},
+        {"multi_workspace": True, "workspace_association": True, "workspace_delivery": True, "workspace_restaurant": True, "workspace_hospitality": True, "workspace_import_export": True, "offline": True, "daily_summary": True, "weekly_chart": False, "voice_input": True, "rankings": False, "basic_pdf": True, "image_export": False, "alerts": False, "full_debts": True, "detailed_pdf": True, "csv_export": False, "analytics": False, "assistant_advanced": False, "forecasts": False, "anomalies": False},
         max_members=10, owner_counts_toward_member_limit=True),
 }
 
@@ -95,7 +95,7 @@ FEATURE_REGISTRY = {
     "alerts": {"description": "Alertes de stock et d’échéance",
         "technical_status": "not_implemented", "status_message": "Aucun centre d’alertes ou service de notification n’est livré."},
     "full_debts": {"description": "Suivi complet des dettes et règlements",
-        "technical_status": "not_implemented", "status_message": "Le crédit initial existe; les règlements ultérieurs ne sont pas disponibles."},
+        "technical_status": "partial", "status_message": "Le backend et VIGIE peuvent proposer un règlement partiel, avec confirmation avant enregistrement; la validation complète des parcours Android/Windows et de leur synchronisation reste à faire."},
     "detailed_pdf": {"description": "Rapports PDF détaillés",
         "technical_status": "available", "status_message": "Rapport de période exportable en PDF avec synthèse, ventes et dépenses dans l’application Android et Windows."},
     "csv_export": {"description": "Export CSV",
@@ -244,9 +244,17 @@ def plan_catalog(db: Session, include_archived: bool = False) -> list[dict]:
 def feature_catalog(db: Session) -> list[dict]:
     plans = {item["code"]: item for item in plan_catalog(db, include_archived=True)}
     return [{"id": feature_id, **definition,
-        "plan_access": {code: bool(plan["features"].get(feature_id, False))
+        "plan_access": {code: bool(plan["features"].get(feature_id, False)
+                            and definition["technical_status"] != "not_implemented")
                         for code, plan in plans.items()}}
         for feature_id, definition in FEATURE_REGISTRY.items()]
+
+
+def unavailable_plan_features(features: dict[str, bool]) -> list[str]:
+    """Return enabled rights whose implementation is not available yet."""
+    return sorted(feature_id for feature_id, enabled in features.items()
+        if enabled and FEATURE_REGISTRY.get(feature_id, {}).get("technical_status")
+        == "not_implemented")
 
 
 def state_for_user(user_id, db: Session) -> PlanState:
@@ -387,6 +395,10 @@ def quota_usage(profile, db: Session, state: PlanState, workspace_id=None) -> di
 
 def require_feature(profile, db: Session, feature: str, workspace_id=None) -> PlanState:
     state = state_for_workspace(workspace_id, db) if workspace_id else state_for_user(profile.id, db)
+    if FEATURE_REGISTRY.get(feature, {}).get("technical_status") == "not_implemented":
+        raise HTTPException(403, {"code": "feature_not_available",
+            "message": "Cette fonctionnalité n’est pas encore disponible.",
+            "feature": feature})
     if not state.plan.features.get(feature, False):
         required = next((plan.label for plan in DEFAULT_PLANS.values() if plan.features.get(feature)), "formule supérieure")
         raise HTTPException(403, {"code": "plan_required", "message": f"Cette fonction nécessite la formule {required}.", "feature": feature})

@@ -6,7 +6,7 @@ from sqlalchemy import func, select
 import app.admin as admin_routes
 from app.auth import current_profile
 from app.config import settings
-from app.models import (AdminAuditLog, PaymentStatus, Profile, Role, Subscription,
+from app.models import (AdminAuditLog, AdminPermissionGrant, PaymentStatus, Profile, Role, Subscription,
                         PaymentProviderSetting, SubscriptionPayment, SubscriptionStatus)
 
 
@@ -19,6 +19,8 @@ def _admin_and_customer(client, database):
     assert stored_admin is not None
     stored_admin.role = Role.admin
     db.add(customer)
+    db.add_all(AdminPermissionGrant(user_id=admin.id, permission_key=key,
+        granted_by=admin.id) for key in admin_routes.ADMIN_PERMISSION_REGISTRY)
     db.commit()
     db.close()
     return admin, customer
@@ -98,8 +100,13 @@ def test_super_admin_can_update_plan_activate_customer_and_audit(client, databas
     assert state.json()["plan"]["code"] == "basic"
 
 
-def test_global_member_quotas_have_approved_defaults_and_only_super_admin_can_change_them(client, database):
+def test_global_member_quotas_require_plan_permission_and_super_admin_can_change_them(client, database):
     admin, _ = _admin_and_customer(client, database)
+    db = database()
+    db.query(AdminPermissionGrant).filter_by(
+        user_id=admin.id, permission_key="plans.manage").delete()
+    db.commit()
+    db.close()
     plans = {row["code"]: row for row in client.get("/api/v1/admin/plans").json()}
     assert {code: plans[code]["max_members"] for code in ("basic", "standard", "complete")} == {
         "basic": 2, "standard": 5, "complete": 10}
@@ -282,6 +289,8 @@ def test_live_requires_a_new_live_environment_toggle_even_if_sandbox_was_enabled
     monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://db.example/gluck")
     monkeypatch.setenv("SUPABASE_URL", "https://project-ref.supabase.co")
     monkeypatch.setenv("SUPABASE_JWT_ISSUER", "https://project-ref.supabase.co/auth/v1")
+    monkeypatch.setenv("SUPABASE_JWT_MODE", "jwks")
+    monkeypatch.setenv("SUPABASE_SESSION_VALIDATION", "supabase_db")
     monkeypatch.setenv("CORS_ORIGINS", '["https://admin.example.com"]')
     monkeypatch.setenv("YENGAPAY_BASE_URL", "https://api.yengapay.com/api/v1")
     monkeypatch.setenv("PAYDUNYA_MODE", "live")
@@ -358,6 +367,74 @@ def test_ordinary_user_cannot_use_admin_supervision_routes(client):
     body = {"justification": "test d’accès administrateur refusé"}
     assert client.post(f"/api/v1/admin/payments/{payment_id}/approve", json=body).status_code == 403
     assert client.post(f"/api/v1/admin/payments/{payment_id}/reject", json=body).status_code == 403
+
+
+def test_super_admin_can_promote_and_delegate_then_revoke_admin_access(client, database):
+    owner = client.current_user
+    owner.role = Role.super_admin
+    merchant = Profile(id=uuid.uuid4(), phone_number="+22670000002", full_name="Nouveau membre")
+    db = database()
+    db.get(Profile, owner.id).role = Role.super_admin
+    db.add(merchant)
+    db.commit()
+    db.close()
+
+    permissions = client.get("/api/v1/admin/permissions")
+    assert permissions.status_code == 200
+    assert "users.read" in {row["key"] for row in permissions.json()}
+    payload = {"role": "admin", "permissions": ["users.read"],
+        "justification": "Intégration du support client"}
+    promoted = client.put(f"/api/v1/admin/users/{merchant.id}/admin-access", json=payload)
+    assert promoted.status_code == 200, promoted.text
+    assert promoted.json()["permissions"] == ["users.read"]
+    listed = client.get("/api/v1/admin/administrators")
+    assert listed.status_code == 200
+    assert next(row for row in listed.json() if row["id"] == str(merchant.id))["permissions"] == ["users.read"]
+
+    client.app.dependency_overrides[current_profile] = lambda: merchant
+    merchant.role = Role.admin
+    assert client.get("/api/v1/admin/access/me").json()["permissions"] == ["users.read"]
+    assert client.get("/api/v1/admin/users").status_code == 200
+    assert client.get("/api/v1/admin/payments").status_code == 403
+
+    client.app.dependency_overrides[current_profile] = lambda: owner
+    revoked = client.put(f"/api/v1/admin/users/{merchant.id}/admin-access", json={
+        "role": "merchant", "permissions": [],
+        "justification": "Fin de la mission d’assistance"})
+    assert revoked.status_code == 200, revoked.text
+    db = database()
+    saved = db.get(Profile, merchant.id)
+    grants = db.query(AdminPermissionGrant).filter_by(user_id=merchant.id).all()
+    audits = db.query(AdminAuditLog).filter_by(action="admin.access.updated").order_by(
+        AdminAuditLog.created_at.asc()).all()
+    assert saved.role is Role.merchant and grants == [] and len(audits) == 2
+    assert audits[-1].old_value == {"role": "admin", "permissions": ["users.read"]}
+    assert audits[-1].new_value == {"role": "merchant", "permissions": []}
+    db.close()
+
+
+def test_delegated_admin_cannot_grant_or_modify_administrator_roles(client, database):
+    admin, customer = _admin_and_customer(client, database)
+    response = client.put(f"/api/v1/admin/users/{customer.id}/admin-access", json={
+        "role": "admin", "permissions": ["users.read"],
+        "justification": "Tentative de délégation"})
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "super_admin_required"
+
+
+def test_super_admin_cannot_change_own_admin_access_or_delegate_unknown_permissions(client, database):
+    owner = client.current_user
+    owner.role = Role.super_admin
+    db = database(); db.get(Profile, owner.id).role = Role.super_admin; db.commit(); db.close()
+    own = client.put(f"/api/v1/admin/users/{owner.id}/admin-access", json={
+        "role": "merchant", "permissions": [], "justification": "Changement demandé"})
+    assert own.status_code == 409
+    merchant = Profile(id=uuid.uuid4(), phone_number="+22670000003")
+    db = database(); db.add(merchant); db.commit(); db.close()
+    unknown = client.put(f"/api/v1/admin/users/{merchant.id}/admin-access", json={
+        "role": "admin", "permissions": ["root.all"], "justification": "Droit inconnu"})
+    assert unknown.status_code == 422
+    db = database(); assert db.get(Profile, merchant.id).role is Role.merchant; db.close()
 
 
 def test_admin_payment_search_filters_and_detail_use_persisted_records(client, database):

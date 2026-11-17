@@ -8,7 +8,7 @@ import pytest
 from app.assistant import extract_numbers, parse_operation
 from app.assistant_routes import confirm_operation, parse_text
 from app.assistant_provider import LocalRulesProvider
-from app.models import (Profile, Product, Purchase, Role, Subscription,
+from app.models import (PaymentMethod, Profile, Product, Purchase, Role, Sale, SaleItem, Subscription,
                         SubscriptionPlan, SubscriptionStatus, Workspace,
                         WorkspaceType)
 from app.routers import create_product
@@ -89,6 +89,88 @@ def test_parse_only_proposes_values_without_saving():
     assert result["quantity"] == "3"
     assert result["unit_price"] == 15000
     assert result["total"] == 45000
+
+
+def test_vigie_uses_catalog_retail_price_to_estimate_sale_total():
+    priced_rice = SimpleNamespace(id=uuid.uuid4(), name="riz", unit="sac",
+        retail_price=25000, purchase_price=18000)
+    result = parse_operation("j'ai vendu 6 sacs de riz", [priced_rice])
+    assert result["type"] == "sale"
+    assert result["quantity"] == "6"
+    assert result["unit_price"] == 25000
+    assert result["total"] == 150000
+    assert not result["ambiguities"]
+
+
+def test_vigie_matches_customer_installment_to_open_sale_without_saving(database, monkeypatch):
+    db = database()
+    user = Profile(id=uuid.uuid4(), role=Role.merchant)
+    workspace_type = WorkspaceType(code="business", label="Commerce", enabled=True)
+    workspace = Workspace(id=uuid.uuid4(), workspace_type="business", name="Épicerie",
+        owner_user_id=user.id, created_by=user.id)
+    db.add_all([user, workspace_type, workspace]); db.flush()
+    product = Product(id=uuid.uuid4(), user_id=user.id, workspace_id=workspace.id,
+        created_by=user.id, name="Riz", unit="sac", purchase_price=18000,
+        average_cost=18000, retail_price=25000, stock_quantity=1)
+    sale = Sale(id=uuid.uuid4(), user_id=user.id, workspace_id=workspace.id,
+        created_by=user.id, operation_id=uuid.uuid4(), customer_name="Aminata",
+        total_amount=150000, amount_paid=50000, payment_method=PaymentMethod.cash)
+    db.add_all([product, sale]); db.flush()
+    db.add(SaleItem(workspace_id=workspace.id, created_by=user.id, sale_id=sale.id,
+        product_id=product.id, product_name="Riz", quantity=6, unit_price=25000, unit_cost=18000))
+    db.commit()
+    context = WorkspaceContext(id=workspace.id, owner_user_id=user.id, role="owner",
+        is_owner=True, permissions=frozenset())
+    monkeypatch.setattr("app.assistant_routes.require_feature", lambda *args, **kwargs: None)
+    monkeypatch.setattr("app.assistant_routes.require_workspace_permission", lambda *args, **kwargs: None)
+
+    parsed = parse_text(AssistantParseRequest(text="Aminata a payé le reste de sa dette"),
+        user, context, db, LocalRulesProvider())
+    proposal = parsed["proposal"]
+    assert parsed["saved"] is False
+    assert proposal["type"] == "sale_payment"
+    assert proposal["sale_id"] == str(sale.id)
+    assert proposal["balance_due"] == 100000
+    assert proposal["amount_paid"] == 100000
+    assert db.get(Sale, sale.id).amount_paid == 50000
+    db.close()
+
+
+def test_vigie_understands_french_debt_settlement_and_waits_for_confirmation(database, monkeypatch):
+    db = database()
+    user = Profile(id=uuid.uuid4(), role=Role.merchant)
+    workspace_type = WorkspaceType(code="business", label="Commerce", enabled=True)
+    workspace = Workspace(id=uuid.uuid4(), workspace_type="business", name="Épicerie",
+        owner_user_id=user.id, created_by=user.id)
+    db.add_all([user, workspace_type, workspace]); db.flush()
+    product = Product(id=uuid.uuid4(), user_id=user.id, workspace_id=workspace.id,
+        created_by=user.id, name="Riz", unit="sac", purchase_price=18000,
+        average_cost=18000, retail_price=25000, stock_quantity=0)
+    sale = Sale(id=uuid.uuid4(), user_id=user.id, workspace_id=workspace.id,
+        created_by=user.id, operation_id=uuid.uuid4(), customer_name="Aminata",
+        total_amount=150000, amount_paid=100000, payment_method=PaymentMethod.cash)
+    db.add_all([product, sale]); db.flush()
+    db.add(SaleItem(workspace_id=workspace.id, created_by=user.id, sale_id=sale.id,
+        product_id=product.id, product_name="Riz", quantity=6, unit_price=25000, unit_cost=18000))
+    db.commit()
+    context = WorkspaceContext(id=workspace.id, owner_user_id=user.id, role="owner",
+        is_owner=True, permissions=frozenset())
+    monkeypatch.setattr("app.assistant_routes.require_feature", lambda *args, **kwargs: None)
+    monkeypatch.setattr("app.assistant_routes.require_workspace_permission", lambda *args, **kwargs: None)
+
+    parsed = parse_text(AssistantParseRequest(text=(
+        "Le client qui avait pris 6 sacs de riz et qui me devait 50 000 FCFA "
+        "vient de régler sa dette.")), user, context, db, LocalRulesProvider())
+
+    proposal = parsed["proposal"]
+    assert parsed["saved"] is False
+    assert proposal["type"] == "sale_payment"
+    assert proposal["sale_id"] == str(sale.id)
+    assert proposal["customer_name"] == "Aminata"
+    assert proposal["balance_due"] == 50000
+    assert proposal["amount_paid"] == 50000
+    assert db.get(Sale, sale.id).amount_paid == 100000
+    db.close()
 
 
 def test_vigie_provider_boundary_defaults_to_local_rules_without_external_calls():

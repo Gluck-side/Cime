@@ -11,7 +11,9 @@ const supabase = configured ? createClient(env.VITE_SUPABASE_URL, env.VITE_SUPAB
 type Plan = {code:string;label:string;description:string;monthly_price:number;billing_period:'monthly'|'annual';period_months:number;sort_order:number;promo_price:number|null;promo_starts_at:string|null;promo_ends_at:string|null;archived:boolean;max_products:number;max_operations_month:number;max_open_credits:number;history_days:number;voice_minutes:number;max_members:number|null;owner_counts_toward_member_limit:boolean|null;features:Record<string,boolean>;active:boolean};
 type Overview = {users_total:number;subscriptions_active:number;verified_payments_fcfa:number};
 type User = {id:string;phone_number:string;full_name:string|null;role:string;created_at:string};
-type AdminProfile = {id:string;name:string;role:string;must_change_pin:boolean};
+type AdminProfile = {id:string;full_name:string|null;role:string;must_change_pin:boolean;permissions:string[]};
+type AdminPermission = {key:string;label:string;description:string};
+type AdminEntry = {id:string;full_name:string|null;phone_number:string|null;created_at:string;permissions:string[]};
 type Workspace = {id:string;name:string;type:string;owner_user_id:string;owner_name:string|null;owner_phone:string|null;active_members:number;pending_invitations:number;plan_code:string;subscription_status:string;max_members:number|null;owner_counts_toward_member_limit:boolean|null};
 type Payment = {id:string;user_id:string;full_name:string|null;phone_number:string|null;workspace_id:string|null;workspace_name:string|null;amount:number;payment_method:string;reference:string;plan_code:string|null;months:number;status:string;created_at:string};
 type PaymentDetail = {id:string;reference:string;provider_transaction_id:string|null;payment_method:string;status:string;amount:number;currency:string;months:number;plan_code:string|null;plan_snapshot:Record<string,unknown>|null;created_at:string;subscription_id:string|null;verified_by:string|null;customer:{id:string;name:string|null;phone_number:string|null};workspace:{id:string;name:string}|null;audit_events:{action:string;actor_id:string|null;justification:string;created_at:string}[];ipn_event_history_complete:boolean};
@@ -23,9 +25,19 @@ type Health = {status:string;version:string;checked_at:string;services:{backend:
 type CheckResult = {service:string;status:string;checked_at:string;message:string};
 type PaymentProvider = {provider:string;active_provider:string|null;enabled_for_new_payments:boolean;environment:string;currency:string;credentials_configured:boolean;live_mode_supported:boolean;live_mode_enabled:boolean;live_credentials_configured:boolean;live_mode_block_reason:string|null;callback_configuration:{ipn_https_configured:boolean;return_https_configured:boolean;cancel_https_configured:boolean;public_reachability_verified:boolean};payment_counts:{total:number;pending:number;verified:number;rejected:number};last_verified_payment_at:string|null;last_authenticated_ipn_at:string|null;connection_status:string;last_checked_at:string|null;configuration_source:string;payment_methods_status:string;payment_methods_message:string;legacy_providers:{provider:string;new_payments_enabled:boolean;purpose:string}[];updated_at:string|null;updated_by:string|null};
 type LegalDocument = {kind:'terms'|'privacy';title:string;content:string|null;updated_at:string|null};
+type ActivitySettings = {cancellation_window_hours:number;default_cancellation_window_hours:number;maximum_hours:number};
 type ReadinessStatus = 'VALIDÉ'|'AVERTISSEMENT'|'BLOQUÉ'|'NON VÉRIFIÉ';
-type Tab = 'overview'|'launch'|'integrations'|'payment_configuration'|'subscriptions'|'plans'|'users'|'workspaces'|'payments'|'audit'|'platform';
+type Tab = 'overview'|'launch'|'integrations'|'payment_configuration'|'subscriptions'|'plans'|'users'|'workspaces'|'payments'|'audit'|'platform'|'admin_access';
 const PAYMENT_PAGE_SIZE = 50;
+const TAB_PERMISSION:Record<Tab,string|null> = {
+  overview:'dashboard.read',launch:null,integrations:'integrations.read',
+  payment_configuration:'payment_provider.read',subscriptions:'subscriptions.read',
+  plans:'plans.read',users:'users.read',workspaces:'workspaces.read',
+  payments:'payments.read',audit:'audit.read',platform:'platform.read',admin_access:null,
+};
+function profileHasPermission(profile:AdminProfile|null,permission:string|null) {
+  return Boolean(profile&&(profile.role==='super_admin'||(permission!==null&&profile.permissions.includes(permission))));
+}
 
 class ApiError extends Error {
   status: number;
@@ -44,8 +56,12 @@ function App() {
   const [graceDays, setGraceDays] = useState<number|null>(null);
   const [users, setUsers] = useState<User[]>([]);
   const [adminProfile, setAdminProfile] = useState<AdminProfile|null>(null);
+  const [administrators, setAdministrators] = useState<AdminEntry[]>([]);
+  const [adminPermissions, setAdminPermissions] = useState<AdminPermission[]>([]);
   const [supportNumber, setSupportNumber] = useState('');
   const [legalDocuments, setLegalDocuments] = useState<LegalDocument[]>([]);
+  const [cancellationHours, setCancellationHours] = useState(10);
+  const [cancellationJustification, setCancellationJustification] = useState('');
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [payments, setPayments] = useState<Payment[]>([]);
   const [paymentOffset, setPaymentOffset] = useState(0);
@@ -103,6 +119,28 @@ function App() {
     if (!token) return;
     setBusy(true);
     setNotice('');
+    let access:AdminProfile;
+    try {
+      access=await request<AdminProfile>('/admin/access/me');
+      setAdminProfile(access);
+      setAccessDenied(false);
+    } catch(error) {
+      if(error instanceof ApiError&&error.status===401) {
+        setNotice('La session a expiré ou a été révoquée. Reconnectez-vous.');
+        setBusy(false);
+        await supabase?.auth.signOut({scope:'local'});
+        return;
+      }
+      if(error instanceof ApiError&&error.status===403) {
+        setAccessDenied(true);
+        setNotice('Ce compte authentifié ne possède pas un rôle administrateur.');
+        setBusy(false);
+        return;
+      }
+      setNotice(`Impossible de vérifier le rôle administrateur : ${String(error)}`);
+      setBusy(false);
+      return;
+    }
     const jobs:Array<{label:string;promise:Promise<unknown>;apply:(value:unknown)=>void}> = [];
     const add = <T,>(label:string,path:string,apply:(value:T)=>void) => {
       jobs.push({label,promise:request<T>(path),apply:value=>apply(value as T)});
@@ -117,7 +155,6 @@ function App() {
         add('Santé','/admin/health',setHealth);
         add<{services:Integration[]}>('Intégrations','/admin/integrations',value=>setIntegrations(value.services));
         add('Formules','/admin/plans',setPlans);
-        add('Profil administrateur','/me',setAdminProfile);
         add<{configured:boolean;whatsapp_number:string|null}>('Contact assistance','/admin/support/contact',value=>setSupportNumber(value.whatsapp_number||''));
         add<{documents:LegalDocument[]}>('Documents juridiques','/admin/legal-documents',value=>setLegalDocuments(value.documents));
         add('Configuration des paiements','/admin/payment-provider',setPaymentProvider);
@@ -126,25 +163,23 @@ function App() {
         add<{services:Integration[]}>('Intégrations','/admin/integrations',value=>setIntegrations(value.services));
         break;
       case 'payment_configuration':
-        add('Profil administrateur','/me',setAdminProfile);
         add('Configuration des paiements','/admin/payment-provider',setPaymentProvider);
         break;
       case 'subscriptions':
         add('Abonnements','/admin/subscriptions',setSubscriptions);
-        add('Utilisateurs','/admin/users',setUsers);
-        add('Espaces de travail','/admin/workspaces',setWorkspaces);
-        add('Formules','/admin/plans',setPlans);
+        if(access.role==='super_admin'||access.permissions.includes('users.read')) add('Utilisateurs','/admin/users',setUsers);
+        if(access.role==='super_admin'||access.permissions.includes('workspaces.read')) add('Espaces de travail','/admin/workspaces',setWorkspaces);
+        if(access.role==='super_admin'||access.permissions.includes('plans.read')) add('Formules','/admin/plans',setPlans);
         break;
       case 'plans':
         add('Formules','/admin/plans',setPlans);
         add('Registre des fonctionnalités','/admin/feature-registry',setFeatures);
         add<{grace_days:number}>('Période de grâce','/admin/subscription-settings',value=>setGraceDays(value.grace_days));
-        add('Profil administrateur','/me',setAdminProfile);
         break;
       case 'users':
         add('Utilisateurs','/admin/users',setUsers);
-        add('Espaces de travail','/admin/workspaces',setWorkspaces);
-        add('Formules','/admin/plans',setPlans);
+        if(access.role==='super_admin'||access.permissions.includes('workspaces.read')) add('Espaces de travail','/admin/workspaces',setWorkspaces);
+        if(access.role==='super_admin'||access.permissions.includes('plans.read')) add('Formules','/admin/plans',setPlans);
         break;
       case 'workspaces':
         add('Espaces de travail','/admin/workspaces',setWorkspaces);
@@ -161,9 +196,14 @@ function App() {
         add('Journal','/admin/audit-log',setAudit);
         break;
       case 'platform':
-        add('Profil administrateur','/me',setAdminProfile);
         add<{configured:boolean;whatsapp_number:string|null}>('Contact assistance','/admin/support/contact',value=>setSupportNumber(value.whatsapp_number||''));
         add<{documents:LegalDocument[]}>('Documents juridiques','/admin/legal-documents',value=>setLegalDocuments(value.documents));
+        add<ActivitySettings>('Règle d’annulation','/admin/activity-settings',value=>setCancellationHours(value.cancellation_window_hours));
+        break;
+      case 'admin_access':
+        add<AdminEntry[]>('Administrateurs','/admin/administrators',setAdministrators);
+        add<AdminPermission[]>('Droits disponibles','/admin/permissions',setAdminPermissions);
+        add('Utilisateurs','/admin/users?limit=500',setUsers);
         break;
     }
     const results = await Promise.allSettled(jobs.map(job=>job.promise));
@@ -174,14 +214,6 @@ function App() {
       await supabase?.auth.signOut({scope:'local'});
       return;
     }
-    const denied = results.some(result => result.status === 'rejected' && result.reason instanceof ApiError && result.reason.status === 403);
-    if (denied) {
-      setAccessDenied(true);
-      setNotice('Ce compte authentifié ne possède pas un rôle administrateur.');
-      setBusy(false);
-      return;
-    }
-    setAccessDenied(false);
     const errors: string[] = [];
     results.forEach((result,index) => {
       const job=jobs[index];
@@ -200,6 +232,13 @@ function App() {
     return () => { active = false; subscription.unsubscribe(); };
   },[]);
   useEffect(() => { if (token) void refresh(tab); },[token,tab]);
+  useEffect(() => {
+    if(!adminProfile) return;
+    const allowed = (Object.keys(TAB_PERMISSION) as Tab[]).filter(id =>
+      id==='admin_access' ? adminProfile.role==='super_admin' :
+      id==='launch' ? adminProfile.role==='super_admin' : profileHasPermission(adminProfile,TAB_PERMISSION[id]));
+    if(!allowed.includes(tab)&&allowed.length) setTab(allowed[0]);
+  },[adminProfile,tab]);
 
   async function login(event:React.FormEvent) {
     event.preventDefault();
@@ -210,8 +249,8 @@ function App() {
     setPassword(''); setBusy(false);
   }
   async function savePlan(plan:Plan) {
-    if (adminProfile?.role!=='super_admin') {
-      setNotice('La gestion des formules est réservée au Super Administrateur.'); return;
+    if (!can('plans.manage')) {
+      setNotice('La gestion des formules n’est pas accordée à votre compte.'); return;
     }
     try {
       await request(`/admin/plans/${plan.code}`,{method:'PUT',body:JSON.stringify(plan)});
@@ -219,8 +258,8 @@ function App() {
     } catch(error) { setNotice(String(error)); }
   }
   async function createPlan(plan:Plan) {
-    if (adminProfile?.role!=='super_admin') {
-      setNotice('La gestion des formules est réservée au Super Administrateur.'); return;
+    if (!can('plans.manage')) {
+      setNotice('La gestion des formules n’est pas accordée à votre compte.'); return;
     }
     try {
       await request('/admin/plans',{method:'POST',body:JSON.stringify(plan)});
@@ -229,6 +268,7 @@ function App() {
   }
   async function saveSupportContact(event:React.FormEvent) {
     event.preventDefault();
+    if (!can('support_contact.manage')) { setNotice('Ce droit n’est pas accordé à votre compte.'); return; }
     try {
       const result=await request<{configured:boolean;whatsapp_number:string|null}>('/admin/support/contact',{
         method:'PUT',body:JSON.stringify({whatsapp_number:supportNumber.trim()||null}),
@@ -238,9 +278,21 @@ function App() {
       await refresh();
     } catch(error) { setNotice(String(error)); }
   }
+  async function saveCancellationWindow(event:React.FormEvent) {
+    event.preventDefault();
+    if (!can('activity_settings.manage')) { setNotice('La modification du délai d’annulation n’est pas accordée à votre compte.'); return; }
+    try {
+      const saved=await request<ActivitySettings>('/admin/activity-settings',{
+        method:'PUT',body:JSON.stringify({hours:cancellationHours,justification:cancellationJustification.trim()}),
+      });
+      setCancellationHours(saved.cancellation_window_hours);
+      setCancellationJustification('');
+      setNotice(`Délai d’annulation réglé à ${saved.cancellation_window_hours} h. Changement journalisé.`);
+    } catch(error) { setNotice(String(error)); }
+  }
   async function saveLegalDocument(document:LegalDocument) {
-    if (adminProfile?.role!=='super_admin') {
-      setNotice('La modification des documents juridiques est réservée au Super Administrateur.'); return;
+    if (!can('legal_documents.manage')) {
+      setNotice('La modification des documents juridiques n’est pas accordée à votre compte.'); return;
     }
     if (!document.content?.trim()) {
       setNotice('Ajoutez le texte complet du document avant de le publier.'); return;
@@ -331,10 +383,12 @@ function App() {
     } catch(error) { setNotice(String(error)); }
   }
   async function resetPin(user:User) {
-    if (!window.confirm(`Réinitialiser le PIN de ${user.full_name||user.phone_number} ? Le PIN temporaire ne sera affiché qu’une fois.`)) return;
+    const justification=window.prompt(`Motif à inscrire au journal pour l’assistance au compte de ${user.full_name||user.phone_number} :`);
+    if(!justification||justification.trim().length<5) { setNotice('Indiquez un motif d’au moins 5 caractères.'); return; }
+    if (!window.confirm(`Réinitialiser l’accès de ${user.full_name||user.phone_number} ? Un mot de passe provisoire sera affiché une seule fois et devra être changé à la prochaine connexion.`)) return;
     try {
-      const result=await request<{temporary_pin:string}>('/admin/users/'+user.id+'/reset-pin',{method:'POST'});
-      setNotice(`PIN temporaire (à transmettre par un canal privé) : ${result.temporary_pin}`);
+      const result=await request<{temporary_password:string}>('/admin/users/'+user.id+'/reset-pin',{method:'POST',body:JSON.stringify({justification:justification.trim()})});
+      setNotice(`Mot de passe provisoire (à transmettre par un canal privé, changement exigé à la connexion) : ${result.temporary_password}`);
     } catch(error) { setNotice(String(error)); }
   }
   async function decidePayment(event:React.FormEvent) {
@@ -351,6 +405,15 @@ function App() {
     } catch(error) { setNotice(String(error)); }
   }
   const sessionExpiry = useMemo(()=>session?.expires_at ? new Date(session.expires_at*1000).toLocaleString('fr-FR') : '—',[session]);
+  const can=(permission:string)=>profileHasPermission(adminProfile,permission);
+
+  async function saveAdminAccess(userId:string, role:'merchant'|'admin', permissions:string[], reason:string) {
+    try {
+      await request(`/admin/users/${userId}/admin-access`,{method:'PUT',body:JSON.stringify({role,permissions,justification:reason})});
+      setNotice('Accès administrateur enregistré et inscrit au journal.');
+      await refresh('admin_access');
+    } catch(error) { setNotice(String(error)); }
+  }
 
   if (!configured) return <main className="setup"><img className="brand-mark" src="/brand_symbol.png" alt="Logo CIME"/><h1>CIME <b>ADMIN</b></h1><p>Configurez les accès de l’environnement autorisé pour ouvrir la vraie console.</p><p>Aucune clé secrète ne doit être placée dans le frontend.</p><a className="prototype-entry" href="/prototype.html">Ouvrir le prototype de présentation</a></main>;
   if (!session || accessDenied) return <main className="login"><section className="login-card">
@@ -371,11 +434,13 @@ function App() {
     {id:'subscriptions',label:'Abonnements',icon:'◷'}, {id:'plans',label:'Formules',icon:'◇'},
     {id:'users',label:'Utilisateurs',icon:'♙'}, {id:'workspaces',label:'Entreprises',icon:'▦'}, {id:'payments',label:'Paiements',icon:'↔'},
     {id:'audit',label:'Journal admin',icon:'≡'}, {id:'platform',label:'Paramètres plateforme',icon:'⚙'},
+    {id:'admin_access',label:'Accès administrateurs',icon:'♧'},
   ];
-  const titles:Record<Tab,string> = {overview:'Vue générale',launch:'Préparation au lancement',integrations:'Intégrations et services',payment_configuration:'Configuration des paiements',subscriptions:'Abonnements',plans:'Formules et quotas',users:'Comptes utilisateurs',workspaces:'Entreprises et équipes',payments:'Historique des paiements',audit:'Journal des actions',platform:'Paramètres plateforme'};
+  const visibleTabs=tabs.filter(item=>item.id==='admin_access'?adminProfile?.role==='super_admin':item.id==='launch'?adminProfile?.role==='super_admin':profileHasPermission(adminProfile,TAB_PERMISSION[item.id]));
+  const titles:Record<Tab,string> = {overview:'Vue générale',launch:'Préparation au lancement',integrations:'Intégrations et services',payment_configuration:'Configuration des paiements',subscriptions:'Abonnements',plans:'Formules et quotas',users:'Comptes utilisateurs',workspaces:'Entreprises et équipes',payments:'Historique des paiements',audit:'Journal des actions',platform:'Paramètres plateforme',admin_access:'Accès administrateurs'};
   return <div className="layout">
     <aside><div className="brand"><img className="brand-mark" src="/brand_symbol.png" alt=""/><strong>CIME<br/><small>CENTRE DE PILOTAGE</small></strong></div>
-      <nav>{tabs.map(item=><button className={tab===item.id?'selected':''} onClick={()=>setTab(item.id)} key={item.id}><span className="nav-icon">{item.icon}</span>{item.label}</button>)}</nav>
+      <nav>{visibleTabs.map(item=><button className={tab===item.id?'selected':''} onClick={()=>setTab(item.id)} key={item.id}><span className="nav-icon">{item.icon}</span>{item.label}</button>)}</nav>
       <div className="session-card"><span className="eyebrow">SESSION ADMIN</span><strong>{session.user.email||'Compte authentifié'}</strong><small>Expiration du jeton<br/>{sessionExpiry}</small></div>
       <button className="signout" onClick={()=>void supabase!.auth.signOut()}>Déconnexion</button>
     </aside>
@@ -405,7 +470,7 @@ function App() {
       {tab==='integrations'&&<>
         <section className="panel info-panel"><h2>Secrets et configuration</h2><p>Les clés API et secrets ne sont ni envoyés à cette page ni stockés dans ses données. Le backend les lit depuis ses variables d’environnement. Aucun gestionnaire de secrets n’est relié à cette console; les modifier exige l’accès sécurisé à l’hébergement.</p></section>
         <div className="integration-grid">{integrations.map(item=><IntegrationCard key={item.id} item={item} result={checks[item.id]} checking={checking===item.id} onCheck={()=>void checkService(item.id)}/>)}</div>
-        <section className="panel"><h2>Authentification et rôles</h2><p>La connexion utilise Supabase Auth; chaque appel d’administration est autorisé à nouveau par le backend selon le rôle du profil en base. Le jeton est renouvelé par le client Supabase et expire à l’heure affichée dans la barre latérale.</p><p className="muted">Le code actuel ne définit pas de rôle propriétaire distinct : `admin` et `super_admin` ont les mêmes droits. La révocation globale des sessions et la politique MFA restent à gérer et vérifier dans le projet Supabase.</p></section>
+         <section className="panel"><h2>Authentification et rôles</h2><p>La connexion utilise Supabase Auth; chaque appel d’administration est autorisé à nouveau par le backend selon le rôle du profil en base. Le jeton est renouvelé par le client Supabase et expire à l’heure affichée dans la barre latérale.</p><p className="muted">Le Super Administrateur attribue des droits distincts à chaque administrateur. Le serveur vérifie chaque action et inscrit les changements sensibles au journal. La console est séparée de l’application CIME, mais son hébergement n’est pas automatiquement privé : les comptes non administrateurs sont refusés par le backend. La révocation globale des sessions et la politique MFA restent à vérifier dans le projet Supabase.</p></section>
         <section className="panel"><h2>Services non intégrés</h2><p>Notifications, demandes d’assistance, annonces et sauvegarde/restauration ne sont pas connectées à un fournisseur ou à un service backend. Aucun bouton de test ou d’action n’est proposé pour ces fonctions.</p></section>
       </>}
       {tab==='payment_configuration'&&<>
@@ -429,9 +494,9 @@ function App() {
         </section>
         <section className="panel"><h2>Clés et état du compte marchand</h2><p>Les clés ne sont ni reçues ni affichées dans le navigateur. Leur configuration ou rotation nécessite l’accès sécurisé à l’hébergement du backend. Aucun contrôle de connexion PayDunya ne crée automatiquement de facture.</p><p>Les moyens de paiement proposés par PayDunya dépendent du compte marchand et doivent être confirmés dans le tableau de bord fournisseur. YengaPay est conservé pour l’historique et reste désactivé pour les nouveaux paiements.</p></section>
       </>}
-      {tab==='subscriptions'&&<section className="panel table-wrap"><table><thead><tr><th>Compte / entreprise</th><th>Formule</th><th>Statut</th><th>Début</th><th>Expiration</th><th>Grâce</th><th>Action</th></tr></thead><tbody>{subscriptions.map(item=><tr key={item.id}><td>{item.full_name||item.phone_number||item.user_id}<small>{workspaces.find(space=>space.id===item.workspace_id)?.name||item.workspace_id||'Espace personnel historique'}</small></td><td>{item.plan_code}</td><td><StatusBadge value={item.status}/></td><td>{formatDate(item.started_at)}</td><td>{formatDate(item.expires_at)}</td><td>{item.grace_days} j</td><td><button className="small" onClick={()=>{const user=users.find(row=>row.id===item.user_id);if(user){const selected=plans.find(plan=>plan.code===item.plan_code);const months=selected?.period_months===12?12:1;setActivationUser(user);setActivationWorkspaceId(item.workspace_id||'');setPlanCode(item.plan_code);setMonths(months);setAmount(selected?planAmount(selected,months):0);}}}>Renouveler</button></td></tr>)}</tbody></table>{subscriptions.length===0&&<Empty>Pas d’abonnement enregistré.</Empty>}</section>}
-      {tab==='plans'&&<><div className="info-banner">Prix, promotions, plafonds et droits sont modifiables uniquement par le Super Administrateur. Une nouvelle souscription reçoit la nouvelle configuration; les abonnements déjà vendus conservent leurs conditions enregistrées. Délai de grâce : <strong>{graceDays??'—'} jours</strong>.</div><section className="plan-grid">{adminProfile?.role==='super_admin'?<><PlanEditor key="new-plan" plan={draftPlan} features={features} onSave={createPlan} canManageSeats create/>{plans.map(plan=><PlanEditor key={plan.code} plan={plan} features={features} onSave={savePlan} canManageSeats/>)}</>:plans.map(plan=><PlanSummary key={plan.code} plan={plan}/>)}</section>{adminProfile?.role!=='super_admin'&&<p className="muted">Consultation seule. La modification est réservée au Super Administrateur.</p>}</>}
-      {tab==='users'&&<section className="panel table-wrap"><table><thead><tr><th>Nom</th><th>Téléphone</th><th>Rôle backend</th><th>Inscription</th><th>Action</th></tr></thead><tbody>{users.map(user=><tr key={user.id}><td>{user.full_name||'—'}</td><td>{user.phone_number||'—'}</td><td><StatusBadge value={user.role}/></td><td>{formatDate(user.created_at)}</td><td className="actions"><button className="small" onClick={()=>{setActivationUser(user);setActivationWorkspaceId(workspaces.find(space=>space.owner_user_id===user.id&&space.type==='personal')?.id||'');setPlanCode('basic');setMonths(1);setAmount(plans.find(plan=>plan.code==='basic')?.monthly_price||3000);}}>Abonner</button><button className="small secondary" onClick={()=>void resetPin(user)}>Réinitialiser PIN</button></td></tr>)}</tbody></table>{users.length===0&&<Empty>Aucun compte disponible.</Empty>}<p className="muted">Les rôles sont lus depuis les profils backend. Cette interface ne permet pas de s’attribuer ni d’attribuer un rôle.</p></section>}
+      {tab==='subscriptions'&&<section className="panel table-wrap"><table><thead><tr><th>Compte / entreprise</th><th>Formule</th><th>Statut</th><th>Début</th><th>Expiration</th><th>Grâce</th><th>Action</th></tr></thead><tbody>{subscriptions.map(item=><tr key={item.id}><td>{item.full_name||item.phone_number||item.user_id}<small>{workspaces.find(space=>space.id===item.workspace_id)?.name||item.workspace_id||'Espace personnel historique'}</small></td><td>{item.plan_code}</td><td><StatusBadge value={item.status}/></td><td>{formatDate(item.started_at)}</td><td>{formatDate(item.expires_at)}</td><td>{item.grace_days} j</td><td>{can('subscriptions.manage')&&can('users.read')&&can('plans.read')&&can('workspaces.read')&&<button className="small" onClick={()=>{const user=users.find(row=>row.id===item.user_id);if(user){const selected=plans.find(plan=>plan.code===item.plan_code);const months=selected?.period_months===12?12:1;setActivationUser(user);setActivationWorkspaceId(item.workspace_id||'');setPlanCode(item.plan_code);setMonths(months);setAmount(selected?planAmount(selected,months):0);}}}>Renouveler</button>}</td></tr>)}</tbody></table>{subscriptions.length===0&&<Empty>Pas d’abonnement enregistré.</Empty>}</section>}
+      {tab==='plans'&&<><div className="info-banner">Prix, promotions, plafonds et droits sont modifiables par le Super Administrateur ou par les administrateurs auxquels le droit « Gestion des formules » a été accordé. Une nouvelle souscription reçoit la nouvelle configuration; les abonnements déjà vendus conservent leurs conditions enregistrées. Délai de grâce : <strong>{graceDays??'—'} jours</strong>.</div><section className="plan-grid">{can('plans.manage')?<><PlanEditor key="new-plan" plan={draftPlan} features={features} onSave={createPlan} canManageSeats create/>{plans.map(plan=><PlanEditor key={plan.code} plan={plan} features={features} onSave={savePlan} canManageSeats/>)}</>:plans.map(plan=><PlanSummary key={plan.code} plan={plan}/>)}</section>{!can('plans.manage')&&<p className="muted">Consultation seule : le droit de modification n’est pas accordé à ce compte.</p>}</>}
+      {tab==='users'&&<section className="panel table-wrap"><table><thead><tr><th>Nom</th><th>Téléphone</th><th>Rôle backend</th><th>Inscription</th><th>Action</th></tr></thead><tbody>{users.map(user=><tr key={user.id}><td>{user.full_name||'—'}</td><td>{user.phone_number||'—'}</td><td><StatusBadge value={user.role}/></td><td>{formatDate(user.created_at)}</td><td className="actions">{can('subscriptions.manage')&&can('plans.read')&&can('workspaces.read')&&user.role==='merchant'&&<button className="small" onClick={()=>{setActivationUser(user);setActivationWorkspaceId(workspaces.find(space=>space.owner_user_id===user.id&&space.type==='personal')?.id||'');setPlanCode('basic');setMonths(1);setAmount(plans.find(plan=>plan.code==='basic')?.monthly_price||3000);}}>Abonner</button>}{can('users.auth_support')&&user.id!==adminProfile?.id&&(user.role!=='super_admin'&&(adminProfile?.role==='super_admin'||user.role!=='admin'))&&<button className="small secondary" onClick={()=>void resetPin(user)}>Réinitialiser accès</button>}</td></tr>)}</tbody></table>{users.length===0&&<Empty>Aucun compte disponible.</Empty>}<p className="muted">Les actions sensibles exigent un droit dédié, une justification et un contrôle côté serveur. Les comptes propriétaire et administrateurs ne peuvent être réinitialisés que par le Super Administrateur.</p></section>}
       {tab==='workspaces'&&<section className="panel table-wrap"><p className="muted">Vue de supervision. Les changements de membres restent sous le contrôle du propriétaire de chaque espace; les quotas non définis restent bloqués.</p><table><thead><tr><th>Entreprise</th><th>Propriétaire</th><th>Abonnement</th><th>Membres actifs</th><th>Invitations en attente</th><th>Limite configurée</th></tr></thead><tbody>{workspaces.map(item=><tr key={item.id}><td><strong>{item.name}</strong><small>{item.type} · {item.id}</small></td><td>{item.owner_name||'—'}<small>{item.owner_phone||item.owner_user_id}</small></td><td>{item.plan_code} · {item.subscription_status}</td><td>{item.active_members}</td><td>{item.pending_invitations}</td><td>{item.max_members===null?'Non configurée':`${item.max_members} · propriétaire ${item.owner_counts_toward_member_limit===true?'inclus':item.owner_counts_toward_member_limit===false?'exclu':'à définir'}`}</td></tr>)}</tbody></table>{workspaces.length===0&&<Empty>Aucun espace enregistré.</Empty>}</section>}
       {tab==='payments'&&<section className="panel table-wrap"><p className="muted">Les résultats proviennent de l’API admin. PayDunya confirme le statut côté backend avant activation. Le journal d’audit disponible n’est pas un flux exhaustif des notifications du fournisseur. Les demandes manuelles doivent être rapprochées extérieurement avant approbation.</p>
         <form className="payment-filters" onSubmit={event=>void searchPayments(event)}>
@@ -443,11 +508,12 @@ function App() {
           <div className="payment-filter-actions"><button type="submit" disabled={busy}>Filtrer</button><button type="button" className="quiet" disabled={busy} onClick={()=>{const cleared={reference:'',status:'',payment_method:'',created_from:'',created_to:''};setPaymentFilters(cleared);void fetchPaymentPage(cleared);}}>Effacer</button></div>
         </form>
         <p className="muted">{payments.length} transaction(s) affichée(s) · pages de {PAYMENT_PAGE_SIZE} maximum.</p>
-        <table><thead><tr><th>Date</th><th>Client / espace</th><th>Référence</th><th>Formule</th><th>Moyen</th><th>Montant</th><th>État</th><th>Actions</th></tr></thead><tbody>{payments.map(payment=><tr key={payment.id}><td>{formatDate(payment.created_at)}</td><td>{payment.full_name||payment.phone_number||payment.user_id}<small>{payment.workspace_name||payment.workspace_id||'Aucun espace rattaché'}</small></td><td>{payment.reference}</td><td>{payment.plan_code||'—'} · {payment.months} mois</td><td>{payment.payment_method}</td><td>{payment.amount.toLocaleString('fr-FR')} FCFA</td><td><StatusBadge value={payment.status}/></td><td className="actions"><button className="small quiet" onClick={()=>void showPaymentDetail(payment)}>Détail</button>{payment.status==='pending'&&['orange_money','moov_money','telecel_money','wave'].includes(payment.payment_method)&&<><button className="small" onClick={()=>{setReviewPayment(payment);setReviewDecision('approve');}}>Approuver</button><button className="small secondary" onClick={()=>{setReviewPayment(payment);setReviewDecision('reject');}}>Refuser</button></>}</td></tr>)}</tbody></table>{payments.length===0&&<Empty>Aucun paiement ne correspond aux filtres.</Empty>}
+         <table><thead><tr><th>Date</th><th>Client / espace</th><th>Référence</th><th>Formule</th><th>Moyen</th><th>Montant</th><th>État</th><th>Actions</th></tr></thead><tbody>{payments.map(payment=><tr key={payment.id}><td>{formatDate(payment.created_at)}</td><td>{payment.full_name||payment.phone_number||payment.user_id}<small>{payment.workspace_name||payment.workspace_id||'Aucun espace rattaché'}</small></td><td>{payment.reference}</td><td>{payment.plan_code||'—'} · {payment.months} mois</td><td>{payment.payment_method}</td><td>{payment.amount.toLocaleString('fr-FR')} FCFA</td><td><StatusBadge value={payment.status}/></td><td className="actions"><button className="small quiet" onClick={()=>void showPaymentDetail(payment)}>Détail</button>{can('payments.review')&&payment.status==='pending'&&['orange_money','moov_money','telecel_money','wave'].includes(payment.payment_method)&&<><button className="small" onClick={()=>{setReviewPayment(payment);setReviewDecision('approve');}}>Approuver</button><button className="small secondary" onClick={()=>{setReviewPayment(payment);setReviewDecision('reject');}}>Refuser</button></>}</td></tr>)}</tbody></table>{payments.length===0&&<Empty>Aucun paiement ne correspond aux filtres.</Empty>}
         {paymentHasMore&&<button className="quiet" disabled={busy} onClick={()=>void loadMorePayments()}>{busy?'Chargement…':'Charger les paiements suivants'}</button>}
       </section>}
       {tab==='audit'&&<section className="panel table-wrap"><p className="muted">Journal backend des actions enregistrées. Les changements de quotas montrent les valeurs avant/après, l’auteur, la date et la formule.</p><table><thead><tr><th>Date</th><th>Administrateur</th><th>Action</th><th>Cible / formule</th><th>Justification</th><th>Valeurs</th></tr></thead><tbody>{audit.map(entry=><tr key={entry.id}><td>{formatDate(entry.created_at)}</td><td>{entry.actor_name||entry.actor_id||'système'}</td><td><code>{entry.action}</code></td><td>{entry.target_id}</td><td className="justification">{entry.justification}</td><td><code>{JSON.stringify({avant:entry.old_value,apres:entry.new_value})}</code></td></tr>)}</tbody></table>{audit.length===0&&<Empty>Aucune entrée de journal.</Empty>}</section>}
-      {tab==='platform'&&<><section className="panel"><span className="eyebrow">ASSISTANCE</span><h2>Contact WhatsApp Business</h2><p>Ce numéro est public aux utilisateurs de CIME. Aucun numéro par défaut n’est fourni. Utilisez le format international E.164.</p>{adminProfile?.role==='super_admin'?<form onSubmit={saveSupportContact}><label>Numéro WhatsApp<input type="tel" inputMode="tel" placeholder="+226XXXXXXXX" pattern="[+][1-9][0-9]{7,14}" value={supportNumber} onChange={event=>setSupportNumber(event.target.value)} aria-describedby="support-number-help"/></label><small id="support-number-help">+ puis le code pays et le numéro, sans espaces ni tirets. Laisser vide pour désactiver le contact.</small><button type="submit">Enregistrer le contact</button></form>:<p><strong>{supportNumber||'Aucun numéro configuré'}</strong><br/>Modification réservée au Super Administrateur.</p>}</section><section className="panel"><span className="eyebrow">DOCUMENTS PUBLICS</span><h2>Conditions d’utilisation et confidentialité</h2><p>Le texte publié est affiché dans l’application. Chaque modification est conservée dans le journal administrateur. Remplacez le texte complet et faites valider les mentions juridiques avant le pilote payant.</p>{legalDocuments.map(document=><form className="legal-editor" key={document.kind} onSubmit={event=>{event.preventDefault();void saveLegalDocument(document);}}><label>{document.title}<textarea value={document.content||''} maxLength={30000} minLength={100} rows={14} placeholder="Collez ou rédigez ici le texte complet destiné aux utilisateurs." onChange={event=>setLegalDocuments(previous=>previous.map(item=>item.kind===document.kind?{...item,content:event.target.value}:item))} required/></label><small>{document.content?.length||0}/30 000 caractères{document.updated_at?` · Dernière mise à jour ${formatDate(document.updated_at)}`:' · Aucune version serveur enregistrée'}</small>{adminProfile?.role==='super_admin'?<button type="submit">Publier « {document.title} »</button>:<p className="muted">Modification réservée au Super Administrateur.</p>}</form>)}</section><section className="panel"><h2>Historique de configuration</h2><p>Les changements de documents et de paramètres sont journalisés avec leurs valeurs avant/après, l’administrateur et la date.</p><button className="quiet" onClick={()=>setTab('audit')}>Consulter le journal</button></section></>}
+      {tab==='admin_access'&&adminProfile?.role==='super_admin'&&<AdminAccessManager users={users} administrators={administrators} permissions={adminPermissions} onSave={saveAdminAccess}/>}
+      {tab==='platform'&&<><section className="panel"><span className="eyebrow">VENTES ET ACHATS</span><h2>Délai de retour et d’annulation</h2><p>La durée s’applique à partir de l’enregistrement de la vente ou de l’achat. Les retours restent inscrits dans l’historique; les remboursements indiqués sont ceux que l’utilisateur confirme avoir réellement effectués ou reçus.</p>{can('activity_settings.manage')?<form onSubmit={saveCancellationWindow}><label>Délai autorisé (heures)<input type="number" min={1} max={72} value={cancellationHours} onChange={event=>setCancellationHours(Number(event.target.value))} required/></label><small>Valeur initiale : 10 heures. Maximum autorisé : 72 heures.</small><label>Justification<textarea value={cancellationJustification} onChange={event=>setCancellationJustification(event.target.value)} minLength={8} maxLength={500} rows={2} required/></label><button type="submit">Enregistrer le délai</button></form>:<p><strong>{cancellationHours} h</strong><br/>Consultation seule : le droit de modification n’est pas accordé.</p>}</section><section className="panel"><span className="eyebrow">ASSISTANCE</span><h2>Contact WhatsApp Business</h2><p>Ce numéro est public aux utilisateurs de CIME. Aucun numéro par défaut n’est fourni. Utilisez le format international E.164.</p>{can('support_contact.manage')?<form onSubmit={saveSupportContact}><label>Numéro WhatsApp<input type="tel" inputMode="tel" placeholder="+226XXXXXXXX" pattern="[+][1-9][0-9]{7,14}" value={supportNumber} onChange={event=>setSupportNumber(event.target.value)} aria-describedby="support-number-help"/></label><small id="support-number-help">+ puis le code pays et le numéro, sans espaces ni tirets. Laisser vide pour désactiver le contact.</small><button type="submit">Enregistrer le contact</button></form>:<p><strong>{supportNumber||'Aucun numéro configuré'}</strong><br/>Consultation seule : le droit de modification n’est pas accordé.</p>}</section><section className="panel"><span className="eyebrow">DOCUMENTS PUBLICS</span><h2>Conditions d’utilisation et confidentialité</h2><p>Le texte publié est affiché dans l’application. Chaque modification est conservée dans le journal administrateur. Remplacez le texte complet et faites valider les mentions juridiques avant le pilote payant.</p>{legalDocuments.map(document=><form className="legal-editor" key={document.kind} onSubmit={event=>{event.preventDefault();void saveLegalDocument(document);}}><label>{document.title}<textarea value={document.content||''} maxLength={30000} minLength={100} rows={14} placeholder="Collez ou rédigez ici le texte complet destiné aux utilisateurs." onChange={event=>setLegalDocuments(previous=>previous.map(item=>item.kind===document.kind?{...item,content:event.target.value}:item))} required/></label><small>{document.content?.length||0}/30 000 caractères{document.updated_at?` · Dernière mise à jour ${formatDate(document.updated_at)}`:' · Aucune version serveur enregistrée'}</small>{can('legal_documents.manage')?<button type="submit">Publier « {document.title} »</button>:<p className="muted">Consultation seule : le droit de modification n’est pas accordé.</p>}</form>)}</section><section className="panel"><h2>Historique de configuration</h2><p>Les changements de documents et de paramètres sont journalisés avec leurs valeurs avant/après, l’administrateur et la date.</p><button className="quiet" onClick={()=>setTab('audit')}>Consulter le journal</button></section></>}
       </div>
     </main>
     {(paymentDetailBusy||paymentDetail)&&<div className="modal-backdrop" role="presentation" onClick={event=>{if(event.target===event.currentTarget){setPaymentDetail(null);setPaymentDetailBusy(false);}}}><section className="modal payment-detail-modal" role="dialog" aria-modal="true" aria-labelledby="payment-detail-title"><button className="modal-close" aria-label="Fermer" onClick={()=>{setPaymentDetail(null);setPaymentDetailBusy(false);}}>×</button><span className="eyebrow">TRANSACTION · DONNÉES BACKEND</span><h2 id="payment-detail-title">Détail du paiement</h2>{paymentDetailBusy?<p role="status">Chargement du détail…</p>:paymentDetail&&<><div className="payment-detail-grid"><div><small>Référence</small><strong>{paymentDetail.reference}</strong></div><div><small>Prestataire</small><strong>{paymentDetail.payment_method}</strong></div><div><small>Statut enregistré</small><StatusBadge value={paymentDetail.status}/></div><div><small>Montant</small><strong>{paymentDetail.amount.toLocaleString('fr-FR')} {paymentDetail.currency}</strong></div><div><small>Formule</small><strong>{paymentDetail.plan_code||'—'} · {paymentDetail.months} mois</strong></div><div><small>Créé le</small><strong>{formatDate(paymentDetail.created_at)}</strong></div><div><small>Client</small><strong>{paymentDetail.customer.name||paymentDetail.customer.phone_number||paymentDetail.customer.id}</strong></div><div><small>Espace</small><strong>{paymentDetail.workspace?.name||'Aucun espace rattaché'}</strong></div><div><small>Identifiant prestataire</small><strong>{paymentDetail.provider_transaction_id||'Non disponible'}</strong></div><div><small>Abonnement lié</small><strong>{paymentDetail.subscription_id||'Non activé'}</strong></div></div><h3>Événements d’audit enregistrés</h3>{paymentDetail.audit_events.length?<ul className="payment-audit-events">{paymentDetail.audit_events.map((entry,index)=><li key={`${entry.action}-${entry.created_at}-${index}`}><strong>{entry.action}</strong><small>{formatDate(entry.created_at)} · {entry.actor_id||'service webhook'}</small><p>{entry.justification}</p></li>)}</ul>:<p className="muted">Aucun événement d’audit associé à cette transaction.</p>}<p className="muted">Le backend ne conserve pas un historique complet des notifications PayDunya anciennes. Seules les notifications authentifiées reçues après déploiement de la journalisation apparaîtront ici. Aucun lien de paiement ni secret n’est exposé.</p></>}</section></div>}
@@ -464,6 +530,45 @@ function App() {
       <div className="modal-actions"><button type="button" className="quiet" onClick={()=>setActivationUser(null)}>Annuler</button><button type="submit">Confirmer l’opération</button></div>
     </form></section></div>}
   </div>;
+}
+
+function AdminAccessManager({users,administrators,permissions,onSave}:{users:User[];administrators:AdminEntry[];permissions:AdminPermission[];onSave:(userId:string,role:'merchant'|'admin',permissions:string[],reason:string)=>Promise<void>}) {
+  const [selectedId,setSelectedId]=useState('');
+  const [selectedRole,setSelectedRole]=useState<'merchant'|'admin'>('merchant');
+  const [selectedPermissions,setSelectedPermissions]=useState<string[]>([]);
+  const [reason,setReason]=useState('');
+  const target=users.find(user=>user.id===selectedId);
+  useEffect(()=>{
+    const user=users.find(row=>row.id===selectedId);
+    const current=administrators.find(row=>row.id===selectedId);
+    setSelectedRole(user?.role==='admin'?'admin':'merchant');
+    setSelectedPermissions(current?.permissions||[]);
+  },[selectedId,users,administrators]);
+  const eligibleUsers=users.filter(user=>user.role==='merchant'||user.role==='admin');
+  const togglePermission=(key:string)=>setSelectedPermissions(previous=>previous.includes(key)?previous.filter(item=>item!==key):[...previous,key]);
+  const submit=async(event:React.FormEvent)=>{
+    event.preventDefault();
+    if(!target||reason.trim().length<5)return;
+    await onSave(target.id,selectedRole,selectedRole==='admin'?selectedPermissions:[],reason.trim());
+    setReason('');
+  };
+  return <>
+    <section className="panel info-panel"><span className="eyebrow">CONSOLE PRIVÉE · SUPER ADMINISTRATEUR</span><h2>Accès des administrateurs</h2><p>Le Super Administrateur choisit les personnes et les droits accordés. Chaque changement est contrôlé par l’API et inscrit au journal avec son motif. Le rôle propriétaire ne peut pas être délégué ni modifié depuis cet écran.</p></section>
+    <section className="panel"><span className="eyebrow">PROMOUVOIR, MODIFIER OU RETIRER DES DROITS</span><h2>Compte à gérer</h2>
+      <form onSubmit={submit}>
+        <label>Utilisateur<select value={selectedId} onChange={event=>setSelectedId(event.target.value)} required><option value="">Choisir un compte utilisateur</option>{eligibleUsers.map(user=><option key={user.id} value={user.id}>{user.full_name||user.phone_number||user.id} · {user.role==='admin'?'Administrateur':'Compte utilisateur'}</option>)}</select></label>
+        {eligibleUsers.length===0&&<p className="muted">Aucun compte admissible n’est chargé. Consultez la section Utilisateurs.</p>}
+        {selectedId&&<>
+          <label>Rôle<select value={selectedRole} onChange={event=>setSelectedRole(event.target.value as 'merchant'|'admin')}><option value="merchant">Compte utilisateur — aucun droit admin</option><option value="admin">Administrateur délégué</option></select></label>
+          {selectedRole==='admin'&&<fieldset className="permission-list"><legend>Droits accordés</legend>{permissions.map(permission=><label className="permission-option" key={permission.key}><input type="checkbox" checked={selectedPermissions.includes(permission.key)} onChange={()=>togglePermission(permission.key)}/><span><strong>{permission.label}</strong><small>{permission.description}</small></span></label>)}</fieldset>}
+          <label>Motif à conserver dans le journal<textarea value={reason} onChange={event=>setReason(event.target.value)} minLength={5} maxLength={500} rows={3} required placeholder="Ex. prise en charge du support client pendant le pilote"/></label>
+          <p className="muted">Un administrateur sans droit attribué ne peut ouvrir aucune section protégée. Les actions sensibles restent toujours vérifiées côté serveur.</p>
+          <button type="submit" disabled={reason.trim().length<5}>{selectedRole==='admin'?(target?.role==='admin'?'Enregistrer les droits':'Promouvoir en administrateur'):'Retirer les droits et revenir au compte utilisateur'}</button>
+        </>}
+      </form>
+    </section>
+    <section className="panel table-wrap"><h2>Administrateurs délégués</h2><table><thead><tr><th>Nom</th><th>Téléphone</th><th>Droits actifs</th></tr></thead><tbody>{administrators.map(item=><tr key={item.id}><td>{item.full_name||'—'}</td><td>{item.phone_number||'—'}</td><td>{item.permissions.length?item.permissions.map(key=>permissions.find(permission=>permission.key===key)?.label||key).join(' · '):'Aucun droit attribué'}</td></tr>)}</tbody></table>{administrators.length===0&&<Empty>Aucun administrateur délégué.</Empty>}</section>
+  </>;
 }
 
 function formatDate(value?:string) { return value ? new Date(value).toLocaleString('fr-FR') : '—'; }

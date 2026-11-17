@@ -12,6 +12,8 @@ import 'package:path_provider/path_provider.dart';
 import 'package:printing/printing.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'secure_auth_storage.dart';
+import 'auth_session_api.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
 import 'auth_identity.dart';
@@ -52,6 +54,9 @@ const _apiBase = String.fromEnvironment('API_BASE_URL');
 int calculateLineTotal(int quantityMilli, int unitPrice) =>
     quantityMilli * unitPrice ~/ 1000;
 
+int calculateRemainingSaleBalance(int total, int paid) =>
+    (total - paid).clamp(0, total).toInt();
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   if (Platform.isWindows) {
@@ -59,7 +64,15 @@ Future<void> main() async {
     databaseFactory = databaseFactoryFfi;
   }
   if (_supabaseUrl.isNotEmpty && _supabaseKey.isNotEmpty) {
-    await Supabase.initialize(url: _supabaseUrl, publishableKey: _supabaseKey);
+    final projectRef = Uri.parse(_supabaseUrl).host.split('.').first;
+    await Supabase.initialize(
+      url: _supabaseUrl,
+      publishableKey: _supabaseKey,
+      authOptions: FlutterAuthClientOptions(
+        localStorage: CimeSecureSessionStorage(projectRef: projectRef),
+        pkceAsyncStorage: CimeSecurePkceStorage(projectRef: projectRef),
+      ),
+    );
   }
   DisplaySettingsController displaySettings;
   LanguageSettingsController languageSettings;
@@ -185,6 +198,7 @@ class _AuthGateState extends State<AuthGate> {
   String? _accountStatusError;
   int _accountStatusRequest = 0;
   final _accountSecurityApi = AccountSecurityApi();
+  final _authSessionApi = AuthSessionApi();
   StreamSubscription<AuthState>? _authSubscription;
   final bool _configured = hasRequiredClientConfiguration(
     supabaseUrl: _supabaseUrl,
@@ -262,7 +276,25 @@ class _AuthGateState extends State<AuthGate> {
   void dispose() {
     _authSubscription?.cancel();
     _accountSecurityApi.close();
+    _authSessionApi.close();
     super.dispose();
+  }
+
+  Future<bool> _revokeAndSignOut() async {
+    final session = Supabase.instance.client.auth.currentSession;
+    final revoked =
+        session != null &&
+        await _authSessionApi.revokeCurrentSession(
+          apiBaseUrl: _apiBase,
+          accessToken: session.accessToken,
+        );
+    try {
+      await Supabase.instance.client.auth.signOut();
+      return true;
+    } catch (_) {
+      await Supabase.instance.client.auth.signOut(scope: SignOutScope.local);
+      return revoked;
+    }
   }
 
   @override
@@ -311,7 +343,19 @@ class _AuthGateState extends State<AuthGate> {
           api: _accountSecurityApi,
           apiBaseUrl: _apiBase,
           accessToken: session.accessToken,
-          onComplete: () => Supabase.instance.client.auth.signOut(),
+          onComplete: () async {
+            final complete = await _revokeAndSignOut();
+            if (!context.mounted) return;
+            if (!complete) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text(
+                    'Déconnexion locale effectuée; la révocation serveur n’a pas pu être confirmée.',
+                  ),
+                ),
+              );
+            }
+          },
         );
       }
       return HomePage(
@@ -319,8 +363,18 @@ class _AuthGateState extends State<AuthGate> {
         displaySettings: widget.displaySettings,
         languageSettings: widget.languageSettings,
         onSignOut: () async {
-          await Supabase.instance.client.auth.signOut();
-          if (mounted) setState(() {});
+          final complete = await _revokeAndSignOut();
+          if (!context.mounted) return;
+          if (!complete) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text(
+                  'Déconnexion locale effectuée; la révocation serveur n’a pas pu être confirmée.',
+                ),
+              ),
+            );
+          }
+          setState(() {});
         },
       );
     }
@@ -765,7 +819,7 @@ class _PasswordRecoveryPageState extends State<PasswordRecoveryPage> {
   }
 }
 
-class LocalStore {
+class LocalStore implements VigieConversationHistory {
   LocalStore._();
   static final instance = LocalStore._();
   Database? _db;
@@ -784,13 +838,13 @@ class LocalStore {
     final safeScope = scope.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
     _db = await openDatabase(
       p.join(root.path, 'gluck_one_$safeScope.sqlite'),
-      version: 2,
+      version: 4,
       onCreate: (db, _) async {
         await db.execute(
           '''CREATE TABLE products(id TEXT PRIMARY KEY, name TEXT NOT NULL, sku TEXT, category TEXT, unit TEXT NOT NULL, purchase_price INTEGER NOT NULL, average_cost INTEGER NOT NULL, retail_price INTEGER NOT NULL, wholesale_price INTEGER, stock_milli INTEGER NOT NULL, alert_milli INTEGER NOT NULL, archived INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL)''',
         );
         await db.execute(
-          '''CREATE TABLE sales(id TEXT PRIMARY KEY, operation_id TEXT UNIQUE NOT NULL, occurred_at TEXT NOT NULL, total INTEGER NOT NULL, paid INTEGER NOT NULL, payment_method TEXT NOT NULL, customer TEXT, due_date TEXT)''',
+          '''CREATE TABLE sales(id TEXT PRIMARY KEY, operation_id TEXT UNIQUE NOT NULL, occurred_at TEXT NOT NULL, total INTEGER NOT NULL, paid INTEGER NOT NULL, payment_method TEXT NOT NULL, customer TEXT, due_date TEXT, cancelled_at TEXT)''',
         );
         await db.execute(
           '''CREATE TABLE sale_items(id INTEGER PRIMARY KEY AUTOINCREMENT, sale_id TEXT NOT NULL, product_id TEXT NOT NULL, product_name TEXT NOT NULL, quantity_milli INTEGER NOT NULL, unit_price INTEGER NOT NULL, unit_cost INTEGER NOT NULL)''',
@@ -799,7 +853,10 @@ class LocalStore {
           '''CREATE TABLE expenses(id TEXT PRIMARY KEY, operation_id TEXT UNIQUE NOT NULL, label TEXT NOT NULL, category TEXT NOT NULL, amount INTEGER NOT NULL, occurred_at TEXT NOT NULL)''',
         );
         await db.execute(
-          '''CREATE TABLE purchases(id TEXT PRIMARY KEY, operation_id TEXT UNIQUE NOT NULL, occurred_at TEXT NOT NULL, total INTEGER NOT NULL, paid INTEGER NOT NULL, supplier TEXT)''',
+          '''CREATE TABLE purchases(id TEXT PRIMARY KEY, operation_id TEXT UNIQUE NOT NULL, occurred_at TEXT NOT NULL, total INTEGER NOT NULL, paid INTEGER NOT NULL, supplier TEXT, cancelled_at TEXT)''',
+        );
+        await db.execute(
+          '''CREATE TABLE operation_cancellations(id INTEGER PRIMARY KEY AUTOINCREMENT, operation_kind TEXT NOT NULL, operation_id TEXT NOT NULL, refund_amount INTEGER NOT NULL, created_at TEXT NOT NULL)''',
         );
         await db.execute(
           '''CREATE TABLE purchase_items(id INTEGER PRIMARY KEY AUTOINCREMENT, purchase_id TEXT NOT NULL, product_id TEXT NOT NULL, product_name TEXT NOT NULL, quantity_milli INTEGER NOT NULL, unit_cost INTEGER NOT NULL)''',
@@ -812,6 +869,12 @@ class LocalStore {
         );
         await db.execute(
           '''CREATE TABLE sync_conflicts(operation_id TEXT PRIMARY KEY, entity_type TEXT NOT NULL, reason TEXT NOT NULL, status TEXT NOT NULL)''',
+        );
+        await db.execute(
+          '''CREATE TABLE vigie_conversations(id TEXT PRIMARY KEY, title TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)''',
+        );
+        await db.execute(
+          '''CREATE TABLE vigie_messages(id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, metadata_json TEXT, status TEXT NOT NULL, created_at TEXT NOT NULL, FOREIGN KEY(conversation_id) REFERENCES vigie_conversations(id))''',
         );
       },
       onUpgrade: (db, oldVersion, newVersion) async {
@@ -832,6 +895,23 @@ class LocalStore {
           );
           await db.execute(
             '''CREATE TABLE sync_conflicts(operation_id TEXT PRIMARY KEY, entity_type TEXT NOT NULL, reason TEXT NOT NULL, status TEXT NOT NULL)''',
+          );
+        }
+        if (oldVersion < 3) {
+          await db.execute('ALTER TABLE sales ADD COLUMN cancelled_at TEXT');
+          await db.execute(
+            'ALTER TABLE purchases ADD COLUMN cancelled_at TEXT',
+          );
+          await db.execute(
+            '''CREATE TABLE operation_cancellations(id INTEGER PRIMARY KEY AUTOINCREMENT, operation_kind TEXT NOT NULL, operation_id TEXT NOT NULL, refund_amount INTEGER NOT NULL, created_at TEXT NOT NULL)''',
+          );
+        }
+        if (oldVersion < 4) {
+          await db.execute(
+            '''CREATE TABLE vigie_conversations(id TEXT PRIMARY KEY, title TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)''',
+          );
+          await db.execute(
+            '''CREATE TABLE vigie_messages(id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, metadata_json TEXT, status TEXT NOT NULL, created_at TEXT NOT NULL, FOREIGN KEY(conversation_id) REFERENCES vigie_conversations(id))''',
           );
         }
       },
@@ -876,11 +956,160 @@ class LocalStore {
 
   Future<List<Map<String, Object?>>> products() async =>
       db.query('products', where: 'archived = 0', orderBy: 'name');
+
+  Future<List<Map<String, Object?>>> vigieConversations() async =>
+      db.query('vigie_conversations', orderBy: 'updated_at DESC', limit: 50);
+
+  @override
+  Future<List<Map<String, Object?>>> listConversations() =>
+      vigieConversations();
+
+  Future<List<Map<String, Object?>>> vigieMessages(
+    String conversationId,
+  ) async => db.query(
+    'vigie_messages',
+    where: 'conversation_id = ?',
+    whereArgs: [conversationId],
+    orderBy: 'created_at ASC',
+  );
+
+  @override
+  Future<List<Map<String, Object?>>> listMessages(String conversationId) =>
+      vigieMessages(conversationId);
+
+  Future<void> createVigieConversation({
+    required String id,
+    required String title,
+    required String createdAt,
+  }) async {
+    await db.insert('vigie_conversations', {
+      'id': id,
+      'title': title,
+      'created_at': createdAt,
+      'updated_at': createdAt,
+    });
+  }
+
+  @override
+  Future<void> createConversation({
+    required String id,
+    required String title,
+    required String createdAt,
+  }) => createVigieConversation(id: id, title: title, createdAt: createdAt);
+
+  Future<void> touchVigieConversation({
+    required String id,
+    required String updatedAt,
+  }) async {
+    await db.update(
+      'vigie_conversations',
+      {'updated_at': updatedAt},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  @override
+  Future<void> touchConversation({
+    required String id,
+    required String updatedAt,
+  }) => touchVigieConversation(id: id, updatedAt: updatedAt);
+
+  Future<void> addVigieMessage({
+    required String id,
+    required String conversationId,
+    required String role,
+    required String content,
+    String? metadataJson,
+    required String status,
+    required String createdAt,
+  }) async {
+    await db.insert('vigie_messages', {
+      'id': id,
+      'conversation_id': conversationId,
+      'role': role,
+      'content': content,
+      'metadata_json': metadataJson,
+      'status': status,
+      'created_at': createdAt,
+    });
+  }
+
+  @override
+  Future<void> addMessage({
+    required String id,
+    required String conversationId,
+    required String role,
+    required String content,
+    String? metadataJson,
+    required String status,
+    required String createdAt,
+  }) => addVigieMessage(
+    id: id,
+    conversationId: conversationId,
+    role: role,
+    content: content,
+    metadataJson: metadataJson,
+    status: status,
+    createdAt: createdAt,
+  );
+
+  Future<void> updateVigieMessage({
+    required String id,
+    required String status,
+    String? metadataJson,
+  }) async {
+    await db.update(
+      'vigie_messages',
+      {
+        'status': status,
+        if (metadataJson != null) 'metadata_json': metadataJson,
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  @override
+  Future<void> updateMessage({
+    required String id,
+    required String status,
+    String? metadataJson,
+  }) => updateVigieMessage(id: id, status: status, metadataJson: metadataJson);
   Future<List<Map<String, Object?>>> sales() async =>
-      db.query('sales', orderBy: 'occurred_at DESC', limit: 50);
+      db.rawQuery('''SELECT s.*, c.refund_amount AS refund_amount
+        FROM sales s LEFT JOIN operation_cancellations c
+          ON c.operation_kind = 'sale' AND c.operation_id = s.operation_id
+        ORDER BY s.occurred_at DESC LIMIT 50''');
+
+  Future<void> markCancelled({
+    required String kind,
+    required String id,
+    required String cancelledAt,
+    required int refundAmount,
+  }) async {
+    final table = kind == 'sale' ? 'sales' : 'purchases';
+    await db.transaction((txn) async {
+      await txn.update(
+        table,
+        {'cancelled_at': cancelledAt},
+        where: 'id = ? OR operation_id = ?',
+        whereArgs: [id, id],
+      );
+      await txn.insert('operation_cancellations', {
+        'operation_kind': kind,
+        'operation_id': id,
+        'refund_amount': refundAmount,
+        'created_at': cancelledAt,
+      });
+    });
+  }
 
   Future<List<Map<String, Object?>>> purchases() async =>
-      db.query('purchases', orderBy: 'occurred_at DESC', limit: 100);
+      db.rawQuery('''SELECT p.*, c.refund_amount AS refund_amount
+        FROM purchases p LEFT JOIN operation_cancellations c
+          ON c.operation_kind = 'purchase' AND c.operation_id = p.operation_id
+        ORDER BY p.occurred_at DESC LIMIT 100''');
 
   /// Seeds only the isolated local showcase database. These rows are synthetic
   /// and deliberately bypass the outbox so they can never sync to a server.
@@ -1610,11 +1839,19 @@ class LocalStore {
     final exclusiveEnd = inclusiveEnd.add(const Duration(days: 1));
     final startIso = start.toIso8601String();
     final endIso = exclusiveEnd.toIso8601String();
-    final sales = await db.query(
+    final allSales = await db.query(
       'sales',
       where: 'occurred_at >= ? AND occurred_at < ?',
       whereArgs: [startIso, endIso],
       orderBy: 'occurred_at ASC',
+    );
+    final sales = allSales
+        .where((sale) => sale['cancelled_at'] == null)
+        .toList();
+    final cancellations = await db.query(
+      'operation_cancellations',
+      where: "operation_kind = 'sale' AND created_at >= ? AND created_at < ?",
+      whereArgs: [startIso, endIso],
     );
     final expenses = await db.query(
       'expenses',
@@ -1628,7 +1865,7 @@ class LocalStore {
             '''SELECT i.quantity_milli, i.unit_cost
                FROM sale_items i
                JOIN sales s ON s.id = i.sale_id
-               WHERE s.occurred_at >= ? AND s.occurred_at < ?''',
+               WHERE s.cancelled_at IS NULL AND s.occurred_at >= ? AND s.occurred_at < ?''',
             [startIso, endIso],
           );
 
@@ -1636,9 +1873,14 @@ class LocalStore {
     var cash = 0;
     var costs = 0;
     var expenseTotal = 0;
+    for (final sale in allSales) {
+      cash += sale['paid'] as int;
+    }
     for (final sale in sales) {
       revenue += sale['total'] as int;
-      cash += sale['paid'] as int;
+    }
+    for (final cancellation in cancellations) {
+      cash -= cancellation['refund_amount'] as int;
     }
     for (final item in saleCosts) {
       costs +=
@@ -1960,7 +2202,10 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Future<void> _openQuickEntry() async {
+  Future<void> _openQuickEntry({
+    String initialText = '',
+    bool startDictation = false,
+  }) async {
     final workspace = _workspace;
     final accessToken =
         Supabase.instance.client.auth.currentSession?.accessToken;
@@ -1971,6 +2216,9 @@ class _HomePageState extends State<HomePage> {
           apiBase: _apiBase,
           workspaceId: workspace['id'] as String,
           accessToken: accessToken,
+          initialText: initialText,
+          startDictation: startDictation,
+          historyStore: LocalStore.instance,
         ),
       ),
     );
@@ -2570,7 +2818,11 @@ class _HomePageState extends State<HomePage> {
         key: 'home',
         label: l10n.home,
         icon: Icons.dashboard_outlined,
-        page: DashboardPage(notice: _notice),
+        page: DashboardPage(
+          notice: _notice,
+          onOpenVigie: (text) => _openQuickEntry(initialText: text),
+          onDictateVigie: () => _openQuickEntry(startDictation: true),
+        ),
       ));
     }
     if (permissions.contains('products.read')) {
@@ -2629,7 +2881,11 @@ class _HomePageState extends State<HomePage> {
         key: 'sales',
         label: l10n.sales,
         icon: Icons.point_of_sale_outlined,
-        page: SalesPage(onChanged: _refresh),
+        page: SalesPage(
+          onChanged: _refresh,
+          workspaceId: _workspace?['id'] as String?,
+          canCancel: permissions.contains('sales.write'),
+        ),
       ));
     }
     if (permissions.contains('purchases.read')) {
@@ -2637,7 +2893,11 @@ class _HomePageState extends State<HomePage> {
         key: 'purchases',
         label: l10n.purchases,
         icon: Icons.shopping_cart_outlined,
-        page: const PurchasesPage(),
+        page: PurchasesPage(
+          workspaceId: _workspace?['id'] as String?,
+          canCancel: permissions.contains('purchases.write'),
+          onChanged: _refresh,
+        ),
       ));
     }
     if (permissions.contains('expenses.read')) {
@@ -3167,10 +3427,32 @@ class _HomePageState extends State<HomePage> {
     }
     String selected = products.first['id'] as String;
     final quantity = TextEditingController(text: '1');
-    final paid = TextEditingController();
+    final unitPrice = TextEditingController(
+      text: (products.first['retail_price'] as int).toString(),
+    );
+    final paid = TextEditingController(text: unitPrice.text);
     final customer = TextEditingController();
     final due = TextEditingController();
     final form = GlobalKey<FormState>();
+    var paidWasEdited = false;
+
+    int? totalForForm() {
+      try {
+        final qty = LocalStore.toMilli(quantity.text);
+        final price = int.parse(unitPrice.text.trim());
+        if (qty <= 0 || price < 0) return null;
+        return calculateLineTotal(qty, price);
+      } catch (_) {
+        return null;
+      }
+    }
+
+    void refreshTotals(void Function(void Function()) refresh) {
+      final total = totalForForm();
+      if (!paidWasEdited && total != null) paid.text = total.toString();
+      refresh(() {});
+    }
+
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
@@ -3197,15 +3479,57 @@ class _HomePageState extends State<HomePage> {
                         .toList(),
                     onChanged: (v) {
                       if (v != null) {
-                        refresh(() => selected = v);
+                        selected = v;
+                        final product = products.firstWhere(
+                          (x) => x['id'] == v,
+                        );
+                        unitPrice.text = (product['retail_price'] as int)
+                            .toString();
+                        refreshTotals(refresh);
                       }
                     },
                     decoration: const InputDecoration(labelText: 'Produit'),
                   ),
                   TextFormField(
                     controller: quantity,
-                    decoration: const InputDecoration(labelText: 'Quantité'),
+                    decoration: const InputDecoration(
+                      labelText: 'Quantité',
+                      hintText: 'Ex. 6 sacs',
+                    ),
                     keyboardType: TextInputType.number,
+                    onChanged: (_) => refreshTotals(refresh),
+                    validator: (value) {
+                      try {
+                        final qty = LocalStore.toMilli(value ?? '');
+                        if (qty <= 0) {
+                          return 'La quantité doit être supérieure à 0.';
+                        }
+                        final product = products.firstWhere(
+                          (x) => x['id'] == selected,
+                        );
+                        if (qty > (product['stock_milli'] as int)) {
+                          return 'La quantité dépasse le stock disponible.';
+                        }
+                      } catch (_) {
+                        return 'Saisissez une quantité valide (3 décimales maximum).';
+                      }
+                      return null;
+                    },
+                  ),
+                  TextFormField(
+                    controller: unitPrice,
+                    decoration: const InputDecoration(
+                      labelText: 'Prix unitaire de vente (FCFA)',
+                    ),
+                    keyboardType: TextInputType.number,
+                    onChanged: (_) => refreshTotals(refresh),
+                    validator: (value) {
+                      final price = int.tryParse((value ?? '').trim());
+                      if (price == null || price < 0) {
+                        return 'Saisissez un prix valide en FCFA.';
+                      }
+                      return null;
+                    },
                   ),
                   TextFormField(
                     controller: paid,
@@ -3213,18 +3537,93 @@ class _HomePageState extends State<HomePage> {
                       labelText: 'Montant reçu (FCFA)',
                     ),
                     keyboardType: TextInputType.number,
+                    onChanged: (_) {
+                      paidWasEdited = true;
+                      refresh(() {});
+                    },
+                    validator: (value) {
+                      final received = int.tryParse((value ?? '').trim());
+                      final total = totalForForm();
+                      if (received == null || received < 0) {
+                        return 'Saisissez le montant reçu (0 si rien n’a été payé).';
+                      }
+                      if (total != null && received > total) {
+                        return 'Le montant reçu ne peut pas dépasser le total.';
+                      }
+                      return null;
+                    },
                   ),
-                  TextField(
+                  Card(
+                    color: Theme.of(
+                      context,
+                    ).colorScheme.surfaceContainerHighest,
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        children: [
+                          _saleAmountRow(
+                            'Total à payer',
+                            totalForForm() == null
+                                ? '—'
+                                : _money(totalForForm()!),
+                            emphasize: true,
+                          ),
+                          const SizedBox(height: 8),
+                          _saleAmountRow(
+                            'Reçu du client',
+                            _money(int.tryParse(paid.text.trim()) ?? 0),
+                          ),
+                          const Divider(height: 18),
+                          _saleAmountRow(
+                            'Reste à payer',
+                            totalForForm() == null
+                                ? '—'
+                                : _money(
+                                    calculateRemainingSaleBalance(
+                                      totalForForm()!,
+                                      int.tryParse(paid.text.trim()) ?? 0,
+                                    ),
+                                  ),
+                            emphasize: true,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  TextFormField(
                     controller: customer,
                     decoration: const InputDecoration(
                       labelText: 'Client (si crédit)',
                     ),
+                    validator: (value) {
+                      final total = totalForForm();
+                      final received = int.tryParse(paid.text.trim()) ?? 0;
+                      if (total != null &&
+                          received < total &&
+                          (value == null || value.trim().isEmpty)) {
+                        return 'Indiquez le client pour suivre le solde.';
+                      }
+                      return null;
+                    },
                   ),
-                  TextField(
+                  TextFormField(
                     controller: due,
                     decoration: const InputDecoration(
                       labelText: 'Échéance (AAAA-MM-JJ, si crédit)',
                     ),
+                    validator: (value) {
+                      final total = totalForForm();
+                      final received = int.tryParse(paid.text.trim()) ?? 0;
+                      if (total != null && received < total) {
+                        if (value == null || value.trim().isEmpty) {
+                          return 'Indiquez une date d’échéance.';
+                        }
+                        if (DateTime.tryParse(value.trim()) == null) {
+                          return 'Utilisez le format AAAA-MM-JJ.';
+                        }
+                      }
+                      return null;
+                    },
                   ),
                 ],
               ),
@@ -3237,18 +3636,15 @@ class _HomePageState extends State<HomePage> {
             ),
             FilledButton(
               onPressed: () async {
+                if (!(form.currentState?.validate() ?? false)) return;
                 try {
-                  final product = products.firstWhere(
-                    (x) => x['id'] == selected,
-                  );
                   final qty = LocalStore.toMilli(quantity.text);
-                  final price = product['retail_price'] as int;
-                  final total = calculateLineTotal(qty, price);
+                  final price = int.parse(unitPrice.text.trim());
                   await LocalStore.instance.addSale(
                     productId: selected,
                     quantity: qty,
                     unitPrice: price,
-                    paid: int.tryParse(paid.text) ?? total,
+                    paid: int.parse(paid.text.trim()),
                     paymentMethod: 'cash',
                     customer: customer.text.isEmpty ? null : customer.text,
                     dueDate: due.text.isEmpty ? null : '${due.text}T00:00:00Z',
@@ -3267,8 +3663,27 @@ class _HomePageState extends State<HomePage> {
         ),
       ),
     );
+    quantity.dispose();
+    unitPrice.dispose();
+    paid.dispose();
+    customer.dispose();
+    due.dispose();
   }
 }
+
+Widget _saleAmountRow(String label, String amount, {bool emphasize = false}) =>
+    Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(label),
+        Text(
+          amount,
+          style: emphasize
+              ? const TextStyle(fontWeight: FontWeight.bold)
+              : null,
+        ),
+      ],
+    );
 
 class WorkspaceMembersPage extends StatefulWidget {
   const WorkspaceMembersPage({
@@ -3749,21 +4164,43 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
   }
 }
 
-class DashboardPage extends StatelessWidget {
+class DashboardPage extends StatefulWidget {
   const DashboardPage({
     this.notice,
+    this.onOpenVigie,
+    this.onDictateVigie,
     this.summaryFuture,
     this.pendingCountFuture,
     this.productsFuture,
     super.key,
   });
   final String? notice;
+  final ValueChanged<String>? onOpenVigie;
+  final VoidCallback? onDictateVigie;
   final Future<Map<String, int>>? summaryFuture;
   final Future<int>? pendingCountFuture;
   final Future<List<Map<String, Object?>>>? productsFuture;
   @override
+  State<DashboardPage> createState() => _DashboardPageState();
+}
+
+class _DashboardPageState extends State<DashboardPage> {
+  final _vigieText = TextEditingController();
+
+  @override
+  void dispose() {
+    _vigieText.dispose();
+    super.dispose();
+  }
+
+  void _openVigie() {
+    widget.onOpenVigie?.call(_vigieText.text.trim());
+    _vigieText.clear();
+  }
+
+  @override
   Widget build(BuildContext context) => FutureBuilder<Map<String, int>>(
-    future: summaryFuture ?? LocalStore.instance.dailySummary(),
+    future: widget.summaryFuture ?? LocalStore.instance.dailySummary(),
     builder: (context, snapshot) {
       final l10n = AppLocalizations.of(context)!;
       final data = snapshot.data ?? {};
@@ -3778,14 +4215,80 @@ class DashboardPage extends StatelessWidget {
             ),
           ),
           Text(l10n.dashboardIntro),
-          if (notice != null)
+          if (widget.notice != null)
             Padding(
               padding: const EdgeInsets.only(top: 12),
               child: Text(
-                notice!,
+                widget.notice!,
                 style: TextStyle(color: Theme.of(context).colorScheme.primary),
               ),
             ),
+          const SizedBox(height: 16),
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      CircleAvatar(
+                        backgroundColor: Theme.of(
+                          context,
+                        ).colorScheme.primaryContainer,
+                        child: Icon(
+                          Icons.auto_awesome,
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              l10n.quickEntry,
+                              style: Theme.of(context).textTheme.titleLarge,
+                            ),
+                            Text(l10n.quickEntryAction),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _vigieText,
+                    minLines: 1,
+                    maxLines: 3,
+                    textCapitalization: TextCapitalization.sentences,
+                    textInputAction: TextInputAction.go,
+                    onSubmitted: (_) => _openVigie(),
+                    decoration: InputDecoration(
+                      hintText: l10n.quickEntryAction,
+                      prefixIcon: const Icon(Icons.chat_bubble_outline),
+                      border: const OutlineInputBorder(),
+                      suffixIcon: IconButton(
+                        tooltip: l10n.quickEntryAction,
+                        onPressed: widget.onDictateVigie,
+                        icon: const Icon(Icons.mic_none),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: FilledButton.icon(
+                      onPressed: widget.onOpenVigie == null ? null : _openVigie,
+                      icon: const Icon(Icons.arrow_forward),
+                      label: Text(l10n.quickEntry),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
           const SizedBox(height: 16),
           LayoutBuilder(
             builder: (context, constraints) {
@@ -3805,7 +4308,7 @@ class DashboardPage extends StatelessWidget {
                     width: constraints.maxWidth,
                     child: FutureBuilder<int>(
                       future:
-                          pendingCountFuture ??
+                          widget.pendingCountFuture ??
                           LocalStore.instance.pendingCount(),
                       builder: (_, pending) => _MetricCard(
                         title: l10n.pendingSync,
@@ -3892,7 +4395,7 @@ class DashboardPage extends StatelessWidget {
               ),
               title: Text(l10n.stockProducts),
               trailing: FutureBuilder<List<Map<String, Object?>>>(
-                future: productsFuture ?? LocalStore.instance.products(),
+                future: widget.productsFuture ?? LocalStore.instance.products(),
                 builder: (_, value) => Text('${value.data?.length ?? 0}'),
               ),
             ),
@@ -4424,9 +4927,194 @@ class _ProductsPageState extends State<ProductsPage> {
   }
 }
 
+Future<void> _cancelRecordedOperation(
+  BuildContext context, {
+  required String kind,
+  required String id,
+  required String workspaceId,
+  required Future<void> Function() onChanged,
+}) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final reason = TextEditingController();
+  final refund = TextEditingController(text: '0');
+  var method = 'cash';
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => StatefulBuilder(
+      builder: (context, setDialogState) => AlertDialog(
+        title: Text(
+          kind == 'sale'
+              ? 'Retour ou annulation de vente'
+              : 'Retour ou annulation d’achat',
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Le délai configuré par le Super Administrateur s’applique. Saisissez uniquement le montant déjà remboursé au client ou reçu du fournisseur.',
+              ),
+              TextField(
+                controller: reason,
+                decoration: const InputDecoration(labelText: 'Motif du retour'),
+                maxLength: 500,
+              ),
+              TextField(
+                controller: refund,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Remboursement réellement effectué/reçu (FCFA)',
+                ),
+              ),
+              DropdownButtonFormField<String>(
+                initialValue: method,
+                decoration: const InputDecoration(
+                  labelText: 'Moyen du remboursement',
+                ),
+                items: const [
+                  DropdownMenuItem(value: 'cash', child: Text('Espèces')),
+                  DropdownMenuItem(
+                    value: 'orange_money',
+                    child: Text('Orange Money'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'moov_money',
+                    child: Text('Moov Money'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'telecel_money',
+                    child: Text('Telecel Money'),
+                  ),
+                  DropdownMenuItem(value: 'other', child: Text('Autre')),
+                ],
+                onChanged: (value) {
+                  if (value != null) {
+                    setDialogState(() {
+                      method = value;
+                    });
+                  }
+                },
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Garder'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Confirmer le retour'),
+          ),
+        ],
+      ),
+    ),
+  );
+  if (confirmed != true) {
+    return;
+  }
+  final refundAmount = int.tryParse(refund.text.trim());
+  if (reason.text.trim().length < 3 ||
+      refundAmount == null ||
+      refundAmount < 0) {
+    messenger.showSnackBar(
+      const SnackBar(
+        content: Text('Vérifiez le motif et le montant du remboursement.'),
+      ),
+    );
+    return;
+  }
+  final token = Supabase.instance.client.auth.currentSession?.accessToken;
+  if (token == null || _apiBase.isEmpty) {
+    messenger.showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Connectez-vous et réessayez avec une connexion Internet.',
+        ),
+      ),
+    );
+    return;
+  }
+  final base = _apiBase.replaceFirst(RegExp(r'/+$'), '');
+  late http.Response response;
+  try {
+    response = await http
+        .post(
+          Uri.parse(
+            '$base/api/v1/${kind == 'sale' ? 'sales' : 'purchases'}/$id/cancel',
+          ),
+          headers: {
+            'Authorization': 'Bearer $token',
+            'X-Workspace-ID': workspaceId,
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode({
+            'reason': reason.text.trim(),
+            'refund_amount': refundAmount,
+            'refund_method': refundAmount > 0 ? method : null,
+          }),
+        )
+        .timeout(const Duration(seconds: 20));
+  } on Exception catch (error) {
+    messenger.showSnackBar(
+      SnackBar(content: Text('Impossible de joindre CIME : $error')),
+    );
+    return;
+  }
+  dynamic result;
+  try {
+    result = response.body.isEmpty ? null : jsonDecode(response.body);
+  } on FormatException {
+    messenger.showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Réponse invalide du serveur. Rien n’a été modifié localement.',
+        ),
+      ),
+    );
+    return;
+  }
+  if (response.statusCode < 200 || response.statusCode >= 300) {
+    final detail = result is Map ? result['detail'] : null;
+    final message = detail is Map ? detail['message'] : detail;
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          (message ?? 'Annulation refusée (${response.statusCode}).')
+              .toString(),
+        ),
+      ),
+    );
+    return;
+  }
+  final cancelledAt =
+      (result as Map)['cancelled_at']?.toString() ??
+      DateTime.now().toUtc().toIso8601String();
+  await LocalStore.instance.markCancelled(
+    kind: kind,
+    id: id,
+    cancelledAt: cancelledAt,
+    refundAmount: refundAmount,
+  );
+  await onChanged();
+  messenger.showSnackBar(
+    const SnackBar(
+      content: Text('Retour enregistré. L’opération reste dans l’historique.'),
+    ),
+  );
+}
+
 class SalesPage extends StatelessWidget {
-  const SalesPage({required this.onChanged, super.key});
+  const SalesPage({
+    required this.onChanged,
+    required this.workspaceId,
+    required this.canCancel,
+    super.key,
+  });
   final Future<void> Function() onChanged;
+  final String? workspaceId;
+  final bool canCancel;
   @override
   Widget build(
     BuildContext context,
@@ -4447,22 +5135,44 @@ class SalesPage extends StatelessWidget {
               padding: const EdgeInsets.all(20),
               child: Text(l10n.noSales),
             ),
-          ...rows.map(
-            (sale) => Card(
+          ...rows.map((sale) {
+            final cancelled = sale['cancelled_at'] != null;
+            return Card(
               child: ListTile(
-                leading: const Icon(Icons.point_of_sale, color: _growthGreen),
-                title: Text(_money(sale['total'] as int)),
+                leading: Icon(
+                  cancelled
+                      ? Icons.assignment_return_outlined
+                      : Icons.point_of_sale,
+                  color: cancelled ? Colors.grey : _growthGreen,
+                ),
+                title: Text(
+                  '${_money(sale['total'] as int)}${cancelled ? ' · Annulée' : ''}',
+                ),
                 subtitle: Text(
-                  '${DateTime.parse(sale['occurred_at'] as String).toLocal()} • ${l10n.saleReceived(_money(sale['paid'] as int))}',
+                  '${DateTime.parse(sale['occurred_at'] as String).toLocal()} • ${cancelled ? 'Remboursement noté : ${_money(sale['refund_amount'] as int? ?? 0)}' : l10n.saleReceived(_money(sale['paid'] as int))}${cancelled ? '\nRetour enregistré le ${sale['cancelled_at']}' : ''}',
                 ),
-                trailing: Text(
-                  (sale['total'] as int) == (sale['paid'] as int)
-                      ? l10n.paid
-                      : l10n.credit,
-                ),
+                trailing: cancelled
+                    ? const Icon(Icons.check_circle_outline)
+                    : canCancel && workspaceId != null
+                    ? IconButton(
+                        tooltip: 'Retour / annulation',
+                        icon: const Icon(Icons.assignment_return),
+                        onPressed: () => _cancelRecordedOperation(
+                          context,
+                          kind: 'sale',
+                          id: sale['operation_id'] as String,
+                          workspaceId: workspaceId!,
+                          onChanged: onChanged,
+                        ),
+                      )
+                    : Text(
+                        (sale['total'] as int) == (sale['paid'] as int)
+                            ? l10n.paid
+                            : l10n.credit,
+                      ),
               ),
-            ),
-          ),
+            );
+          }),
         ],
       );
     },
@@ -4470,63 +5180,89 @@ class SalesPage extends StatelessWidget {
 }
 
 class PurchasesPage extends StatelessWidget {
-  const PurchasesPage({super.key});
-
+  const PurchasesPage({
+    required this.workspaceId,
+    required this.canCancel,
+    required this.onChanged,
+    super.key,
+  });
+  final String? workspaceId;
+  final bool canCancel;
+  final Future<void> Function() onChanged;
   @override
-  Widget build(BuildContext context) =>
-      FutureBuilder<List<Map<String, Object?>>>(
-        future: LocalStore.instance.purchases(),
-        builder: (context, snapshot) {
-          final l10n = AppLocalizations.of(context)!;
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (snapshot.hasError) {
-            final errorText = snapshot.error.toString();
-            return Center(child: Text(l10n.purchasesUnavailable(errorText)));
-          }
-          final rows = snapshot.data ?? [];
-          return ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              Text(
-                l10n.purchaseHeading,
-                style: Theme.of(context).textTheme.headlineSmall,
-              ),
-              if (rows.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Text(l10n.noPurchases),
+  Widget build(
+    BuildContext context,
+  ) => FutureBuilder<List<Map<String, Object?>>>(
+    future: LocalStore.instance.purchases(),
+    builder: (context, snapshot) {
+      final l10n = AppLocalizations.of(context)!;
+      if (snapshot.connectionState == ConnectionState.waiting) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      if (snapshot.hasError) {
+        return Center(
+          child: Text(l10n.purchasesUnavailable(snapshot.error.toString())),
+        );
+      }
+      final rows = snapshot.data ?? [];
+      return ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Text(
+            l10n.purchaseHeading,
+            style: Theme.of(context).textTheme.headlineSmall,
+          ),
+          if (rows.isEmpty)
+            Padding(
+              padding: const EdgeInsets.all(20),
+              child: Text(l10n.noPurchases),
+            ),
+          ...rows.map((purchase) {
+            final total = purchase['total'] as int,
+                paid = purchase['paid'] as int;
+            final supplier = purchase['supplier'] as String?;
+            final cancelled = purchase['cancelled_at'] != null;
+            final supplierLabel = supplier?.isNotEmpty == true
+                ? supplier!
+                : l10n.supplierUnknown;
+            return Card(
+              child: ListTile(
+                leading: Icon(
+                  cancelled
+                      ? Icons.assignment_return_outlined
+                      : Icons.shopping_cart_outlined,
+                  color: cancelled ? Colors.grey : _growthGreen,
                 ),
-              ...rows.map((purchase) {
-                final total = purchase['total'] as int;
-                final paid = purchase['paid'] as int;
-                final supplier = purchase['supplier'] as String?;
-                final supplierLabel = supplier?.isNotEmpty == true
-                    ? supplier!
-                    : l10n.supplierUnknown;
-                final paidText = _money(paid);
-                final debtText = _money(total - paid);
-                return Card(
-                  child: ListTile(
-                    leading: const Icon(
-                      Icons.shopping_cart_outlined,
-                      color: _growthGreen,
-                    ),
-                    title: Text(_money(total)),
-                    subtitle: Text(
-                      '$supplierLabel • ${l10n.purchaseReceived(paidText)}',
-                    ),
-                    trailing: Text(
-                      total == paid ? l10n.paid : l10n.purchaseDebt(debtText),
-                    ),
-                  ),
-                );
-              }),
-            ],
-          );
-        },
+                title: Text('${_money(total)}${cancelled ? ' · Annulé' : ''}'),
+                subtitle: Text(
+                  '$supplierLabel • ${cancelled ? 'Remboursement reçu : ${_money(purchase['refund_amount'] as int? ?? 0)}' : l10n.purchaseReceived(_money(paid))}${cancelled ? '\nRetour enregistré le ${purchase['cancelled_at']}' : ''}',
+                ),
+                trailing: cancelled
+                    ? const Icon(Icons.check_circle_outline)
+                    : canCancel && workspaceId != null
+                    ? IconButton(
+                        tooltip: 'Retour / annulation',
+                        icon: const Icon(Icons.assignment_return),
+                        onPressed: () => _cancelRecordedOperation(
+                          context,
+                          kind: 'purchase',
+                          id: purchase['operation_id'] as String,
+                          workspaceId: workspaceId!,
+                          onChanged: onChanged,
+                        ),
+                      )
+                    : Text(
+                        total == paid
+                            ? l10n.paid
+                            : l10n.purchaseDebt(_money(total - paid)),
+                      ),
+              ),
+            );
+          }),
+        ],
       );
+    },
+  );
 }
 
 class ExpensesPage extends StatefulWidget {

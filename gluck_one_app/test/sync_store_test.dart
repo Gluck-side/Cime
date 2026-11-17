@@ -604,6 +604,49 @@ void main() {
   );
 
   test(
+    'recorded sale cancellation disappears from revenue and nets the refund',
+    () async {
+      await store.open(scope: 'cancel-sale', rootOverride: tempDirectory);
+      const operationId = 'sale-return-1';
+      const saleAt = '2026-11-16T10:00:00.000Z';
+      await store.db.insert('sales', {
+        'id': operationId,
+        'operation_id': operationId,
+        'occurred_at': saleAt,
+        'total': 30000,
+        'paid': 20000,
+        'payment_method': 'cash',
+        'customer': 'Aminata',
+        'due_date': null,
+      });
+      await store.db.insert('sale_items', {
+        'sale_id': operationId,
+        'product_id': 'rice',
+        'product_name': 'Riz',
+        'quantity_milli': 2000,
+        'unit_price': 15000,
+        'unit_cost': 10000,
+      });
+      await store.markCancelled(
+        kind: 'sale',
+        id: operationId,
+        cancelledAt: saleAt,
+        refundAmount: 5000,
+      );
+
+      final report = await store.periodReport(
+        startDate: DateTime.utc(2026, 11, 16),
+        endDate: DateTime.utc(2026, 11, 16),
+      );
+      expect(report.summary['revenue'], 0);
+      expect(report.summary['cash_received'], 15000);
+      expect(report.summary['sales_count'], 0);
+      expect(report.sales, isEmpty);
+      expect((await store.sales()).single['cancelled_at'], saleAt);
+    },
+  );
+
+  test(
     'product edits and stock adjustments stay local and queue for sync',
     () async {
       await store.open(
@@ -753,6 +796,50 @@ void main() {
       expect(product['stock_milli'], 4000);
       expect(product['archived'], 0);
       expect(await store.lastPullAt, isNull);
+    },
+  );
+
+  test(
+    'VIGIE history persists locally and stays scoped to its workspace',
+    () async {
+      await store.open(
+        scope: 'vigie-history-workspace-a',
+        workspaceId: 'workspace-a',
+        rootOverride: tempDirectory,
+      );
+      await store.createConversation(
+        id: 'conversation-a',
+        title: 'Vente de riz',
+        createdAt: '2026-11-16T10:00:00Z',
+      );
+      await store.addMessage(
+        id: 'message-a',
+        conversationId: 'conversation-a',
+        role: 'user',
+        content: 'J’ai vendu trois sacs de riz',
+        status: 'sent',
+        createdAt: '2026-11-16T10:00:00Z',
+      );
+      expect((await store.listConversations()).single['title'], 'Vente de riz');
+
+      await store.close();
+      await store.open(
+        scope: 'vigie-history-workspace-a',
+        workspaceId: 'workspace-a',
+        rootOverride: tempDirectory,
+      );
+      expect(
+        (await store.listMessages('conversation-a')).single['content'],
+        'J’ai vendu trois sacs de riz',
+      );
+
+      await store.close();
+      await store.open(
+        scope: 'vigie-history-workspace-b',
+        workspaceId: 'workspace-b',
+        rootOverride: tempDirectory,
+      );
+      expect(await store.listConversations(), isEmpty);
     },
   );
 }

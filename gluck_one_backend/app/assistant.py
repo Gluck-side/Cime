@@ -201,7 +201,13 @@ def parse_operation(text: str, products: list[object]) -> dict:
     total_amount = None
     if kind in {"sale", "purchase"}:
         if amount is None:
-            ambiguities.append("Montant manquant; indiquez le prix unitaire ou le total.")
+            catalog_price = (getattr(matched, "retail_price", 0) if kind == "sale"
+                             else getattr(matched, "purchase_price", 0)) if matched else 0
+            if catalog_price and quantity > 0:
+                unit_price = int(catalog_price)
+                total_amount = int(quantity * unit_price)
+            else:
+                ambiguities.append("Montant manquant; indiquez le prix unitaire ou le total.")
         elif total_form:
             total_amount = amount
             if quantity > 0 and Decimal(amount) % quantity == 0:
@@ -226,7 +232,10 @@ def parse_operation(text: str, products: list[object]) -> dict:
                   and kind != "unknown" else 0.7 if matched and amount is not None else 0.45)
     if kind == "stock_adjust" and stock_out:
         quantity = -quantity
+    paid_marker = re.search(r"\b(?:a paye|paye|regle|recu|encaisse|verse)\b", normalized)
+    paid_numbers = [item for item in numbers if paid_marker and item[0] > paid_marker.end()]
+    amount_paid = int(paid_numbers[-1][2]) if kind == "sale" and paid_numbers else None
     return {"type": kind, "product_id": str(matched.id) if matched else None,
         "product": matched.name if matched else (raw_candidate or None), "quantity": str(quantity),
         "unit": unit, "unit_price": unit_price, "total": total_amount,
-        "confidence": confidence, "ambiguities": ambiguities}
+        "amount_paid": amount_paid, "confidence": confidence, "ambiguities": ambiguities}

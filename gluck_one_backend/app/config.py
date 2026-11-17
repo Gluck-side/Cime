@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     supabase_jwt_issuer: str = "https://your-project-ref.supabase.co/auth/v1"
     supabase_jwt_audience: str = "authenticated"
     supabase_jwt_mode: str = "jwks"
+    supabase_session_validation: str = "supabase_db"
     supabase_jwt_secret: SecretStr | None = None
     supabase_service_role_key: SecretStr | None = None
     jwt_jwks_cache_seconds: int = 600
@@ -64,6 +65,20 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_production_settings(self):
+        environment = self.app_env.strip().lower()
+        jwt_mode = self.supabase_jwt_mode.strip().lower()
+        session_validation = self.supabase_session_validation.strip().lower()
+        if jwt_mode not in {"jwks", "hs256_legacy"}:
+            raise ValueError("SUPABASE_JWT_MODE doit être `jwks` ou `hs256_legacy`.")
+        if session_validation not in {"supabase_db", "local"}:
+            raise ValueError("SUPABASE_SESSION_VALIDATION doit être `supabase_db` ou `local`.")
+        if environment in {"staging", "production"}:
+            if jwt_mode != "jwks":
+                raise ValueError("Les jetons JWT legacy sont interdits en staging et en production.")
+            if session_validation != "supabase_db":
+                raise ValueError("La validation des sessions Supabase est obligatoire en staging et en production.")
+            if not self.database_url.lower().startswith(("postgresql://", "postgresql+")):
+                raise ValueError("DATABASE_URL doit pointer vers PostgreSQL pour valider auth.sessions.")
         if self.paydunya_live_enabled and (
                 self.paydunya_mode != "live" or self.app_env.lower() != "production"):
             raise ValueError(
@@ -90,7 +105,7 @@ class Settings(BaseSettings):
                     or callback.password or callback.query or callback.fragment):
                 raise ValueError(
                     "PAYDUNYA_CALLBACK_URL HTTPS public doit être configurée avant le mode Live.")
-        if self.app_env.lower() != "production":
+        if environment != "production":
             return self
         issues = []
         if self.yengapay_base_url != "https://api.yengapay.com/api/v1":

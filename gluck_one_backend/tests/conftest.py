@@ -11,6 +11,7 @@ os.environ.setdefault("SUPABASE_URL", "https://test-project.supabase.co")
 os.environ.setdefault("SUPABASE_JWT_ISSUER", "https://test-project.supabase.co/auth/v1")
 os.environ.setdefault("SUPABASE_JWT_MODE", "hs256_legacy")
 os.environ.setdefault("SUPABASE_JWT_SECRET", "test-only-secret-key-with-32-bytes-or-more")
+os.environ.setdefault("SUPABASE_SESSION_VALIDATION", "local")
 
 from app.auth import current_profile
 from app.db import Base, get_db

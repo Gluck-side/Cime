@@ -3,7 +3,7 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, Enum, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint, Uuid, func, JSON, text
+from sqlalchemy import Boolean, CheckConstraint, DateTime, Enum, ForeignKey, ForeignKeyConstraint, Index, Integer, Numeric, String, Text, UniqueConstraint, Uuid, func, JSON, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -28,6 +28,15 @@ class Profile(Base):
     role: Mapped[Role] = mapped_column(Enum(Role, name="profile_role"), default=Role.merchant, nullable=False)
     must_change_pin: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class RevokedAuthSession(Base):
+    """Local deny-list so a session revoked through CIME stops reaching the API immediately."""
+    __tablename__ = "revoked_auth_sessions"
+    session_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False, index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    revoked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
 class WorkspaceType(Base):
@@ -228,6 +237,7 @@ class PaymentMethod(str, enum.Enum):
 class Sale(Base):
     __tablename__ = "sales"
     __table_args__ = (UniqueConstraint("user_id", "operation_id", name="uq_sale_user_operation"),
+        UniqueConstraint("id", "workspace_id", name="sales_id_workspace_unique"),
         Index("ix_sales_user_created_id", "user_id", "created_at", "id"))
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=new_id)
     workspace_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("workspaces.id"), index=True)
@@ -241,6 +251,7 @@ class Sale(Base):
     total_amount: Mapped[int] = mapped_column(Integer, nullable=False)
     amount_paid: Mapped[int] = mapped_column(Integer, nullable=False)
     payment_method: Mapped[PaymentMethod] = mapped_column(Enum(PaymentMethod, name="payment_method"), nullable=False)
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     items: Mapped[list["SaleItem"]] = relationship(cascade="all, delete-orphan")
 
 
@@ -257,6 +268,27 @@ class SaleItem(Base):
     unit_cost: Mapped[int] = mapped_column(Integer, nullable=False)
 
 
+class SalePayment(Base):
+    __tablename__ = "sale_payments"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "operation_id", name="uq_sale_payments_workspace_operation"),
+        ForeignKeyConstraint(["sale_id", "workspace_id"], ["sales.id", "sales.workspace_id"],
+            ondelete="CASCADE", name="sale_payments_sale_workspace_fk"),
+        CheckConstraint("amount > 0", name="sale_payments_amount_positive"),
+        Index("ix_sale_payments_workspace_paid_at", "workspace_id", "paid_at", "id"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=new_id)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("workspaces.id"), nullable=False)
+    sale_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("profiles.id"), nullable=False)
+    created_by: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("profiles.id"), nullable=False)
+    operation_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    amount: Mapped[int] = mapped_column(Integer, nullable=False)
+    payment_method: Mapped[PaymentMethod] = mapped_column(Enum(PaymentMethod, name="payment_method"), nullable=False)
+    note: Mapped[str | None] = mapped_column(String(240))
+    paid_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
 class Purchase(Base):
     __tablename__ = "purchases"
     __table_args__ = (UniqueConstraint("user_id", "operation_id", name="uq_purchase_user_operation"),
@@ -271,6 +303,7 @@ class Purchase(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     total_amount: Mapped[int] = mapped_column(Integer, nullable=False)
     amount_paid: Mapped[int] = mapped_column(Integer, nullable=False)
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     items: Mapped[list["PurchaseItem"]] = relationship(cascade="all, delete-orphan")
 
 
@@ -284,6 +317,29 @@ class PurchaseItem(Base):
     product_name: Mapped[str] = mapped_column(String(120), nullable=False)
     quantity: Mapped[Decimal] = mapped_column(Numeric(14, 3), nullable=False)
     unit_cost: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+class OperationCancellation(Base):
+    """Append-only record for a sale/purchase cancellation and any confirmed cash refund."""
+    __tablename__ = "operation_cancellations"
+    __table_args__ = (
+        CheckConstraint("operation_kind IN ('sale', 'purchase')", name="operation_cancellations_kind_check"),
+        CheckConstraint("refund_amount >= 0", name="operation_cancellations_refund_nonnegative"),
+        UniqueConstraint("workspace_id", "operation_kind", "operation_id",
+            name="uq_operation_cancellation_scope"),
+        Index("ix_operation_cancellations_workspace_created", "workspace_id", "created_at"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=new_id)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("workspaces.id"), nullable=False)
+    operation_kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    operation_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("profiles.id"), nullable=False)
+    created_by: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("profiles.id"), nullable=False)
+    reason: Mapped[str] = mapped_column(String(500), nullable=False)
+    refund_amount: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    refund_method: Mapped[PaymentMethod | None] = mapped_column(Enum(PaymentMethod, name="payment_method"))
+    refund_note: Mapped[str | None] = mapped_column(String(240))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
 class StockMovement(Base):
@@ -438,6 +494,17 @@ class AdminAuditLog(Base):
     old_value: Mapped[dict | None] = mapped_column(JSON)
     new_value: Mapped[dict | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class AdminPermissionGrant(Base):
+    __tablename__ = "admin_permission_grants"
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("profiles.id", ondelete="CASCADE"), primary_key=True)
+    permission_key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    granted_by: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("profiles.id"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
 class SyncConflict(Base):

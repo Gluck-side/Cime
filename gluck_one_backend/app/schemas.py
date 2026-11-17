@@ -67,6 +67,25 @@ class SaleRead(BaseModel):
     amount_paid: int
     balance_due: int
     payment_method: PaymentMethod
+    cancelled_at: datetime | None = None
+
+
+class SalePaymentCreate(BaseModel):
+    operation_id: uuid.UUID
+    sale_id: uuid.UUID
+    amount: int = Field(gt=0)
+    payment_method: PaymentMethod = PaymentMethod.cash
+    note: str | None = Field(default=None, max_length=240)
+
+
+class SalePaymentRead(BaseModel):
+    id: uuid.UUID
+    operation_id: uuid.UUID
+    sale_id: uuid.UUID
+    amount: int
+    payment_method: PaymentMethod
+    paid_at: datetime
+    balance_due: int
 
 
 class PurchaseLineCreate(BaseModel):
@@ -91,6 +110,19 @@ class PurchaseRead(BaseModel):
     total_amount: int
     amount_paid: int
     balance_due: int
+    cancelled_at: datetime | None = None
+
+
+class OperationCancellationCreate(BaseModel):
+    reason: str = Field(min_length=3, max_length=500)
+    refund_amount: int = Field(default=0, ge=0)
+    refund_method: PaymentMethod | None = None
+    refund_note: str | None = Field(default=None, max_length=240)
+
+
+class CancellationWindowUpdate(BaseModel):
+    hours: int = Field(ge=1, le=72)
+    justification: str = Field(min_length=8, max_length=500)
 
 
 class ExpenseCreate(BaseModel):
@@ -249,6 +281,16 @@ class TemporaryPasswordChange(BaseModel):
         return value
 
 
+class AdminAccessUpdate(BaseModel):
+    role: Literal["merchant", "admin"]
+    permissions: list[str] = Field(default_factory=list, max_length=16)
+    justification: str = Field(min_length=5, max_length=500)
+
+
+class AdminActionJustification(BaseModel):
+    justification: str = Field(min_length=5, max_length=500)
+
+
 class AdminActivation(BaseModel):
     user_id: uuid.UUID
     workspace_id: uuid.UUID | None = None
@@ -294,13 +336,18 @@ class AssistantParseRequest(BaseModel):
 
 class AssistantProposal(BaseModel):
     """Provider-neutral, validated shape returned by VIGIE before user review."""
-    type: Literal["sale", "purchase", "expense", "stock_adjust", "unknown"]
+    type: Literal["sale", "purchase", "expense", "stock_adjust", "sale_payment", "unknown"]
     product_id: str | None
     product: str | None
     quantity: str = Field(min_length=1, max_length=40)
     unit: str | None
     unit_price: int | None = Field(ge=0)
     total: int | None = Field(ge=0)
+    amount_paid: int | None = Field(default=None, ge=0)
+    sale_id: uuid.UUID | None = None
+    customer_name: str | None = None
+    balance_due: int | None = Field(default=None, ge=0)
+    candidates: list[dict] = Field(default_factory=list, max_length=20)
     confidence: float = Field(ge=0, le=1)
     ambiguities: list[str]
 
@@ -322,22 +369,29 @@ class AssistantStockAdjustment(StockAdjustment):
     product_id: uuid.UUID
 
 
+class AssistantSalePayment(SalePaymentCreate):
+    pass
+
+
 class AssistantConfirmRequest(BaseModel):
-    operation_type: str = Field(pattern="^(sale|purchase|expense|stock_adjust)$")
+    operation_type: str = Field(pattern="^(sale|purchase|expense|stock_adjust|sale_payment)$")
     sale: SaleCreate | None = None
+    sale_payment: AssistantSalePayment | None = None
     purchase: PurchaseCreate | None = None
     expense: ExpenseCreate | None = None
     stock_adjustment: AssistantStockAdjustment | None = None
 
     @model_validator(mode="after")
     def exactly_one_operation(self):
-        selected = [self.sale, self.purchase, self.expense, self.stock_adjustment]
+        selected = [self.sale, self.sale_payment, self.purchase, self.expense, self.stock_adjustment]
         if sum(value is not None for value in selected) != 1:
             raise ValueError("Une seule opération confirmée est requise.")
         if (self.operation_type == "sale") != (self.sale is not None):
             raise ValueError("Le contenu confirmé doit correspondre au type annoncé.")
         if (self.operation_type == "purchase") != (self.purchase is not None):
             raise ValueError("Le contenu confirmé doit correspondre au type annoncé.")
+        if (self.operation_type == "sale_payment") != (self.sale_payment is not None):
+            raise ValueError("Le règlement confirmé doit correspondre au type annoncé.")
         if (self.operation_type == "expense") != (self.expense is not None):
             raise ValueError("Le contenu confirmé doit correspondre au type annoncé.")
         if (self.operation_type == "stock_adjust") != (self.stock_adjustment is not None):

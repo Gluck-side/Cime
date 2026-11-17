@@ -1,6 +1,5 @@
 import calendar
 import secrets
-import string
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Annotated
@@ -8,7 +7,7 @@ from typing import Annotated
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import ValidationError
-from sqlalchemy import func, select, text
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from urllib.parse import urlparse
@@ -17,7 +16,7 @@ from app.auth import CurrentProfile
 from app.config import settings
 from app.db import get_db
 from app.legal_defaults import DEFAULT_LEGAL_DOCUMENTS
-from app.models import (AdminAuditLog, PaymentStatus, Profile, Role, Subscription,
+from app.models import (AdminAuditLog, AdminPermissionGrant, PaymentStatus, Profile, Role, Subscription,
                         PaymentProviderSetting, PlatformSetting, SubscriptionPayment, SubscriptionPlan, SubscriptionStatus,
                         Workspace, WorkspaceInvitation, WorkspaceMember)
 from app.plans import (DEFAULT_PLANS, FEATURE_REGISTRY, effective_plan,
@@ -25,7 +24,8 @@ from app.plans import (DEFAULT_PLANS, FEATURE_REGISTRY, effective_plan,
                        plan_is_purchasable,
                        plan_snapshot, price_for_duration, quota_usage,
                        state_for_user, state_for_workspace)
-from app.schemas import (AdminActivation, AdminPaymentDecision, PlanRead,
+from app.schemas import (AdminAccessUpdate, AdminActionJustification, AdminActivation, AdminPaymentDecision,
+                         CancellationWindowUpdate, PlanRead,
                          PlanCreate, PlanUpsert, PaymentProviderSettingUpdate,
                          LegalDocumentUpdate, SupportContactUpdate, SubscriptionMe,
                          SubscriptionPaymentRequest)
@@ -36,6 +36,27 @@ from sqlalchemy.exc import IntegrityError
 router = APIRouter(prefix="/api/v1", tags=["abonnements et administration"])
 
 
+ADMIN_PERMISSION_REGISTRY = {
+    "dashboard.read": ("Tableau de bord", "Voir les indicateurs et la santé des services."),
+    "integrations.read": ("Intégrations", "Consulter et tester les intégrations configurées."),
+    "payment_provider.read": ("État du prestataire", "Consulter l’état et la configuration publique PayDunya."),
+    "users.read": ("Comptes utilisateurs", "Consulter les comptes clients."),
+    "users.auth_support": ("Assistance aux comptes", "Déclencher un accès provisoire à usage unique pour aider un client."),
+    "workspaces.read": ("Entreprises et équipes", "Consulter les espaces et les équipes."),
+    "subscriptions.read": ("Abonnements", "Consulter les formules souscrites."),
+    "subscriptions.manage": ("Gestion des abonnements", "Enregistrer une activation manuelle avec justification."),
+    "plans.read": ("Formules", "Consulter les formules, limites et fonctionnalités."),
+    "plans.manage": ("Gestion des formules", "Modifier les prix, limites et droits des formules."),
+    "payments.read": ("Paiements", "Consulter les demandes et leur historique."),
+    "payments.review": ("Validation des paiements", "Examiner une demande manuelle et consigner la décision."),
+    "audit.read": ("Journal d’administration", "Consulter les actions administratives."),
+    "platform.read": ("Paramètres de plateforme", "Consulter les coordonnées et documents publiés."),
+    "legal_documents.manage": ("Documents juridiques", "Modifier les textes visibles par les utilisateurs."),
+    "support_contact.manage": ("Contact d’assistance", "Modifier le contact public d’assistance."),
+    "activity_settings.manage": ("Règles d’annulation", "Régler le délai d’annulation des ventes et achats."),
+}
+
+
 def require_admin(profile: CurrentProfile) -> Profile:
     if profile.role not in (Role.admin, Role.super_admin):
         raise HTTPException(403, {"code": "admin_required", "message": "Cette action est réservée à l’administration."})
@@ -43,6 +64,45 @@ def require_admin(profile: CurrentProfile) -> Profile:
 
 
 AdminProfile = Annotated[Profile, Depends(require_admin)]
+
+
+def require_admin_permission(permission_key: str):
+    if permission_key not in ADMIN_PERMISSION_REGISTRY:
+        raise ValueError(f"Unknown CIME admin permission: {permission_key}")
+
+    def check_permission(profile: CurrentProfile,
+                         db: Session = Depends(get_db)) -> Profile:
+        if profile.role is Role.super_admin:
+            return profile
+        if profile.role is not Role.admin:
+            raise HTTPException(403, {"code": "admin_required",
+                "message": "Cette action est réservée à l’administration."})
+        if db.get(AdminPermissionGrant, (profile.id, permission_key)) is None:
+            raise HTTPException(403, {"code": "admin_permission_required",
+                "permission": permission_key,
+                "message": "Cette action ne fait pas partie des droits accordés à votre compte."})
+        return profile
+
+    return check_permission
+
+
+AdminDashboard = Annotated[Profile, Depends(require_admin_permission("dashboard.read"))]
+AdminIntegrationsRead = Annotated[Profile, Depends(require_admin_permission("integrations.read"))]
+AdminPaymentProviderRead = Annotated[Profile, Depends(require_admin_permission("payment_provider.read"))]
+AdminUsersRead = Annotated[Profile, Depends(require_admin_permission("users.read"))]
+AdminAccountSupport = Annotated[Profile, Depends(require_admin_permission("users.auth_support"))]
+AdminWorkspacesRead = Annotated[Profile, Depends(require_admin_permission("workspaces.read"))]
+AdminSubscriptionsRead = Annotated[Profile, Depends(require_admin_permission("subscriptions.read"))]
+AdminSubscriptionsManage = Annotated[Profile, Depends(require_admin_permission("subscriptions.manage"))]
+AdminPlansRead = Annotated[Profile, Depends(require_admin_permission("plans.read"))]
+AdminPlansManage = Annotated[Profile, Depends(require_admin_permission("plans.manage"))]
+AdminPaymentsRead = Annotated[Profile, Depends(require_admin_permission("payments.read"))]
+AdminPaymentsReview = Annotated[Profile, Depends(require_admin_permission("payments.review"))]
+AdminAuditRead = Annotated[Profile, Depends(require_admin_permission("audit.read"))]
+AdminPlatformRead = Annotated[Profile, Depends(require_admin_permission("platform.read"))]
+AdminLegalManage = Annotated[Profile, Depends(require_admin_permission("legal_documents.manage"))]
+AdminSupportContactManage = Annotated[Profile, Depends(require_admin_permission("support_contact.manage"))]
+AdminActivitySettingsManage = Annotated[Profile, Depends(require_admin_permission("activity_settings.manage"))]
 
 
 def require_super_admin(profile: CurrentProfile) -> Profile:
@@ -68,8 +128,78 @@ def _https_url_is_configured(value: str | None) -> bool:
             and parsed.username is None and parsed.password is None)
 
 
+def _admin_permissions(user_id: uuid.UUID, db: Session) -> list[str]:
+    return sorted(db.scalars(select(AdminPermissionGrant.permission_key).where(
+        AdminPermissionGrant.user_id == user_id)).all())
+
+
+@router.get("/admin/access/me")
+def current_admin_access(admin: AdminProfile, db: Session = Depends(get_db)):
+    permissions = (sorted(ADMIN_PERMISSION_REGISTRY) if admin.role is Role.super_admin
+        else _admin_permissions(admin.id, db))
+    return {"id": str(admin.id), "full_name": admin.full_name, "role": admin.role.value,
+        "must_change_pin": admin.must_change_pin, "permissions": permissions}
+
+
+@router.get("/admin/permissions")
+def list_admin_permissions(admin: SuperAdminProfile):
+    return [{"key": key, "label": label, "description": description}
+        for key, (label, description) in ADMIN_PERMISSION_REGISTRY.items()]
+
+
+@router.get("/admin/administrators")
+def list_delegated_administrators(admin: SuperAdminProfile,
+                                  db: Session = Depends(get_db)):
+    rows = db.scalars(select(Profile).where(Profile.role == Role.admin)
+        .order_by(Profile.created_at.desc())).all()
+    return [{"id": str(row.id), "full_name": row.full_name,
+        "phone_number": row.phone_number, "created_at": row.created_at,
+        "permissions": _admin_permissions(row.id, db)} for row in rows]
+
+
+@router.put("/admin/users/{user_id}/admin-access")
+def update_delegated_admin_access(user_id: uuid.UUID, payload: AdminAccessUpdate,
+        admin: SuperAdminProfile, db: Session = Depends(get_db)):
+    if user_id == admin.id:
+        raise HTTPException(409, {"code": "cannot_change_own_admin_access",
+            "message": "Le Super Administrateur ne peut pas modifier ses propres droits."})
+    target = db.scalar(select(Profile).where(Profile.id == user_id).with_for_update())
+    if target is None:
+        raise HTTPException(404, "Compte utilisateur introuvable.")
+    if target.role is Role.super_admin:
+        raise HTTPException(409, {"code": "super_admin_access_is_owner_only",
+            "message": "Les droits du Super Administrateur ne peuvent pas être délégués ni modifiés ici."})
+    if target.role not in (Role.merchant, Role.admin):
+        raise HTTPException(409, {"code": "account_role_not_delegable",
+            "message": "Seul un compte commerçant peut rejoindre le cercle des administrateurs."})
+    requested = set(payload.permissions)
+    unknown = requested - set(ADMIN_PERMISSION_REGISTRY)
+    if unknown:
+        raise HTTPException(422, {"code": "unknown_admin_permission",
+            "message": "Un ou plusieurs droits demandés ne sont pas reconnus."})
+    if payload.role == "merchant" and requested:
+        raise HTTPException(422, {"code": "merchant_cannot_keep_admin_permissions",
+            "message": "Retirez les droits administrateur avant de repasser ce compte en compte commerçant."})
+
+    old_role = target.role.value
+    old_permissions = _admin_permissions(target.id, db)
+    target.role = Role(payload.role)
+    db.execute(delete(AdminPermissionGrant).where(
+        AdminPermissionGrant.user_id == target.id))
+    if payload.role == "admin":
+        db.add_all(AdminPermissionGrant(user_id=target.id,
+            permission_key=key, granted_by=admin.id) for key in sorted(requested))
+    db.add(AdminAuditLog(actor_id=admin.id, action="admin.access.updated",
+        target_id=str(target.id), justification=payload.justification.strip(),
+        old_value={"role": old_role, "permissions": old_permissions},
+        new_value={"role": payload.role, "permissions": sorted(requested)}))
+    db.commit()
+    return {"id": str(target.id), "role": target.role.value,
+        "permissions": sorted(requested)}
+
+
 @router.get("/admin/health")
-def admin_health(admin: AdminProfile, db: Session = Depends(get_db)):
+def admin_health(admin: AdminDashboard, db: Session = Depends(get_db)):
     checked_at = datetime.now(timezone.utc).isoformat()
     database = {"status": "healthy", "checked_at": checked_at}
     try:
@@ -83,7 +213,7 @@ def admin_health(admin: AdminProfile, db: Session = Depends(get_db)):
 
 
 @router.get("/admin/integrations")
-def admin_integrations(admin: AdminProfile):
+def admin_integrations(admin: AdminIntegrationsRead):
     cfg = settings()
     supabase_host = urlparse(cfg.supabase_url).hostname
     supabase_configured = (cfg.supabase_url.startswith("https://") and bool(supabase_host)
@@ -136,7 +266,7 @@ def admin_integrations(admin: AdminProfile):
 
 
 @router.post("/admin/integrations/{service}/check")
-async def check_integration(service: str, admin: AdminProfile):
+async def check_integration(service: str, admin: AdminIntegrationsRead):
     try:
         cfg = settings()
     except ValidationError as exc:
@@ -206,7 +336,7 @@ async def check_integration(service: str, admin: AdminProfile):
 
 
 @router.get("/admin/subscriptions")
-def list_subscriptions(admin: AdminProfile, db: Session = Depends(get_db), limit: int = 100):
+def list_subscriptions(admin: AdminSubscriptionsRead, db: Session = Depends(get_db), limit: int = 100):
     limit = max(1, min(limit, 500))
     rows = db.execute(select(Subscription, Profile).join(Profile, Profile.id == Subscription.user_id)
         .order_by(Subscription.created_at.desc()).limit(limit)).all()
@@ -219,7 +349,7 @@ def list_subscriptions(admin: AdminProfile, db: Session = Depends(get_db), limit
 
 
 @router.get("/admin/audit-log")
-def list_admin_audit_log(admin: AdminProfile, db: Session = Depends(get_db), limit: int = 100):
+def list_admin_audit_log(admin: AdminAuditRead, db: Session = Depends(get_db), limit: int = 100):
     limit = max(1, min(limit, 500))
     rows = db.execute(select(AdminAuditLog, Profile.full_name).outerjoin(
         Profile, Profile.id == AdminAuditLog.actor_id)
@@ -232,7 +362,7 @@ def list_admin_audit_log(admin: AdminProfile, db: Session = Depends(get_db), lim
 
 
 @router.get("/admin/support/contact")
-def admin_support_contact(admin: AdminProfile, db: Session = Depends(get_db)):
+def admin_support_contact(admin: AdminPlatformRead, db: Session = Depends(get_db)):
     setting = db.get(PlatformSetting, "support_whatsapp_number")
     number = setting.value if setting and setting.value else None
     return {"configured": number is not None, "whatsapp_number": number}
@@ -240,7 +370,7 @@ def admin_support_contact(admin: AdminProfile, db: Session = Depends(get_db)):
 
 @router.put("/admin/support/contact")
 def update_admin_support_contact(payload: SupportContactUpdate,
-        admin: SuperAdminProfile, db: Session = Depends(get_db)):
+        admin: AdminSupportContactManage, db: Session = Depends(get_db)):
     setting = db.scalar(select(PlatformSetting).where(
         PlatformSetting.key == "support_whatsapp_number").with_for_update())
     old_number = setting.value if setting else None
@@ -262,6 +392,43 @@ def update_admin_support_contact(payload: SupportContactUpdate,
     db.commit()
     return {"configured": payload.whatsapp_number is not None,
         "whatsapp_number": payload.whatsapp_number}
+
+
+@router.get("/admin/activity-settings")
+def admin_activity_settings(admin: AdminPlatformRead, db: Session = Depends(get_db)):
+    setting = db.get(PlatformSetting, "operation_cancellation_window_hours")
+    try:
+        hours = int(setting.value) if setting else 10
+    except (TypeError, ValueError):
+        hours = 10
+    if hours < 1 or hours > 72:
+        hours = 10
+    return {"cancellation_window_hours": hours,
+        "default_cancellation_window_hours": 10, "maximum_hours": 72}
+
+
+@router.put("/admin/activity-settings")
+def update_admin_activity_settings(payload: CancellationWindowUpdate,
+        admin: AdminActivitySettingsManage, db: Session = Depends(get_db)):
+    setting = db.scalar(select(PlatformSetting).where(
+        PlatformSetting.key == "operation_cancellation_window_hours").with_for_update())
+    old_hours = setting.value if setting else "10 (défaut)"
+    now = datetime.now(timezone.utc)
+    if setting is None:
+        setting = PlatformSetting(key="operation_cancellation_window_hours",
+            value=str(payload.hours), updated_by=admin.id, updated_at=now)
+        db.add(setting)
+    else:
+        setting.value = str(payload.hours)
+        setting.updated_by = admin.id
+        setting.updated_at = now
+    db.add(AdminAuditLog(actor_id=admin.id, action="platform.cancellation_window.updated",
+        target_id="operation_cancellation_window_hours",
+        justification=payload.justification.strip(), old_value={"hours": old_hours},
+        new_value={"hours": payload.hours}))
+    db.commit()
+    return {"cancellation_window_hours": payload.hours,
+        "default_cancellation_window_hours": 10, "maximum_hours": 72}
 
 
 _LEGAL_DOCUMENTS = {
@@ -290,14 +457,14 @@ def public_legal_document(kind: str, db: Session = Depends(get_db)):
 
 
 @router.get("/admin/legal-documents")
-def admin_legal_documents(admin: AdminProfile, db: Session = Depends(get_db)):
+def admin_legal_documents(admin: AdminPlatformRead, db: Session = Depends(get_db)):
     return {"documents": [_legal_document_payload(kind, db, include_draft=True)
         for kind in _LEGAL_DOCUMENTS]}
 
 
 @router.put("/admin/legal-documents/{kind}")
 def update_admin_legal_document(kind: str, payload: LegalDocumentUpdate,
-        admin: SuperAdminProfile, db: Session = Depends(get_db)):
+        admin: AdminLegalManage, db: Session = Depends(get_db)):
     document = _LEGAL_DOCUMENTS.get(kind)
     if document is None:
         raise HTTPException(404, {"code": "legal_document_not_found",
@@ -360,7 +527,7 @@ def _payment_provider_enabled_for_environment(row, cfg,
 
 
 @router.get("/admin/payment-provider")
-def admin_payment_provider(admin: AdminProfile, db: Session = Depends(get_db)):
+def admin_payment_provider(admin: AdminPaymentProviderRead, db: Session = Depends(get_db)):
     """Expose safe operational status only; provider secrets never leave the backend."""
     row = db.get(PaymentProviderSetting, 1)
     provider = row.provider if row is not None else "paydunya"
@@ -569,7 +736,7 @@ def my_subscription_payments(profile: CurrentProfile, workspace: ActiveWorkspace
 
 
 @router.get("/admin/overview")
-def admin_overview(admin: AdminProfile, db: Session = Depends(get_db)):
+def admin_overview(admin: AdminDashboard, db: Session = Depends(get_db)):
     users = db.scalar(select(func.count()).select_from(Profile)) or 0
     active_subs = db.scalar(select(func.count()).select_from(Subscription).where(
         Subscription.status == SubscriptionStatus.active)) or 0
@@ -580,7 +747,7 @@ def admin_overview(admin: AdminProfile, db: Session = Depends(get_db)):
 
 
 @router.get("/admin/users")
-def list_users(admin: AdminProfile, db: Session = Depends(get_db), limit: int = 100):
+def list_users(admin: AdminUsersRead, db: Session = Depends(get_db), limit: int = 100):
     limit = max(1, min(limit, 500))
     rows = db.scalars(select(Profile).order_by(Profile.created_at.desc()).limit(limit)).all()
     return [{"id": str(row.id), "phone_number": row.phone_number,
@@ -589,7 +756,7 @@ def list_users(admin: AdminProfile, db: Session = Depends(get_db), limit: int = 
 
 
 @router.get("/admin/workspaces")
-def list_workspaces_admin(admin: AdminProfile, db: Session = Depends(get_db), limit: int = 200):
+def list_workspaces_admin(admin: AdminWorkspacesRead, db: Session = Depends(get_db), limit: int = 200):
     limit = max(1, min(limit, 500))
     rows = db.execute(select(Workspace, Profile)
         .join(Profile, Profile.id == Workspace.owner_user_id)
@@ -627,7 +794,7 @@ def list_workspaces_admin(admin: AdminProfile, db: Session = Depends(get_db), li
 
 
 @router.get("/admin/payments")
-def list_subscription_payments(admin: AdminProfile, db: Session = Depends(get_db),
+def list_subscription_payments(admin: AdminPaymentsRead, db: Session = Depends(get_db),
         limit: int = Query(default=100, ge=1, le=500), offset: int = Query(default=0, ge=0),
         status: PaymentStatus | None = None,
         payment_method: str | None = Query(default=None, max_length=32),
@@ -665,7 +832,7 @@ def list_subscription_payments(admin: AdminProfile, db: Session = Depends(get_db
 
 
 @router.get("/admin/payments/{payment_id}")
-def subscription_payment_detail(payment_id: uuid.UUID, admin: AdminProfile,
+def subscription_payment_detail(payment_id: uuid.UUID, admin: AdminPaymentsRead,
                                 db: Session = Depends(get_db)):
     row = db.execute(select(SubscriptionPayment, Profile, Workspace)
         .join(Profile, Profile.id == SubscriptionPayment.user_id)
@@ -699,18 +866,18 @@ def subscription_payment_detail(payment_id: uuid.UUID, admin: AdminProfile,
 
 
 @router.get("/admin/plans", response_model=list[PlanRead])
-def list_plans(admin: AdminProfile, db: Session = Depends(get_db)):
+def list_plans(admin: AdminPlansRead, db: Session = Depends(get_db)):
     return sorted(plan_catalog(db, include_archived=True),
         key=lambda plan: (plan["sort_order"], plan["monthly_price"], plan["code"]))
 
 
 @router.get("/admin/feature-registry")
-def admin_feature_registry(admin: AdminProfile, db: Session = Depends(get_db)):
+def admin_feature_registry(admin: AdminPlansRead, db: Session = Depends(get_db)):
     return feature_catalog(db)
 
 
 @router.get("/admin/subscription-settings")
-def admin_subscription_settings(admin: AdminProfile):
+def admin_subscription_settings(admin: AdminPlansRead):
     return {"grace_days": settings().subscription_grace_days,
         "source": "SUBSCRIPTION_GRACE_DAYS (configuration serveur)",
         "default_days": 7}
@@ -751,7 +918,7 @@ def _freeze_existing_terms(code: str, db: Session, now: datetime) -> None:
 
 
 @router.post("/admin/plans", response_model=PlanRead, status_code=201)
-def create_plan(payload: PlanCreate, admin: SuperAdminProfile, db: Session = Depends(get_db)):
+def create_plan(payload: PlanCreate, admin: AdminPlansManage, db: Session = Depends(get_db)):
     if db.get(SubscriptionPlan, payload.code) is not None:
         raise HTTPException(409, {"code": "plan_code_exists", "message": "Ce code de formule existe déjà."})
     unknown_features = set(payload.features) - set(FEATURE_REGISTRY)
@@ -777,7 +944,7 @@ def create_plan(payload: PlanCreate, admin: SuperAdminProfile, db: Session = Dep
 
 
 @router.put("/admin/plans/{code}", response_model=PlanRead)
-def update_plan(code: str, payload: PlanUpsert, admin: SuperAdminProfile, db: Session = Depends(get_db)):
+def update_plan(code: str, payload: PlanUpsert, admin: AdminPlansManage, db: Session = Depends(get_db)):
     existing = db.scalar(select(SubscriptionPlan).where(
         SubscriptionPlan.code == code).with_for_update())
     if existing is None and code not in DEFAULT_PLANS:
@@ -841,7 +1008,7 @@ def _subscription_start(user_id: uuid.UUID, db: Session, now: datetime, workspac
 
 @router.post("/admin/payments/{payment_id}/approve")
 def approve_subscription_payment(payment_id: uuid.UUID, payload: AdminPaymentDecision,
-        admin: AdminProfile, db: Session = Depends(get_db)):
+        admin: AdminPaymentsReview, db: Session = Depends(get_db)):
     # Workspace payment requests and approvals lock Profile -> Workspace -> Plan.
     # This common order serializes workspace quota/contract changes without a cycle.
     payment_owner = db.scalar(select(SubscriptionPayment.user_id).where(
@@ -928,7 +1095,7 @@ def approve_subscription_payment(payment_id: uuid.UUID, payload: AdminPaymentDec
 
 @router.post("/admin/payments/{payment_id}/reject")
 def reject_subscription_payment(payment_id: uuid.UUID, payload: AdminPaymentDecision,
-        admin: AdminProfile, db: Session = Depends(get_db)):
+        admin: AdminPaymentsReview, db: Session = Depends(get_db)):
     payment = db.scalar(select(SubscriptionPayment).where(
         SubscriptionPayment.id == payment_id).with_for_update())
     if payment is None:
@@ -946,7 +1113,7 @@ def reject_subscription_payment(payment_id: uuid.UUID, payload: AdminPaymentDeci
 
 
 @router.post("/admin/subscriptions/activate")
-def activate_subscription(payload: AdminActivation, admin: AdminProfile,
+def activate_subscription(payload: AdminActivation, admin: AdminSubscriptionsManage,
                           db: Session = Depends(get_db)):
     user = db.get(Profile, payload.user_id)
     if user is None:
@@ -1012,26 +1179,41 @@ def activate_subscription(payload: AdminActivation, admin: AdminProfile,
 
 
 @router.post("/admin/users/{user_id}/reset-pin")
-def reset_pin(user_id: uuid.UUID, admin: AdminProfile, db: Session = Depends(get_db)):
+def reset_pin(user_id: uuid.UUID, payload: AdminActionJustification,
+              admin: AdminAccountSupport, db: Session = Depends(get_db)):
     cfg = settings()
     user = db.get(Profile, user_id)
     if user is None:
         raise HTTPException(404, "Compte introuvable.")
+    if user.id == admin.id:
+        raise HTTPException(409, {"code": "cannot_reset_own_pin",
+            "message": "Utilisez la récupération de compte plutôt que cette action d’assistance."})
+    if user.role is Role.super_admin:
+        raise HTTPException(403, {"code": "super_admin_recovery_owner_only",
+            "message": "Seul le Super Administrateur peut rétablir l’accès d’un compte propriétaire."})
+    if user.role is Role.admin and admin.role is not Role.super_admin:
+        raise HTTPException(403, {"code": "administrator_recovery_owner_only",
+            "message": "Seul le Super Administrateur peut rétablir l’accès d’un autre administrateur."})
     if not cfg.supabase_service_role_key:
         raise HTTPException(503, {"code": "admin_auth_unconfigured", "message": "La clé d’administration Supabase n’est pas configurée."})
-    pin = "".join(secrets.choice(string.digits) for _ in range(6))
+    # Auth is password-based and the client requires at least 8 characters.
+    # Use a one-time, easy-to-transcribe alphanumeric password that cannot be
+    # confused with the app's former six-digit PIN terminology.
+    alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
+    temporary_password = "".join(secrets.choice(alphabet) for _ in range(16))
     base = cfg.supabase_url.rstrip("/")
     key = cfg.supabase_service_role_key.get_secret_value()
     try:
         response = httpx.put(f"{base}/auth/v1/admin/users/{user.id}",
             headers={"apikey": key, "Authorization": f"Bearer {key}"},
-            json={"password": pin}, timeout=10)
+            json={"password": temporary_password}, timeout=10)
         response.raise_for_status()
     except httpx.HTTPError as exc:
         raise HTTPException(502, {"code": "auth_admin_failed", "message": "La réinitialisation Supabase a échoué."}) from exc
     user.must_change_pin = True
     db.add(AdminAuditLog(actor_id=admin.id, action="auth.pin_reset",
-        target_id=str(user.id), justification="Réinitialisation du PIN déclenchée par un administrateur"))
+        target_id=str(user.id), justification=payload.justification.strip()))
     db.commit()
-    # The temporary PIN is returned once; never persist or log it.
-    return {"user_id": str(user.id), "temporary_pin": pin, "must_change_pin": True}
+    # The temporary password is returned once; never persist or log it.
+    return {"user_id": str(user.id), "temporary_password": temporary_password,
+        "must_change_pin": True}

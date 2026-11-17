@@ -32,12 +32,16 @@ app.include_router(marketplace_router)
 
 REQUIRED_READINESS_TABLES = {
     "admin_audit_log",
+    "admin_permission_grants",
     "expenses",
     "profiles",
+    "revoked_auth_sessions",
     "products",
     "purchase_items",
     "purchases",
     "sale_items",
+    "sale_payments",
+    "operation_cancellations",
     "sales",
     "stock_movements",
     "subscription_payments",

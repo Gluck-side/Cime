@@ -1,13 +1,17 @@
+import re
+from decimal import Decimal
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.assistant_provider import VigieProvider, get_vigie_provider
 from app.auth import CurrentProfile
+from app.assistant import extract_numbers, normalize
 from app.db import get_db
-from app.models import Product
+from app.models import Product, Sale, SaleItem
 from app.plans import require_feature
-from app.routers import adjust_stock, create_expense, create_purchase, create_sale
+from app.routers import adjust_stock, create_expense, create_purchase, create_sale, record_sale_payment
 from app.schemas import (AssistantConfirmRequest, AssistantParseRequest,
                          AssistantParseResponse)
 from app.workspace_routes import ActiveWorkspace, require_workspace_permission
@@ -21,6 +25,111 @@ def parse_text(payload: AssistantParseRequest, profile: CurrentProfile, workspac
                provider: VigieProvider = Depends(get_vigie_provider)):
     require_workspace_permission(workspace, "products.read")
     require_feature(profile, db, "voice_input", workspace.id)
+    # Accent-insensitive matching matters for dictated French ("régler sa
+    # dette"). Keep this deterministic/local: no external assistant call is
+    # needed to propose a customer payment.
+    normalized = normalize(payload.text)
+    payment_match = re.search(
+        r"\b(?:pay(?:e|er)|regl(?:e|er)|vers(?:e|er)|encaiss(?:e|er)|"
+        r"rec(?:u|oit|evoir))\b", normalized)
+    payment_intent = (payment_match is not None and re.search(
+        r"\b(?:client|reste|dette|doit|devait|credit|solde)\b", normalized) is not None)
+    if payment_intent:
+        open_sales = list(db.scalars(select(Sale).where(
+            Sale.workspace_id == workspace.id,
+            Sale.amount_paid < Sale.total_amount
+        ).order_by(Sale.occurred_at.desc()).limit(100)).all())
+        candidates = []
+        for sale in open_sales:
+            items = list(db.scalars(select(SaleItem).where(
+                SaleItem.sale_id == sale.id)).all())
+            products_text = ", ".join(dict.fromkeys(item.product_name for item in items))
+            item_details = [{
+                "product_name": item.product_name,
+                "quantity": str(item.quantity),
+            } for item in items]
+            candidates.append({
+                "sale_id": str(sale.id), "customer_name": sale.customer_name,
+                "products": products_text, "total": sale.total_amount,
+                "amount_paid": sale.amount_paid,
+                "balance_due": sale.total_amount-sale.amount_paid,
+                "items": item_details,
+                "occurred_at": sale.occurred_at.isoformat(),
+            })
+        # A customer name, product name and (when the utterance gives a unit
+        # count) line quantity narrow the list. A balance amount before the
+        # payment verb, as in "il me devait 50 000 et vient de régler sa
+        # dette", can also identify the exact open sale.
+        matched_candidates = []
+        numbers = extract_numbers(payload.text)
+        quantity_numbers = {value for _, _, value in numbers if value <= 1000}
+        unit_mentioned = re.search(
+            r"\b(?:sac|carton|kg|kilo|bidon|bouteille|unite|piece|boite)s?\b", normalized)
+        for candidate in candidates:
+            customer_match = bool(candidate["customer_name"] and
+                normalize(candidate["customer_name"]) in normalized)
+            product_match = any(normalize(name).strip() in normalized
+                for name in candidate["products"].split(", ") if name)
+            quantity_match = bool(unit_mentioned and any(
+                Decimal(detail["quantity"]) in quantity_numbers
+                for detail in candidate["items"]))
+            if customer_match or product_match or quantity_match:
+                matched_candidates.append(candidate)
+
+        balance_numbers = {int(value) for start, _, value in numbers
+            if payment_match and start < payment_match.start() and value == int(value)}
+        debt_wording = re.search(r"\b(?:dette|solde|reste|devait)\b", normalized) is not None
+        balance_matches = [candidate for candidate in matched_candidates or candidates
+            if candidate["balance_due"] in balance_numbers]
+        if balance_matches:
+            matched_candidates = balance_matches
+        if len(matched_candidates) == 1:
+            candidates = matched_candidates
+        elif not matched_candidates and len(candidates) == 1:
+            pass
+        else:
+            candidates = matched_candidates or candidates
+
+        paid_amount = next((int(value) for start, _, value in numbers
+            if payment_match and start > payment_match.end() and value == int(value)), None)
+        ambiguities = []
+        sale_id = None
+        customer_name = None
+        balance = None
+        if len(candidates) == 1:
+            candidate = candidates[0]
+            sale_id = candidate["sale_id"]
+            customer_name = candidate["customer_name"]
+            balance = candidate["balance_due"]
+            # If the utterance says the customer owed a stated amount and has
+            # now settled that debt, accept that amount only when it exactly
+            # matches the selected sale's current balance. Otherwise ask the
+            # merchant to enter the amount in the confirmation card.
+            if paid_amount is None and debt_wording and balance in balance_numbers:
+                paid_amount = balance
+            if paid_amount is None and "reste" in normalized:
+                paid_amount = balance
+            if paid_amount is None:
+                ambiguities.append("Précisez le montant reçu; le solde complet est affiché dans la proposition.")
+            elif paid_amount > balance:
+                ambiguities.append("Le montant annoncé dépasse le solde dû; vérifiez le règlement.")
+        elif candidates:
+            ambiguities.append("Plusieurs ventes restent à régler; choisissez le bon client et la bonne vente.")
+        else:
+            ambiguities.append("Aucune vente avec un solde restant n’a été trouvée dans cet espace.")
+        proposal = {
+            "type": "sale_payment", "product_id": None,
+            "product": candidates[0]["products"] if len(candidates) == 1 else None,
+            "quantity": "1", "unit": None, "unit_price": None,
+            "total": candidates[0]["total"] if len(candidates) == 1 else None,
+            "amount_paid": paid_amount, "sale_id": sale_id,
+            "customer_name": customer_name, "balance_due": balance,
+            "candidates": candidates[:20], "confidence": 0.9 if sale_id and not ambiguities else 0.55,
+            "ambiguities": ambiguities,
+        }
+        return {"proposal": proposal, "saved": False,
+            "message": "Vérifiez le client, le solde et le montant reçu. Rien n’a été enregistré.",
+            "assistant": {"name": "VIGIE", "provider": "local_rules", "external": False}}
     products = list(db.scalars(select(Product).where(Product.workspace_id == workspace.id,
         Product.archived.is_(False))).all())
     proposal = provider.propose(payload.text, products)
@@ -51,4 +160,8 @@ def confirm_operation(payload: AssistantConfirmRequest, profile: CurrentProfile,
         adjustment = payload.stock_adjustment
         result = adjust_stock(adjustment.product_id, adjustment, profile, workspace, db)
         return {"type": "stock_adjust", "result": result}
+    if payload.sale_payment:
+        payment = payload.sale_payment
+        return {"type": "sale_payment", "result": record_sale_payment(
+            payment.sale_id, payment, profile, workspace, db)}
     raise HTTPException(422, "Aucune opération à confirmer.")

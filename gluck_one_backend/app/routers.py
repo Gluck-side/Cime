@@ -5,27 +5,75 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from app.auth import AuthenticatedProfile, CurrentProfile
+from app.auth import AuthenticatedPrincipal, AuthenticatedProfile, CurrentProfile
 from app.config import settings
 from app.db import get_db
-from app.models import Expense, Product, Profile, Purchase, PurchaseItem, Sale, SaleItem, StockMovement
+from app.models import (Expense, OperationCancellation, PlatformSetting, Product, Profile,
+                        RevokedAuthSession,
+                        Purchase, PurchaseItem, Sale, SaleItem, SalePayment, StockMovement)
 from app.plans import assert_limit
 from app.schemas import (ExpenseCreate, ExpenseRead, ProductCreate, ProductRead,
-                         ProductUpdate, PurchaseCreate, PurchaseRead, SaleCreate, SaleRead,
+                         OperationCancellationCreate, ProductUpdate, PurchaseCreate, PurchaseRead,
+                         SaleCreate, SaleRead, SalePaymentCreate, SalePaymentRead,
                          StockAdjustment, SummaryRead, TemporaryPasswordChange)
 from app.workspace_routes import ActiveWorkspace, require_workspace_permission
 
 router = APIRouter(prefix="/api/v1", tags=["activité"])
 
 
+@router.post("/auth/logout")
+def revoke_current_session(principal: AuthenticatedPrincipal,
+                           db: Session = Depends(get_db)) -> dict[str, bool]:
+    """Deny this access-token session at the API before the client clears it."""
+    expires_at = datetime.fromtimestamp(principal.expires_at, timezone.utc)
+    revocation = db.get(RevokedAuthSession, principal.session_id)
+    if revocation is None:
+        db.add(RevokedAuthSession(session_id=principal.session_id,
+                                  user_id=principal.id, expires_at=expires_at))
+    else:
+        if revocation.user_id != principal.id:
+            raise HTTPException(401, {"code": "invalid_session", "message": "Session invalide."})
+        if revocation.expires_at < expires_at:
+            revocation.expires_at = expires_at
+    db.commit()
+    return {"revoked": True}
+
+
 def _sale_read(sale: Sale) -> SaleRead:
     return SaleRead(id=sale.id, operation_id=sale.operation_id, occurred_at=sale.occurred_at,
         customer_name=sale.customer_name, due_date=sale.due_date, total_amount=sale.total_amount,
         amount_paid=sale.amount_paid, balance_due=sale.total_amount - sale.amount_paid,
-        payment_method=sale.payment_method)
+        payment_method=sale.payment_method, cancelled_at=sale.cancelled_at)
+
+
+def _cancellation_window_hours(db: Session) -> int:
+    setting = db.get(PlatformSetting, "operation_cancellation_window_hours")
+    try:
+        hours = int(setting.value) if setting else 10
+    except (TypeError, ValueError):
+        hours = 10
+    return hours if 1 <= hours <= 72 else 10
+
+
+def _ensure_cancellable(occurred_at: datetime, hours: int) -> None:
+    now = datetime.now(timezone.utc)
+    timestamp = occurred_at if occurred_at.tzinfo else occurred_at.replace(tzinfo=timezone.utc)
+    elapsed = now - timestamp
+    if elapsed.total_seconds() < 0 or elapsed > timedelta(hours=hours):
+        raise HTTPException(409, {"code": "cancellation_window_expired",
+            "message": f"L’annulation est possible pendant {hours} heures après l’opération."})
+
+
+def _validate_refund(payload: OperationCancellationCreate, amount_paid: int) -> None:
+    if payload.refund_amount > amount_paid:
+        raise HTTPException(422, {"code": "refund_exceeds_paid_amount",
+            "message": "Le remboursement déclaré dépasse le montant réellement encaissé ou payé."})
+    if payload.refund_amount and payload.refund_method is None:
+        raise HTTPException(422, {"code": "refund_method_required",
+            "message": "Indiquez le moyen utilisé pour le remboursement réellement effectué."})
 
 
 @router.get("/me")
@@ -202,6 +250,11 @@ def create_sale(payload: SaleCreate, profile: CurrentProfile, workspace: ActiveW
         db.add(StockMovement(user_id=profile.id, workspace_id=workspace.id, created_by=profile.id,
             product_id=product.id, operation_id=uuid.uuid4(),
             kind="sale", quantity_delta=-line.quantity, unit_cost=product.average_cost))
+    if payload.amount_paid > 0:
+        db.add(SalePayment(workspace_id=workspace.id, sale_id=sale.id,
+            user_id=profile.id, created_by=profile.id, operation_id=payload.operation_id,
+            amount=payload.amount_paid, payment_method=payload.payment_method,
+            note="Règlement initial à la vente"))
     db.commit()
     db.refresh(sale)
     return _sale_read(sale)
@@ -216,6 +269,47 @@ def list_sales(profile: CurrentProfile, workspace: ActiveWorkspace, db: Session 
     return [_sale_read(row) for row in rows]
 
 
+def _sale_payment_read(payment: SalePayment, sale: Sale) -> SalePaymentRead:
+    return SalePaymentRead(id=payment.id, operation_id=payment.operation_id,
+        sale_id=payment.sale_id, amount=payment.amount, payment_method=payment.payment_method,
+        paid_at=payment.paid_at, balance_due=sale.total_amount-sale.amount_paid)
+
+
+@router.post("/sales/{sale_id}/payments", response_model=SalePaymentRead, status_code=201)
+def record_sale_payment(sale_id: uuid.UUID, payload: SalePaymentCreate,
+                        profile: CurrentProfile, workspace: ActiveWorkspace,
+                        db: Session = Depends(get_db)):
+    require_workspace_permission(workspace, "sales.write")
+    sale = db.scalar(select(Sale).where(or_(Sale.id == sale_id,
+        Sale.operation_id == sale_id),
+        Sale.workspace_id == workspace.id).with_for_update())
+    if sale is None:
+        raise HTTPException(404, "Vente introuvable dans cet espace.")
+    if payload.sale_id != sale.id:
+        raise HTTPException(422, "Le règlement doit viser la vente sélectionnée.")
+    existing = db.scalar(select(SalePayment).where(
+        SalePayment.workspace_id == workspace.id,
+        SalePayment.operation_id == payload.operation_id))
+    if existing:
+        return _sale_payment_read(existing, sale)
+    if sale.cancelled_at is not None:
+        raise HTTPException(409, "Cette vente est annulée; aucun règlement ne peut être ajouté.")
+    balance = sale.total_amount-sale.amount_paid
+    if payload.amount > balance:
+        raise HTTPException(422, {"code": "sale_payment_exceeds_balance",
+            "message": f"Le règlement dépasse le solde restant de {balance} FCFA."})
+    sale.amount_paid += payload.amount
+    payment = SalePayment(workspace_id=workspace.id, sale_id=sale.id,
+        user_id=profile.id, created_by=profile.id, operation_id=payload.operation_id,
+        amount=payload.amount, payment_method=payload.payment_method,
+        note=payload.note.strip() if payload.note else None)
+    db.add(payment)
+    db.commit()
+    db.refresh(payment)
+    db.refresh(sale)
+    return _sale_payment_read(payment, sale)
+
+
 @router.post("/purchases", response_model=PurchaseRead, status_code=201)
 def create_purchase(payload: PurchaseCreate, profile: CurrentProfile, workspace: ActiveWorkspace,
                     db: Session = Depends(get_db)):
@@ -226,7 +320,7 @@ def create_purchase(payload: PurchaseCreate, profile: CurrentProfile, workspace:
         return PurchaseRead(id=existing.id, operation_id=existing.operation_id,
             occurred_at=existing.occurred_at, supplier_name=existing.supplier_name,
             total_amount=existing.total_amount, amount_paid=existing.amount_paid,
-            balance_due=existing.total_amount-existing.amount_paid)
+            balance_due=existing.total_amount-existing.amount_paid, cancelled_at=existing.cancelled_at)
     assert_limit(profile, db, "operations", workspace.id)
     prepared = []
     total = 0
@@ -265,7 +359,97 @@ def create_purchase(payload: PurchaseCreate, profile: CurrentProfile, workspace:
     return PurchaseRead(id=purchase.id, operation_id=purchase.operation_id,
         occurred_at=purchase.occurred_at, supplier_name=purchase.supplier_name,
         total_amount=purchase.total_amount, amount_paid=purchase.amount_paid,
-        balance_due=purchase.total_amount-purchase.amount_paid)
+        balance_due=purchase.total_amount-purchase.amount_paid, cancelled_at=purchase.cancelled_at)
+
+
+@router.post("/sales/{sale_id}/cancel")
+def cancel_sale(sale_id: uuid.UUID, payload: OperationCancellationCreate,
+                profile: CurrentProfile, workspace: ActiveWorkspace,
+                db: Session = Depends(get_db)):
+    require_workspace_permission(workspace, "sales.write")
+    sale = db.scalar(select(Sale).where(Sale.id == sale_id,
+        Sale.workspace_id == workspace.id).with_for_update())
+    if sale is None:
+        raise HTTPException(404, "Vente introuvable dans cet espace.")
+    if sale.cancelled_at is not None:
+        raise HTTPException(409, "Cette vente est déjà annulée.")
+    hours = _cancellation_window_hours(db)
+    _ensure_cancellable(sale.occurred_at, hours)
+    _validate_refund(payload, sale.amount_paid)
+    items = db.scalars(select(SaleItem).where(SaleItem.sale_id == sale.id,
+        SaleItem.workspace_id == workspace.id).order_by(SaleItem.product_id).with_for_update()).all()
+    products = {}
+    for item in items:
+        product = db.scalar(select(Product).where(Product.id == item.product_id,
+            Product.workspace_id == workspace.id).with_for_update())
+        if product is None:
+            raise HTTPException(409, "Un produit de cette vente est introuvable; aucune annulation n’a été enregistrée.")
+        products[item.id] = product
+    now = datetime.now(timezone.utc)
+    sale.cancelled_at = now
+    for item in items:
+        product = products[item.id]
+        product.stock_quantity = Decimal(product.stock_quantity) + item.quantity
+        db.add(StockMovement(user_id=profile.id, workspace_id=workspace.id, created_by=profile.id,
+            product_id=product.id, operation_id=uuid.uuid4(), kind="sale_return",
+            quantity_delta=item.quantity, unit_cost=item.unit_cost,
+            note=f"Retour/annulation vente {sale.id}: {payload.reason.strip()[:180]}"))
+    db.add(OperationCancellation(workspace_id=workspace.id, operation_kind="sale",
+        operation_id=sale.id, user_id=profile.id, created_by=profile.id,
+        reason=payload.reason.strip(), refund_amount=payload.refund_amount,
+        refund_method=payload.refund_method,
+        refund_note=payload.refund_note.strip() if payload.refund_note else None))
+    db.commit()
+    return {"status": "cancelled", "operation_id": str(sale.id), "operation_kind": "sale",
+        "cancelled_at": now, "refund_recorded": payload.refund_amount,
+        "window_hours": hours,
+        "message": "Annulation enregistrée. Le remboursement déclaré est consigné comme effectué par l’utilisateur."}
+
+
+@router.post("/purchases/{purchase_id}/cancel")
+def cancel_purchase(purchase_id: uuid.UUID, payload: OperationCancellationCreate,
+                    profile: CurrentProfile, workspace: ActiveWorkspace,
+                    db: Session = Depends(get_db)):
+    require_workspace_permission(workspace, "purchases.write")
+    purchase = db.scalar(select(Purchase).where(or_(Purchase.id == purchase_id,
+        Purchase.operation_id == purchase_id),
+        Purchase.workspace_id == workspace.id).with_for_update())
+    if purchase is None:
+        raise HTTPException(404, "Achat introuvable dans cet espace.")
+    if purchase.cancelled_at is not None:
+        raise HTTPException(409, "Cet achat est déjà annulé.")
+    hours = _cancellation_window_hours(db)
+    _ensure_cancellable(purchase.occurred_at, hours)
+    _validate_refund(payload, purchase.amount_paid)
+    items = db.scalars(select(PurchaseItem).where(PurchaseItem.purchase_id == purchase.id,
+        PurchaseItem.workspace_id == workspace.id).order_by(PurchaseItem.product_id).with_for_update()).all()
+    products = {}
+    for item in items:
+        product = db.scalar(select(Product).where(Product.id == item.product_id,
+            Product.workspace_id == workspace.id).with_for_update())
+        if product is None or Decimal(product.stock_quantity) < item.quantity:
+            raise HTTPException(409, {"code": "purchase_return_stock_unavailable",
+                "message": "Le stock a déjà diminué. Corrigez le stock ou retournez les articles concernés avant d’annuler cet achat."})
+        products[item.id] = product
+    now = datetime.now(timezone.utc)
+    purchase.cancelled_at = now
+    for item in items:
+        product = products[item.id]
+        product.stock_quantity = Decimal(product.stock_quantity) - item.quantity
+        db.add(StockMovement(user_id=profile.id, workspace_id=workspace.id, created_by=profile.id,
+            product_id=product.id, operation_id=uuid.uuid4(), kind="purchase_return",
+            quantity_delta=-item.quantity, unit_cost=item.unit_cost,
+            note=f"Retour/annulation achat {purchase.id}: {payload.reason.strip()[:180]}"))
+    db.add(OperationCancellation(workspace_id=workspace.id, operation_kind="purchase",
+        operation_id=purchase.id, user_id=profile.id, created_by=profile.id,
+        reason=payload.reason.strip(), refund_amount=payload.refund_amount,
+        refund_method=payload.refund_method,
+        refund_note=payload.refund_note.strip() if payload.refund_note else None))
+    db.commit()
+    return {"status": "cancelled", "operation_id": str(purchase.id), "operation_kind": "purchase",
+        "cancelled_at": now, "refund_recorded": payload.refund_amount,
+        "window_hours": hours,
+        "message": "Annulation enregistrée. Le remboursement déclaré reçu est consigné par l’utilisateur."}
 
 
 @router.post("/expenses", response_model=ExpenseRead, status_code=201)
@@ -295,20 +479,27 @@ def daily_summary(profile: CurrentProfile, workspace: ActiveWorkspace, db: Sessi
     local_day = day or datetime.now(zone).date()
     start = datetime.combine(local_day, time.min, zone).astimezone(timezone.utc)
     end = start + timedelta(days=1)
-    sales = db.scalars(select(Sale).where(Sale.workspace_id == workspace.id,
+    all_sales = db.scalars(select(Sale).where(Sale.workspace_id == workspace.id,
         Sale.occurred_at >= start, Sale.occurred_at < end)).all()
+    sales = [sale for sale in all_sales if sale.cancelled_at is None]
     sale_ids = [sale.id for sale in sales]
     items = db.scalars(select(SaleItem).where(SaleItem.sale_id.in_(sale_ids))).all() if sale_ids else []
     expenses = db.scalars(select(Expense).where(Expense.workspace_id == workspace.id,
         Expense.occurred_at >= start, Expense.occurred_at < end)).all()
-    purchases = db.scalars(select(Purchase).where(Purchase.workspace_id == workspace.id,
+    all_purchases = db.scalars(select(Purchase).where(Purchase.workspace_id == workspace.id,
         Purchase.occurred_at >= start, Purchase.occurred_at < end)).all()
+    purchases = [purchase for purchase in all_purchases if purchase.cancelled_at is None]
+    cancellations = db.scalars(select(OperationCancellation).where(
+        OperationCancellation.workspace_id == workspace.id,
+        OperationCancellation.created_at >= start, OperationCancellation.created_at < end)).all()
     revenue = sum(s.total_amount for s in sales)
-    received = sum(s.amount_paid for s in sales)
+    sale_refunds = sum(c.refund_amount for c in cancellations if c.operation_kind == "sale")
+    supplier_refunds = sum(c.refund_amount for c in cancellations if c.operation_kind == "purchase")
+    received = sum(s.amount_paid for s in all_sales) - sale_refunds
     receivables = sum(s.total_amount - s.amount_paid for s in sales)
     cost = sum(int(Decimal(item.quantity) * item.unit_cost) for item in items)
     expense_total = sum(expense.amount for expense in expenses)
-    purchases_paid = sum(purchase.amount_paid for purchase in purchases)
+    purchases_paid = sum(purchase.amount_paid for purchase in all_purchases) - supplier_refunds
     gross = revenue - cost
     return SummaryRead(date_local=local_day.isoformat(), revenue=revenue, cash_received=received,
         receivables_created=receivables, purchases_paid=purchases_paid, operating_expenses=expense_total,

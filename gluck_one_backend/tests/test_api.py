@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 import jwt
 from sqlalchemy import select
 
-from app.models import Product
+from app.models import Product, Profile
 
 
 def product_payload(name="Riz", stock="10", cost=100, price=200):
@@ -66,13 +66,18 @@ def test_credit_requires_customer_and_due_date(client):
     assert "client" in response.json()["detail"].lower()
 
 
-def test_user_metadata_cannot_grant_admin_role(client):
+def test_user_metadata_cannot_grant_admin_role(client, database):
     from app.auth import current_profile
     from app.config import settings
     settings.cache_clear()
     client.app.dependency_overrides.pop(current_profile)
     user_id = uuid.uuid4()
-    token = jwt.encode({"sub": str(user_id), "iss": "https://test-project.supabase.co/auth/v1",
+    db = database()
+    db.add(Profile(id=user_id))
+    db.commit()
+    db.close()
+    token = jwt.encode({"sub": str(user_id), "session_id": str(uuid.uuid4()),
+        "iss": "https://test-project.supabase.co/auth/v1",
         "aud": "authenticated", "role": "authenticated", "exp": int(time.time()) + 120,
         "user_metadata": {"role": "admin"}}, "test-only-secret-key-with-32-bytes-or-more", algorithm="HS256")
     response = client.get("/api/v1/me", headers={"Authorization": f"Bearer {token}"})

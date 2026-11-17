@@ -9,7 +9,7 @@ from app.main import app
 from app.models import (Product, Profile, Workspace, WorkspaceMember,
                         WorkspaceRolePermission, WorkspaceSettings, WorkspaceType,
                         Subscription, SubscriptionPlan, SubscriptionStatus, Role,
-                        WorkspaceInvitation, AdminAuditLog)
+                        WorkspaceInvitation, AdminAuditLog, AdminPermissionGrant)
 from app.workspace_routes import (ROLE_PERMISSIONS, WorkspaceCreate,
                                   create_workspace, ensure_personal_workspace)
 
@@ -319,6 +319,8 @@ def test_manual_subscription_request_and_approval_are_bound_to_workspace(client,
     owner = db.get(Profile, client.current_user.id)
     owner.role = Role.admin
     client.current_user.role = Role.admin
+    db.add(AdminPermissionGrant(user_id=owner.id, permission_key="payments.review",
+        granted_by=owner.id))
     db.commit()
     db.close()
     approved = client.post(f"/api/v1/admin/payments/{payment_id}/approve", json={

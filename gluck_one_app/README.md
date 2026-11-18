@@ -6,7 +6,7 @@ Le résumé journalier peut être partagé ou ouvert dans l’aperçu d’impres
 
 ## Configuration
 
-Fournir au build les valeurs `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `AUTH_EMAIL_DOMAIN` et `API_BASE_URL` avec `--dart-define`. Sans ces paramètres, l’application reste en mode démonstration et n’envoie aucune donnée.
+Fournir au build les valeurs `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `AUTH_EMAIL_DOMAIN` et `API_BASE_URL` avec `--dart-define`. En mode debug, l’absence de configuration ouvre les données de démonstration locales, sans envoyer de données. En mode Release, l’absence d’un paramètre requis bloque l’accès aux écrans et affiche une page de configuration; il ne faut donc pas distribuer une Release non configurée.
 
 ## Android
 

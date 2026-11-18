@@ -15,7 +15,7 @@ from app.models import (
     Workspace, WorkspaceMember, WorkspaceRolePermission, WorkspaceType,
     WorkspaceDomainRecord,
 )
-from app.plans import DEFAULT_PLANS, quota_usage, state_for_workspace
+from app.plans import DEFAULT_PLANS, FEATURE_REGISTRY, quota_usage, state_for_workspace
 from app.workspace_routes import ROLE_PERMISSIONS, WorkspaceContext
 
 
@@ -194,7 +194,7 @@ def test_livestock_supports_custom_species_welfare_and_hatchery_math(database):
     db.close()
 
 
-def test_restaurant_and_import_export_tools_require_standard_and_calculate_totals(database):
+def test_restaurant_and_import_export_tools_require_full_readiness_and_calculate_totals(database, monkeypatch):
     db = database()
     basic_features = {**DEFAULT_PLANS["basic"].features,
         "workspace_restaurant": True, "workspace_import_export": True}
@@ -204,7 +204,19 @@ def test_restaurant_and_import_export_tools_require_standard_and_calculate_total
         _require_domain("restaurant", basic_restaurant.id, db)
     assert blocked.value.status_code == 403
 
-    user, _, context = _workspace(db, "restaurant", plan_code="standard")
+    user, restaurant_workspace, context = _workspace(db, "restaurant", plan_code="standard")
+    with pytest.raises(HTTPException) as partial_blocked:
+        _require_domain("restaurant", restaurant_workspace.id, db)
+    assert partial_blocked.value.status_code == 403
+
+    # Exercise the retained future-domain algorithms as if their entire client
+    # workflow had reached the registry's released state.
+    monkeypatch.setitem(FEATURE_REGISTRY["workspace_restaurant"], "technical_status", "available")
+    monkeypatch.setitem(FEATURE_REGISTRY["workspace_import_export"], "technical_status", "available")
+    standard = db.get(SubscriptionPlan, "standard")
+    standard.features = {**standard.features, "workspace_restaurant": True,
+                         "workspace_import_export": True}
+    db.commit()
     order = _create(db, user, context, "service_order", "Table 2", {
         "order_type": "dine_in", "status": "open", "table_reference": "2",
         "lines": [{"label": "Plat du jour", "quantity": "2", "unit_price": 2500}],
@@ -227,9 +239,16 @@ def test_restaurant_and_import_export_tools_require_standard_and_calculate_total
     db.close()
 
 
-def test_hospitality_reservations_reject_overlaps_and_wrong_room_reference(database):
+def test_hospitality_reservations_reject_overlaps_and_wrong_room_reference(database, monkeypatch):
     db = database()
     user, _, context = _workspace(db, "hospitality", plan_code="standard")
+    with pytest.raises(HTTPException) as partial_blocked:
+        _require_domain("hospitality", context.id, db)
+    assert partial_blocked.value.status_code == 403
+    monkeypatch.setitem(FEATURE_REGISTRY["workspace_hospitality"], "technical_status", "available")
+    standard = db.get(SubscriptionPlan, "standard")
+    standard.features = {**standard.features, "workspace_hospitality": True}
+    db.commit()
     room = _create(db, user, context, "room", "Chambre 01", {
         "room_code": "01", "room_type": "standard", "capacity": 2,
         "nightly_rate": 15000, "status": "available",

@@ -169,17 +169,15 @@ def test_multi_workspace_creation_requires_basic_entitlement_and_respects_admin_
         status=SubscriptionStatus.active, started_at=standard_started,
         expires_at=standard_started+timedelta(days=30), grace_days=0))
     db.commit()
-    for workspace_type in ("restaurant", "hospitality", "import_export"):
-        created = create_workspace(WorkspaceCreate(
-            name=f"Espace {workspace_type}", workspace_type=workspace_type), user, db)
-        assert created["type"] == workspace_type
-
-    standard.features = {**standard.features, "workspace_hospitality": False}
-    db.commit()
-    with pytest.raises(HTTPException) as hospitality_denied:
-        create_workspace(WorkspaceCreate(name="Hôtel bloqué", workspace_type="hospitality"),
-                         user, db)
-    assert hospitality_denied.value.detail["feature"] == "workspace_hospitality"
+    for workspace_type, feature in (
+            ("restaurant", "workspace_restaurant"),
+            ("hospitality", "workspace_hospitality"),
+            ("import_export", "workspace_import_export")):
+        with pytest.raises(HTTPException) as partial_workspace_denied:
+            create_workspace(WorkspaceCreate(name=f"Espace {workspace_type}",
+                workspace_type=workspace_type), user, db)
+        assert partial_workspace_denied.value.status_code == 403
+        assert partial_workspace_denied.value.detail["feature"] == feature
     standard.features = {**standard.features, "multi_workspace": False}
     db.commit()
     with pytest.raises(HTTPException) as multi_denied:

@@ -933,7 +933,7 @@ def create_plan(payload: PlanCreate, admin: AdminPlansManage, db: Session = Depe
     unavailable = unavailable_plan_features(normalized_payload["features"])
     if unavailable:
         raise HTTPException(422, {"code": "feature_not_available",
-            "message": "Une fonctionnalité non réalisée ne peut pas être incluse dans une formule commercialisable.",
+            "message": "Une fonctionnalité qui n’est pas entièrement disponible ne peut pas être incluse dans une formule commercialisable.",
             "features": unavailable})
     normalized_payload["archived_at"] = datetime.now(timezone.utc) if archived else None
     if archived:
@@ -964,7 +964,7 @@ def update_plan(code: str, payload: PlanUpsert, admin: AdminPlansManage, db: Ses
     unavailable = unavailable_plan_features(configured_features)
     if unavailable:
         raise HTTPException(422, {"code": "feature_not_available",
-            "message": "Une fonctionnalité non réalisée ne peut pas être incluse dans une formule commercialisable.",
+            "message": "Une fonctionnalité qui n’est pas entièrement disponible ne peut pas être incluse dans une formule commercialisable.",
             "features": unavailable})
     old_plan = effective_plan(code, db)
     old_value = ({**plan_snapshot(old_plan),

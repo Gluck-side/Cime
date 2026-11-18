@@ -48,15 +48,15 @@ class Plan:
 
 DEFAULT_PLANS = {
     "discovery": Plan("discovery", "Découverte", 0, 5, 15, 5, 3, 10,
-        {"offline": True, "daily_summary": True, "weekly_chart": False, "voice_input": True}),
+        {"offline": False, "daily_summary": True, "weekly_chart": False, "voice_input": True}),
     "basic": Plan("basic", "Basique", 3000, 25, 150, 15, 3650, 60,
-        {"multi_workspace": True, "workspace_association": True, "workspace_delivery": True, "offline": True, "daily_summary": True, "weekly_chart": False, "voice_input": True, "rankings": False, "basic_pdf": True, "image_export": False},
+        {"multi_workspace": True, "workspace_association": True, "workspace_delivery": True, "offline": False, "daily_summary": True, "weekly_chart": False, "voice_input": True, "rankings": False, "basic_pdf": True, "image_export": False},
         max_members=2, owner_counts_toward_member_limit=True),
     "standard": Plan("standard", "Standard", 7500, 60, 500, 25, 3650, 160,
-        {"multi_workspace": True, "workspace_association": True, "workspace_delivery": True, "workspace_restaurant": True, "workspace_hospitality": True, "workspace_import_export": True, "offline": True, "daily_summary": True, "weekly_chart": False, "voice_input": True, "rankings": False, "basic_pdf": True, "image_export": False, "alerts": False, "full_debts": True, "detailed_pdf": True, "csv_export": False, "analytics": False},
+        {"multi_workspace": True, "workspace_association": True, "workspace_delivery": True, "workspace_restaurant": False, "workspace_hospitality": False, "workspace_import_export": False, "offline": False, "daily_summary": True, "weekly_chart": False, "voice_input": True, "rankings": False, "basic_pdf": True, "image_export": False, "alerts": False, "full_debts": False, "detailed_pdf": True, "csv_export": False, "analytics": False},
         max_members=5, owner_counts_toward_member_limit=True),
     "complete": Plan("complete", "Complet", 15000, 150, 1500, 50, 3650, 300,
-        {"multi_workspace": True, "workspace_association": True, "workspace_delivery": True, "workspace_restaurant": True, "workspace_hospitality": True, "workspace_import_export": True, "offline": True, "daily_summary": True, "weekly_chart": False, "voice_input": True, "rankings": False, "basic_pdf": True, "image_export": False, "alerts": False, "full_debts": True, "detailed_pdf": True, "csv_export": False, "analytics": False, "assistant_advanced": False, "forecasts": False, "anomalies": False},
+        {"multi_workspace": True, "workspace_association": True, "workspace_delivery": True, "workspace_restaurant": False, "workspace_hospitality": False, "workspace_import_export": False, "offline": False, "daily_summary": True, "weekly_chart": False, "voice_input": True, "rankings": False, "basic_pdf": True, "image_export": False, "alerts": False, "full_debts": False, "detailed_pdf": True, "csv_export": False, "analytics": False, "assistant_advanced": False, "forecasts": False, "anomalies": False},
         max_members=10, owner_counts_toward_member_limit=True),
 }
 
@@ -155,6 +155,10 @@ def _as_plan(row: SubscriptionPlan) -> Plan:
         for feature_id in DEFAULTED_PLAN_FEATURES:
             if feature_id not in feature_rights:
                 feature_rights[feature_id] = defaults.features.get(feature_id, False)
+    feature_rights = {
+        feature_id: bool(enabled) and FEATURE_REGISTRY.get(feature_id, {}).get("technical_status") == "available"
+        for feature_id, enabled in feature_rights.items()
+    }
     return Plan(row.code, row.label, row.monthly_price, row.max_products,
         row.max_operations_month, row.max_open_credits, row.history_days,
         row.voice_minutes, feature_rights, row.max_members,
@@ -185,6 +189,10 @@ def plan_from_snapshot(snapshot: dict) -> Plan:
         for feature_id in DEFAULTED_PLAN_FEATURES:
             if feature_id not in features:
                 features[feature_id] = defaults.features.get(feature_id, False)
+    features = {
+        feature_id: bool(enabled) and FEATURE_REGISTRY.get(feature_id, {}).get("technical_status") == "available"
+        for feature_id, enabled in features.items()
+    }
     values["features"] = features
     return Plan(**values)
 
@@ -245,16 +253,16 @@ def feature_catalog(db: Session) -> list[dict]:
     plans = {item["code"]: item for item in plan_catalog(db, include_archived=True)}
     return [{"id": feature_id, **definition,
         "plan_access": {code: bool(plan["features"].get(feature_id, False)
-                            and definition["technical_status"] != "not_implemented")
+                            and definition["technical_status"] == "available")
                         for code, plan in plans.items()}}
         for feature_id, definition in FEATURE_REGISTRY.items()]
 
 
 def unavailable_plan_features(features: dict[str, bool]) -> list[str]:
-    """Return enabled rights whose implementation is not available yet."""
+    """Return enabled rights whose implementation is partial or unavailable."""
     return sorted(feature_id for feature_id, enabled in features.items()
         if enabled and FEATURE_REGISTRY.get(feature_id, {}).get("technical_status")
-        == "not_implemented")
+        != "available")
 
 
 def state_for_user(user_id, db: Session) -> PlanState:
@@ -395,9 +403,9 @@ def quota_usage(profile, db: Session, state: PlanState, workspace_id=None) -> di
 
 def require_feature(profile, db: Session, feature: str, workspace_id=None) -> PlanState:
     state = state_for_workspace(workspace_id, db) if workspace_id else state_for_user(profile.id, db)
-    if FEATURE_REGISTRY.get(feature, {}).get("technical_status") == "not_implemented":
+    if FEATURE_REGISTRY.get(feature, {}).get("technical_status") != "available":
         raise HTTPException(403, {"code": "feature_not_available",
-            "message": "Cette fonctionnalité n’est pas encore disponible.",
+            "message": "Cette fonctionnalité n’est pas encore disponible dans une version complète.",
             "feature": feature})
     if not state.plan.features.get(feature, False):
         required = next((plan.label for plan in DEFAULT_PLANS.values() if plan.features.get(feature)), "formule supérieure")

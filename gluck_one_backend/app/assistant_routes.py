@@ -24,7 +24,7 @@ def parse_text(payload: AssistantParseRequest, profile: CurrentProfile, workspac
                db: Session = Depends(get_db),
                provider: VigieProvider = Depends(get_vigie_provider)):
     require_workspace_permission(workspace, "products.read")
-    require_feature(profile, db, "voice_input", workspace.id)
+    require_feature(profile, db, "vigie_text", workspace.id)
     # Accent-insensitive matching matters for dictated French ("régler sa
     # dette"). Keep this deterministic/local: no external assistant call is
     # needed to propose a customer payment.
@@ -149,7 +149,7 @@ def parse_text(payload: AssistantParseRequest, profile: CurrentProfile, workspac
 @router.post("/confirm")
 def confirm_operation(payload: AssistantConfirmRequest, profile: CurrentProfile,
                       workspace: ActiveWorkspace, db: Session = Depends(get_db)):
-    require_feature(profile, db, "voice_input", workspace.id)
+    require_feature(profile, db, "vigie_text", workspace.id)
     if payload.sale:
         return {"type": "sale", "result": create_sale(payload.sale, profile, workspace, db)}
     if payload.purchase:

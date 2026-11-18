@@ -348,7 +348,8 @@ def test_api_confirmation_enforces_assistant_plan_feature(client, database):
     db = database()
     db.add(SubscriptionPlan(code="basic", label="Basique", monthly_price=3000,
         max_products=25, max_operations_month=150, max_open_credits=15,
-        history_days=3650, voice_minutes=60, features={"daily_summary": True}, active=True))
+        history_days=3650, voice_minutes=60,
+        features={"daily_summary": True, "vigie_text": False}, active=True))
     db.add(Subscription(user_id=client.current_user.id, plan_code="basic",
         status=SubscriptionStatus.active, started_at=now,
         expires_at=now + timedelta(days=30), grace_days=7))
@@ -358,7 +359,7 @@ def test_api_confirmation_enforces_assistant_plan_feature(client, database):
     response = client.post("/api/v1/assistant/confirm", json={
         "operation_type": "expense",
         # A client cannot grant itself a feature by sending forged entitlement data.
-        "features": {"voice_input": True},
+        "features": {"vigie_text": True},
         "expense": {"operation_id": str(uuid.uuid4()), "label": "Transport", "amount": 500},
     })
     assert response.status_code == 403

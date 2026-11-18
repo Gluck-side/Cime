@@ -48,15 +48,15 @@ class Plan:
 
 DEFAULT_PLANS = {
     "discovery": Plan("discovery", "Découverte", 0, 5, 15, 5, 3, 10,
-        {"offline": False, "daily_summary": True, "weekly_chart": False, "voice_input": True}),
+        {"offline": False, "daily_summary": True, "weekly_chart": False, "vigie_text": True, "voice_input": False}),
     "basic": Plan("basic", "Basique", 3000, 25, 150, 15, 3650, 60,
-        {"multi_workspace": True, "workspace_association": True, "workspace_delivery": True, "offline": False, "daily_summary": True, "weekly_chart": False, "voice_input": True, "rankings": False, "basic_pdf": True, "image_export": False},
+        {"multi_workspace": True, "workspace_association": True, "workspace_delivery": True, "offline": False, "daily_summary": True, "weekly_chart": False, "vigie_text": True, "voice_input": False, "rankings": False, "basic_pdf": True, "image_export": False},
         max_members=2, owner_counts_toward_member_limit=True),
     "standard": Plan("standard", "Standard", 7500, 60, 500, 25, 3650, 160,
-        {"multi_workspace": True, "workspace_association": True, "workspace_delivery": True, "workspace_restaurant": False, "workspace_hospitality": False, "workspace_import_export": False, "offline": False, "daily_summary": True, "weekly_chart": False, "voice_input": True, "rankings": False, "basic_pdf": True, "image_export": False, "alerts": False, "full_debts": False, "detailed_pdf": True, "csv_export": False, "analytics": False},
+        {"multi_workspace": True, "workspace_association": True, "workspace_delivery": True, "workspace_restaurant": False, "workspace_hospitality": False, "workspace_import_export": False, "offline": False, "daily_summary": True, "weekly_chart": False, "vigie_text": True, "voice_input": False, "rankings": False, "basic_pdf": True, "image_export": False, "alerts": False, "full_debts": False, "detailed_pdf": True, "csv_export": False, "analytics": False},
         max_members=5, owner_counts_toward_member_limit=True),
     "complete": Plan("complete", "Complet", 15000, 150, 1500, 50, 3650, 300,
-        {"multi_workspace": True, "workspace_association": True, "workspace_delivery": True, "workspace_restaurant": False, "workspace_hospitality": False, "workspace_import_export": False, "offline": False, "daily_summary": True, "weekly_chart": False, "voice_input": True, "rankings": False, "basic_pdf": True, "image_export": False, "alerts": False, "full_debts": False, "detailed_pdf": True, "csv_export": False, "analytics": False, "assistant_advanced": False, "forecasts": False, "anomalies": False},
+        {"multi_workspace": True, "workspace_association": True, "workspace_delivery": True, "workspace_restaurant": False, "workspace_hospitality": False, "workspace_import_export": False, "offline": False, "daily_summary": True, "weekly_chart": False, "vigie_text": True, "voice_input": False, "rankings": False, "basic_pdf": True, "image_export": False, "alerts": False, "full_debts": False, "detailed_pdf": True, "csv_export": False, "analytics": False, "assistant_advanced": False, "forecasts": False, "anomalies": False},
         max_members=10, owner_counts_toward_member_limit=True),
 }
 
@@ -84,8 +84,10 @@ FEATURE_REGISTRY = {
         "technical_status": "available", "status_message": "Le résumé local du jour est disponible; il ne constitue pas une comptabilité réglementaire."},
     "weekly_chart": {"description": "Graphique hebdomadaire",
         "technical_status": "not_implemented", "status_message": "Aucun parcours graphique hebdomadaire complet n’est livré."},
-    "voice_input": {"description": "VIGIE : saisie textuelle ou vocale des opérations",
-        "technical_status": "available", "status_message": "VIGIE utilise actuellement le service vocal disponible sur l’appareil et un moteur de règles côté serveur, sans IA générative. Une évolution IA future restera facultative et exigera une confirmation avant tout enregistrement."},
+    "vigie_text": {"description": "VIGIE : préparation textuelle des opérations avec validation humaine",
+        "technical_status": "available", "status_message": "VIGIE prépare une proposition à partir du texte avec des règles côté serveur; chaque opération doit être vérifiée et confirmée avant son enregistrement. Aucun modèle GPT n’est appelé."},
+    "voice_input": {"description": "VIGIE : dictée vocale en français",
+        "technical_status": "partial", "status_message": "La dictée dépend du moteur vocal et des langues installées sur l’appareil. Android exige un service vocal disponible; la prise en charge Windows du module actuel est annoncée en bêta. Aucun essai physique micro n’a été validé sur les deux plateformes."},
     "rankings": {"description": "Classements des produits",
         "technical_status": "not_implemented", "status_message": "Aucun écran de classement n’est livré."},
     "basic_pdf": {"description": "Rapports PDF de base",
@@ -111,7 +113,7 @@ FEATURE_REGISTRY = {
 }
 
 DEFAULTED_PLAN_FEATURES = {
-    "multi_workspace", "workspace_restaurant", "workspace_hospitality",
+    "multi_workspace", "workspace_restaurant", "workspace_hospitality", "vigie_text",
     "workspace_import_export", "workspace_association", "workspace_delivery",
 }
 MINIMUM_PLAN_FEATURES = {

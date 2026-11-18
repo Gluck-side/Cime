@@ -16,6 +16,13 @@ def test_default_plans_do_not_enable_unavailable_features():
         assert unavailable_plan_features(plan.features) == []
 
 
+def test_vigie_text_stays_commercially_available_while_dictation_is_partial():
+    assert FEATURE_REGISTRY["vigie_text"]["technical_status"] == "available"
+    assert FEATURE_REGISTRY["voice_input"]["technical_status"] == "partial"
+    assert all(plan.features["vigie_text"] for plan in DEFAULT_PLANS.values())
+    assert all(not plan.features["voice_input"] for plan in DEFAULT_PLANS.values())
+
+
 def test_feature_catalog_does_not_advertise_unavailable_plan_access(database):
     db = database()
     catalog = {feature["id"]: feature for feature in feature_catalog(db)}
@@ -98,4 +105,6 @@ def test_legacy_plan_rows_and_purchase_snapshots_do_not_expose_partial_features(
     assert snapshot.features["offline"] is False
     assert persisted["features"]["multi_workspace"] is True
     assert snapshot.features["multi_workspace"] is True
+    assert persisted["features"]["vigie_text"] is True
+    assert snapshot.features["vigie_text"] is True
     db.close()

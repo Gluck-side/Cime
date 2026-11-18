@@ -62,8 +62,10 @@ def test_public_feature_catalog_reports_pdf_export_as_available(client):
     assert "PDF" in features["basic_pdf"]["status_message"]
     assert features["detailed_pdf"]["technical_status"] == "available"
     assert "période" in features["detailed_pdf"]["status_message"]
-    assert features["voice_input"]["technical_status"] == "available"
-    assert "confirmation" in features["voice_input"]["status_message"]
+    assert features["vigie_text"]["technical_status"] == "available"
+    assert "confirmée" in features["vigie_text"]["status_message"]
+    assert features["voice_input"]["technical_status"] == "partial"
+    assert "bêta" in features["voice_input"]["status_message"]
     assert features["csv_export"]["technical_status"] == "not_implemented"
 
 
@@ -83,7 +85,8 @@ def test_subscription_does_not_advertise_unmeasured_voice_minutes(client):
     state = client.get("/api/v1/subscription/me")
     assert state.status_code == 200
     body = state.json()
-    assert "voice_input" in body["available_features"]
+    assert "vigie_text" in body["available_features"]
+    assert "voice_input" not in body["available_features"]
     assert "voice_minutes" not in body["plan"]
     assert "voice_minutes" not in body["quota_usage"]
 

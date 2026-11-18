@@ -95,3 +95,23 @@ test('the private Super Admin session is not persisted by the browser client', (
   assert.match(appSource, /persistSession:\s*false/);
   assert.match(appSource, /autoRefreshToken:\s*true/);
 });
+
+test('Super Admin annual subscription prices equal ten monthly base prices', () => {
+  const declaration = appSource.match(
+    /function planAmount\(plan:Plan,months:number\) \{[\s\S]*?\n\}/,
+  )?.[0];
+  assert.ok(declaration, 'the Admin price calculator is present');
+  const calculate = vm.runInNewContext(
+    `${declaration.replace('plan:Plan,months:number', 'plan,months')}\nplanAmount`,
+    { Date },
+  );
+  const monthly = {
+    monthly_price: 3000,
+    promo_price: null,
+    period_months: 1,
+  };
+  const annual = { ...monthly, period_months: 12 };
+  assert.equal(calculate(monthly, 12), 30000);
+  assert.equal(calculate(annual, 12), 30000);
+  assert.equal(calculate(annual, 24), 60000);
+});

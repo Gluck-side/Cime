@@ -6155,9 +6155,7 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
                 .toList(),
             onChanged: (value) => setState(() => _months = value ?? 1),
           ),
-          if (selectedPlan != null &&
-              _months == 12 &&
-              (selectedPlan['period_months'] as num? ?? 1) == 1)
+          if (selectedPlan != null && _months == 12)
             Text(l10n.annualDiscountInfo),
           DropdownButtonFormField<String>(
             initialValue: _method,
@@ -6274,9 +6272,7 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
     int months,
   ) {
     if (months != 12) return l10n.monthlyOne;
-    return (plan['period_months'] as num?)?.toInt() == 12
-        ? l10n.annualConfigured
-        : l10n.annualTenMonths;
+    return l10n.annualTenMonths;
   }
 
   String _localizedSubscriptionStatus(AppLocalizations l10n, String? status) =>

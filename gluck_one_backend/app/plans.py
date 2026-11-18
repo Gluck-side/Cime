@@ -220,7 +220,10 @@ def price_for_duration(plan: Plan, months: int, now: datetime | None = None) -> 
     if plan.period_months == 1:
         annual_periods, remaining_months = divmod(months, 12)
         return period_price * (annual_periods * 10 + remaining_months)
-    return period_price * (months // plan.period_months)
+    # Annual-only plans use the same monthly base price and two-month
+    # discount as monthly plans; the billing period controls when a renewal
+    # can occur, not the amount of the annual discount.
+    return period_price * 10 * (months // plan.period_months)
 
 
 def effective_plan(code: str, db: Session) -> Plan | None:

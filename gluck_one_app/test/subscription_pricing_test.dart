@@ -29,15 +29,19 @@ void main() {
     },
   );
 
-  test('annual plan charges once for twelve months', () {
-    const plan = {'monthly_price': 24000, 'period_months': 12};
-    expect(subscriptionBillingOptions(plan), [12]);
-    expect(
-      subscriptionBillingOptionLabel(plan, 12),
-      'Annuel · tarif configuré',
-    );
-    expect(subscriptionAmount(plan, 12), 24000);
-  });
+  test(
+    'annual-only plan charges ten monthly base prices for twelve months',
+    () {
+      const plan = {'monthly_price': 24000, 'period_months': 12};
+      expect(subscriptionBillingOptions(plan), [12]);
+      expect(
+        subscriptionBillingOptionLabel(plan, 12),
+        'Annuel · 10 mensualités (2 offertes)',
+      );
+      expect(subscriptionAmount(plan, 12), 240000);
+      expect(subscriptionAmount(plan, 24), 480000);
+    },
+  );
 
   test('annual plan rejects partial billing periods', () {
     expect(

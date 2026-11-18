@@ -98,6 +98,11 @@ def test_monthly_plan_annual_price_is_ten_months():
     assert price_for_duration(plan, 1) == 3000
     assert price_for_duration(plan, 12) == 30000
     assert price_for_duration(plan, 24) == 60000
+    annual_only = Plan(**{**plan.__dict__, "billing_period": "annual", "period_months": 12})
+    assert price_for_duration(annual_only, 12) == 30000
+    assert price_for_duration(annual_only, 24) == 60000
+    promotional = Plan(**{**annual_only.__dict__, "promo_price": 2000})
+    assert price_for_duration(promotional, 12) == 20000
     assert price_for_duration(
         Plan(**{**plan.__dict__, "monthly_price": 3001}), 12) == 30010
 
@@ -295,13 +300,13 @@ def test_pending_payment_keeps_quoted_price_and_rights_after_plan_change(client,
     db.close()
 
 
-def test_annual_custom_plan_uses_period_price_and_promotion_quote(client, database):
+def test_annual_only_plan_uses_ten_monthly_base_prices(client, database):
     admin, customer = _customer(client, database)
     client.app.dependency_overrides[current_profile] = lambda: admin
     created = client.post("/api/v1/admin/plans", json={
         "code": "annual_shop", "label": "Annuel", "description": "Paiement annuel",
-        "monthly_price": 24000, "billing_period": "annual", "period_months": 12,
-        "sort_order": 5, "promo_price": 20000,
+        "monthly_price": 3000, "billing_period": "annual", "period_months": 12,
+        "sort_order": 5, "promo_price": 2000,
         "max_products": 0, "max_operations_month": 0, "max_open_credits": 0,
         "history_days": 3650, "voice_minutes": 0, "features": {"daily_summary": True},
         "active": True,
@@ -322,7 +327,8 @@ def test_annual_custom_plan_uses_period_price_and_promotion_quote(client, databa
     payment = db.scalar(select(SubscriptionPayment).where(
         SubscriptionPayment.reference == "ANNUAL-PROMO-001"))
     assert payment is not None
-    assert payment.unit_price == 20000 and payment.plan_snapshot["period_months"] == 12
+    assert payment.unit_price == 20000 and payment.plan_snapshot["monthly_price"] == 3000
+    assert payment.plan_snapshot["period_months"] == 12
     db.close()
 
 

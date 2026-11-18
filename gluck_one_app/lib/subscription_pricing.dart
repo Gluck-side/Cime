@@ -1,6 +1,6 @@
 /// Calculates the amount quoted by the backend for a plan and duration.
-/// `monthly_price` is the price for one configured billing period; legacy
-/// monthly plans retain a one-month period.
+/// `monthly_price` is always the monthly base price. An annual-only plan
+/// requires yearly billing, but still charges ten monthly prices per year.
 int subscriptionAmount(Map<String, dynamic> plan, int months, {DateTime? now}) {
   final periodMonths = (plan['period_months'] as num?)?.toInt() ?? 1;
   if (periodMonths < 1 || months < 1 || months % periodMonths != 0) {
@@ -11,7 +11,8 @@ int subscriptionAmount(Map<String, dynamic> plan, int months, {DateTime? now}) {
   final promotion = plan['promo_price'];
   final startsAt = DateTime.tryParse(plan['promo_starts_at']?.toString() ?? '');
   final endsAt = DateTime.tryParse(plan['promo_ends_at']?.toString() ?? '');
-  final promotionActive = promotion != null &&
+  final promotionActive =
+      promotion != null &&
       (startsAt == null || !instant.isBefore(startsAt)) &&
       (endsAt == null || instant.isBefore(endsAt));
   final periodPrice = promotionActive ? (promotion as num).toInt() : basePrice;
@@ -20,7 +21,7 @@ int subscriptionAmount(Map<String, dynamic> plan, int months, {DateTime? now}) {
     final remainingMonths = months % 12;
     return periodPrice * (annualPeriods * 10 + remainingMonths);
   }
-  return periodPrice * (months ~/ periodMonths);
+  return periodPrice * 10 * (months ~/ periodMonths);
 }
 
 String subscriptionPeriodLabel(Map<String, dynamic> plan) =>
@@ -31,7 +32,5 @@ List<int> subscriptionBillingOptions(Map<String, dynamic> plan) =>
 
 String subscriptionBillingOptionLabel(Map<String, dynamic> plan, int months) {
   if (months != 12) return 'Mensuel · 1 mensualité';
-  return (plan['period_months'] as num?)?.toInt() == 12
-      ? 'Annuel · tarif configuré'
-      : 'Annuel · 10 mensualités (2 offertes)';
+  return 'Annuel · 10 mensualités (2 offertes)';
 }

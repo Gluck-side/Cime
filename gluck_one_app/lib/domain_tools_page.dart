@@ -54,10 +54,10 @@ class _DomainToolsPageState extends State<DomainToolsPage> {
   }
 
   Map<String, String> get _headers => {
-        'Authorization': 'Bearer ${widget.accessToken}',
-        'X-Workspace-ID': widget.workspaceId,
-        'Accept': 'application/json',
-      };
+    'Authorization': 'Bearer ${widget.accessToken}',
+    'X-Workspace-ID': widget.workspaceId,
+    'Accept': 'application/json',
+  };
 
   Uri _uri(String path, [Map<String, String>? query]) {
     final base = widget.apiBase.replaceFirst(RegExp(r'/+$'), '');
@@ -960,8 +960,8 @@ class _DomainRecordFormDialogState extends State<_DomainRecordFormDialog> {
                 signed: true,
               )
             : format == 'date' || format == 'date-time'
-                ? TextInputType.datetime
-                : TextInputType.text,
+            ? TextInputType.datetime
+            : TextInputType.text,
         minLines: type == 'string' && (resolved['maxLength'] as int? ?? 0) > 500
             ? 2
             : 1,
@@ -975,8 +975,8 @@ class _DomainRecordFormDialogState extends State<_DomainRecordFormDialog> {
               (format == 'date'
                   ? 'Format AAAA-MM-JJ'
                   : format == 'date-time'
-                      ? 'Format AAAA-MM-JJTHH:MM:SSZ'
-                      : null),
+                  ? 'Format AAAA-MM-JJTHH:MM:SSZ'
+                  : null),
           border: const OutlineInputBorder(),
         ),
         validator: (text) {
@@ -1039,31 +1039,31 @@ class _DomainRecordFormDialogState extends State<_DomainRecordFormDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-                Text(title, style: Theme.of(context).textTheme.titleMedium),
-                const SizedBox(height: 12),
-                TextFormField(
-                  key: const ValueKey('domain-record-title'),
-                  controller: _titleController,
-                  maxLength: 160,
-                  decoration: const InputDecoration(
-                    labelText: 'Titre de la fiche *',
-                    border: OutlineInputBorder(),
-                  ),
-                  validator: (value) => value == null || value.trim().isEmpty
-                      ? 'Le titre est requis'
-                      : null,
+              Text(title, style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 12),
+              TextFormField(
+                key: const ValueKey('domain-record-title'),
+                controller: _titleController,
+                maxLength: 160,
+                decoration: const InputDecoration(
+                  labelText: 'Titre de la fiche *',
+                  border: OutlineInputBorder(),
                 ),
-                _fields(_rootSchema, const []),
-                if (_formError != null)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Text(
-                      _formError!,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
+                validator: (value) => value == null || value.trim().isEmpty
+                    ? 'Le titre est requis'
+                    : null,
+              ),
+              _fields(_rootSchema, const []),
+              if (_formError != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    _formError!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
                     ),
                   ),
+                ),
             ],
           ),
         ),

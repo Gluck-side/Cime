@@ -90,13 +90,13 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-      home: DomainToolsPage(
-        apiBase: 'https://api.test',
-        workspaceId: 'workspace-1',
-        accessToken: 'test-access-token',
-        canWrite: true,
-        client: client,
-      ),
+        home: DomainToolsPage(
+          apiBase: 'https://api.test',
+          workspaceId: 'workspace-1',
+          accessToken: 'test-access-token',
+          canWrite: true,
+          client: client,
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -333,7 +333,14 @@ void main() {
                     'delivery_fee': {'type': 'integer', 'minimum': 0},
                     'status': {
                       'type': 'string',
-                      'enum': ['pending', 'assigned', 'picked_up', 'in_transit', 'delivered', 'cancelled'],
+                      'enum': [
+                        'pending',
+                        'assigned',
+                        'picked_up',
+                        'in_transit',
+                        'delivered',
+                        'cancelled',
+                      ],
                       'default': 'pending',
                     },
                   },

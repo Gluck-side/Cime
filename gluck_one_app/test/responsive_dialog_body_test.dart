@@ -2,10 +2,39 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gluck_one_app/display_settings.dart';
 import 'package:gluck_one_app/language_settings.dart';
+import 'package:gluck_one_app/l10n/generated/app_localizations.dart';
 import 'package:gluck_one_app/main.dart';
 import 'package:gluck_one_app/responsive_dialog_body.dart';
 
 void main() {
+  testWidgets('commercial login does not offer the seeded demo workspace', (
+    tester,
+  ) async {
+    final displaySettings = DisplaySettingsController.memory();
+    final languageSettings = LanguageSettingsController.memory();
+    addTearDown(displaySettings.dispose);
+    addTearDown(languageSettings.dispose);
+    await tester.pumpWidget(
+      GluckApp(
+        displaySettings: displaySettings,
+        languageSettings: languageSettings,
+        home: LoginPage(
+          onDemo: () {},
+          showDemo: false,
+          displaySettings: displaySettings,
+          languageSettings: languageSettings,
+          onPhoneRecoveryPending: (_) {},
+          onPhoneRecoveryAuthenticated: () {},
+        ),
+      ),
+    );
+
+    final localizations = AppLocalizations.of(
+      tester.element(find.byType(LoginPage)),
+    )!;
+    expect(find.text(localizations.demoMode), findsNothing);
+  });
+
   testWidgets('login form scrolls on a short phone with the keyboard open', (
     tester,
   ) async {

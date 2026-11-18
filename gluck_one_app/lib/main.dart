@@ -381,6 +381,7 @@ class _AuthGateState extends State<AuthGate> {
     return LoginPage(
       displaySettings: widget.displaySettings,
       languageSettings: widget.languageSettings,
+      showDemo: !commercialLaunchEdition,
       onDemo: () => setState(() => _demo = true),
       onPhoneRecoveryPending: (pending) {
         if (mounted) setState(() => _phoneRecoveryPending = pending);
@@ -444,10 +445,12 @@ class LoginPage extends StatefulWidget {
     required this.languageSettings,
     required this.onPhoneRecoveryPending,
     required this.onPhoneRecoveryAuthenticated,
+    this.showDemo = true,
     super.key,
   });
 
   final VoidCallback onDemo;
+  final bool showDemo;
   final DisplaySettingsController displaySettings;
   final LanguageSettingsController languageSettings;
   final ValueChanged<bool> onPhoneRecoveryPending;
@@ -661,10 +664,11 @@ class _LoginPageState extends State<LoginPage> {
                             icon: const Icon(Icons.chat_outlined),
                             label: Text(l10n.recoverByWhatsApp),
                           ),
-                          TextButton(
-                            onPressed: widget.onDemo,
-                            child: Text(l10n.demoMode),
-                          ),
+                          if (widget.showDemo)
+                            TextButton(
+                              onPressed: widget.onDemo,
+                              child: Text(l10n.demoMode),
+                            ),
                           TextButton.icon(
                             onPressed: () => Navigator.of(context).push(
                               MaterialPageRoute<void>(

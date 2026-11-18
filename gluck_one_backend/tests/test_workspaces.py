@@ -6,10 +6,25 @@ import pytest
 from fastapi import HTTPException
 from app.auth import current_profile
 from app.main import app
-from app.models import (Product, Profile, Workspace, WorkspaceMember,
-                        WorkspaceRolePermission, WorkspaceSettings, WorkspaceType,
-                        Subscription, SubscriptionPlan, SubscriptionStatus, Role,
-                        WorkspaceInvitation, AdminAuditLog, AdminPermissionGrant)
+from app.models import (
+    AdminAuditLog,
+    AdminPermissionGrant,
+    Expense,
+    Product,
+    Profile,
+    Purchase,
+    Role,
+    Sale,
+    Subscription,
+    SubscriptionPlan,
+    SubscriptionStatus,
+    Workspace,
+    WorkspaceInvitation,
+    WorkspaceMember,
+    WorkspaceRolePermission,
+    WorkspaceSettings,
+    WorkspaceType,
+)
 from app.workspace_routes import (ROLE_PERMISSIONS, WorkspaceCreate,
                                   create_workspace, ensure_personal_workspace)
 
@@ -73,6 +88,20 @@ def test_new_user_gets_a_private_workspace_and_can_create_another(client, databa
     assert created.json()["type"] == "business"
     listed = client.get("/api/v1/workspaces").json()
     assert {row["id"] for row in listed} == {personal["id"], created.json()["id"]}
+
+
+def test_new_user_workspace_starts_without_demo_commercial_records(client, database):
+    response = client.get("/api/v1/workspaces")
+    assert response.status_code == 200
+    personal = next(row for row in response.json() if row["type"] == "personal")
+    workspace_id = uuid.UUID(personal["id"])
+
+    db = database()
+    try:
+        for model in (Product, Sale, Purchase, Expense):
+            assert db.query(model).filter_by(workspace_id=workspace_id).count() == 0
+    finally:
+        db.close()
 
 
 @pytest.mark.parametrize(

@@ -9,12 +9,15 @@ String buildSupportMessage({
       'Mon message :\n${message.trim()}';
 }
 
-Uri whatsappClickToChatUri(
-    {required String phoneNumber, required String message}) {
+Uri whatsappClickToChatUri({
+  required String phoneNumber,
+  required String message,
+}) {
   final normalized = phoneNumber.replaceAll(RegExp(r'[\s().-]'), '');
   if (!RegExp(r'^\+[1-9][0-9]{7,14}$').hasMatch(normalized)) {
     throw const FormatException(
-        'Le numéro WhatsApp doit être au format international E.164.');
+      'Le numéro WhatsApp doit être au format international E.164.',
+    );
   }
   return Uri.https('wa.me', '/${normalized.substring(1)}', {'text': message});
 }

@@ -59,7 +59,10 @@ def test_feature_catalog_does_not_advertise_unavailable_plan_access(database):
     db.close()
 
 
-@pytest.mark.parametrize("feature_id", ["weekly_chart", "offline"])
+@pytest.mark.parametrize("feature_id", [
+    "weekly_chart", "offline", "workspace_restaurant", "workspace_hospitality",
+    "workspace_import_export", "voice_input",
+])
 def test_backend_refuses_unavailable_features_even_if_entitled(database, feature_id):
     user = Profile(id=uuid.uuid4(), phone_number="+22670000001", full_name="Test")
     db = database()
@@ -73,7 +76,10 @@ def test_backend_refuses_unavailable_features_even_if_entitled(database, feature
     db.close()
 
 
-@pytest.mark.parametrize("feature_id", ["weekly_chart", "offline"])
+@pytest.mark.parametrize("feature_id", [
+    "weekly_chart", "offline", "workspace_restaurant", "workspace_hospitality",
+    "workspace_import_export", "voice_input",
+])
 def test_super_admin_cannot_sell_an_unavailable_feature(database, feature_id):
     owner = Profile(id=uuid.uuid4(), role=Role.super_admin, full_name="Owner")
     db = database()
@@ -95,7 +101,10 @@ def test_super_admin_cannot_sell_an_unavailable_feature(database, feature_id):
     db.close()
 
 
-@pytest.mark.parametrize("feature_id", ["weekly_chart", "offline"])
+@pytest.mark.parametrize("feature_id", [
+    "weekly_chart", "offline", "workspace_restaurant", "workspace_hospitality",
+    "workspace_import_export", "voice_input",
+])
 def test_super_admin_cannot_create_plan_with_unavailable_feature(database, feature_id):
     owner = Profile(id=uuid.uuid4(), role=Role.super_admin, full_name="Owner")
     db = database()

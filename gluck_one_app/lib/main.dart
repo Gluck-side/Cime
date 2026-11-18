@@ -2501,11 +2501,6 @@ class _HomePageState extends State<HomePage> {
                           : 'Entreprise',
                     ),
                   ),
-                  if (commercialLaunchEdition)
-                    const DropdownMenuItem(
-                      value: 'restaurant',
-                      child: Text('Commerce spécialisé · Restauration'),
-                    ),
                   if (!commercialLaunchEdition) ...[
                     const DropdownMenuItem(
                       value: 'association',

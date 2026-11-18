@@ -1,5 +1,6 @@
-import uuid
+import json
 import re
+import uuid
 from pathlib import Path
 
 import pytest
@@ -39,18 +40,14 @@ def test_pending_plan_migration_disables_every_partial_or_unimplemented_entitlem
             "alerts", "full_debts", "csv_export", "analytics", "assistant_advanced",
             "forecasts", "anomalies"},
     }
-    sections = {
-        match.group(1): match.group(0)
+    payloads = {
+        match.group(2): json.loads(match.group(1))
         for match in re.finditer(
-            r"UPDATE\s+public\.subscription_plans\s+SET\s+features\s*=.*?"
-            r"WHERE\s+code\s*=\s*'([^']+)';", migration, flags=re.IGNORECASE | re.DOTALL)
+            r"\|\|\s*'(\{.*?\})'::jsonb\)::json\s+WHERE\s+code\s*=\s*'([^']+)';",
+            migration, flags=re.IGNORECASE | re.DOTALL)
     }
     for code, feature_ids in unavailable.items():
-        assert code in sections
-        section = sections[code]
-        for feature_id in feature_ids:
-            assert re.search(rf'"{re.escape(feature_id)}"\s*:\s*false', section), (
-                f"{feature_id} must be disabled for {code} in the pending migration")
+        assert payloads[code] == {feature_id: False for feature_id in feature_ids}
 
 
 def test_feature_catalog_does_not_advertise_unavailable_plan_access(database):

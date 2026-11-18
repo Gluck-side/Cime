@@ -1,6 +1,6 @@
 # CIME — Supercontrôle privé
 
-Console indépendante React + TypeScript destinée à être utilisée depuis le poste privé du Super Administrateur. Le serveur local écoute uniquement sur `127.0.0.1`; ne publiez pas le dossier `dist/` et ne l’exposez pas sur une adresse réseau publique. Authentification Supabase par e-mail/mot de passe; toutes les autorisations et modifications restent vérifiées par le backend. L’interface expose les statistiques, les comptes, l’activation manuelle d’un abonnement et l’édition des limites et prix.
+Console indépendante React + TypeScript destinée à être utilisée depuis le poste privé du Super Administrateur. Le serveur local écoute uniquement sur `127.0.0.1`; ne publiez pas le dossier `dist/` et ne l’exposez pas sur une adresse réseau publique. La session Supabase reste en mémoire et une reconnexion est demandée après le rechargement de la page. Toutes les autorisations et modifications restent vérifiées par le backend. L’interface expose les statistiques, les comptes, l’activation manuelle d’un abonnement et l’édition des limites et prix.
 
 ## Lancer en développement
 

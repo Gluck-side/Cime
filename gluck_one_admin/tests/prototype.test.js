@@ -8,6 +8,7 @@ import vm from 'node:vm';
 const adminRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const prototypePath = resolve(adminRoot, 'public/prototype.html');
 const packageJson = JSON.parse(readFileSync(resolve(adminRoot, 'package.json'), 'utf8'));
+const appSource = readFileSync(resolve(adminRoot, 'src/main.tsx'), 'utf8');
 const html = readFileSync(prototypePath, 'utf8');
 const inlineScripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
 assert.equal(inlineScripts.length, 1, 'the prototype has one inline application script');
@@ -88,4 +89,9 @@ test('the prototype labels unfinished functions and does not advertise a voice q
 test('the private Super Admin development servers only bind loopback', () => {
   assert.equal(packageJson.scripts.dev, 'vite --host 127.0.0.1');
   assert.equal(packageJson.scripts.preview, 'vite preview --host 127.0.0.1');
+});
+
+test('the private Super Admin session is not persisted by the browser client', () => {
+  assert.match(appSource, /persistSession:\s*false/);
+  assert.match(appSource, /autoRefreshToken:\s*true/);
 });

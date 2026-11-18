@@ -6,7 +6,9 @@ import './style.css';
 const env = import.meta.env;
 const apiBase = (env.VITE_API_BASE_URL || '').replace(/\/$/, '');
 const configured = Boolean(env.VITE_SUPABASE_URL && env.VITE_SUPABASE_ANON_KEY && apiBase);
-const supabase = configured ? createClient(env.VITE_SUPABASE_URL, env.VITE_SUPABASE_ANON_KEY) : null;
+const supabase = configured ? createClient(env.VITE_SUPABASE_URL, env.VITE_SUPABASE_ANON_KEY, {
+  auth: { persistSession: false, autoRefreshToken: true, detectSessionInUrl: true },
+}) : null;
 
 type Plan = {code:string;label:string;description:string;monthly_price:number;billing_period:'monthly'|'annual';period_months:number;sort_order:number;promo_price:number|null;promo_starts_at:string|null;promo_ends_at:string|null;archived:boolean;max_products:number;max_operations_month:number;max_open_credits:number;history_days:number;voice_minutes:number;max_members:number|null;owner_counts_toward_member_limit:boolean|null;features:Record<string,boolean>;active:boolean};
 type Overview = {users_total:number;subscriptions_active:number;verified_payments_fcfa:number};

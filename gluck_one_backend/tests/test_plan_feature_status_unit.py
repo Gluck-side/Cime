@@ -1,4 +1,6 @@
 import uuid
+import re
+from pathlib import Path
 
 import pytest
 from fastapi import HTTPException
@@ -21,6 +23,34 @@ def test_vigie_text_stays_commercially_available_while_dictation_is_partial():
     assert FEATURE_REGISTRY["voice_input"]["technical_status"] == "partial"
     assert all(plan.features["vigie_text"] for plan in DEFAULT_PLANS.values())
     assert all(not plan.features["voice_input"] for plan in DEFAULT_PLANS.values())
+
+
+def test_pending_plan_migration_disables_every_partial_or_unimplemented_entitlement():
+    migration = (Path(__file__).resolve().parents[2] / "supabase" / "migrations" /
+        "20261117120000_hide_unimplemented_plan_features.sql").read_text(encoding="utf-8")
+    unavailable = {
+        "discovery": {"offline", "weekly_chart", "voice_input"},
+        "basic": {"offline", "weekly_chart", "voice_input", "rankings", "image_export"},
+        "standard": {"offline", "weekly_chart", "voice_input", "rankings", "image_export",
+            "workspace_restaurant", "workspace_hospitality", "workspace_import_export",
+            "alerts", "full_debts", "csv_export", "analytics"},
+        "complete": {"offline", "weekly_chart", "voice_input", "rankings", "image_export",
+            "workspace_restaurant", "workspace_hospitality", "workspace_import_export",
+            "alerts", "full_debts", "csv_export", "analytics", "assistant_advanced",
+            "forecasts", "anomalies"},
+    }
+    sections = {
+        match.group(1): match.group(0)
+        for match in re.finditer(
+            r"UPDATE\s+public\.subscription_plans\s+SET\s+features\s*=.*?"
+            r"WHERE\s+code\s*=\s*'([^']+)';", migration, flags=re.IGNORECASE | re.DOTALL)
+    }
+    for code, feature_ids in unavailable.items():
+        assert code in sections
+        section = sections[code]
+        for feature_id in feature_ids:
+            assert re.search(rf'"{re.escape(feature_id)}"\s*:\s*false', section), (
+                f"{feature_id} must be disabled for {code} in the pending migration")
 
 
 def test_feature_catalog_does_not_advertise_unavailable_plan_access(database):

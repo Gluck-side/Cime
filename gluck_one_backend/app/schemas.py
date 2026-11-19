@@ -1,3 +1,4 @@
+import re
 import uuid
 from datetime import datetime
 from decimal import Decimal
@@ -246,6 +247,19 @@ class PlanCreate(PlanUpsert):
 
 class SupportContactUpdate(BaseModel):
     whatsapp_number: str | None = Field(default=None, pattern=r"^\+[1-9][0-9]{7,14}$")
+    email: str | None = Field(default=None, max_length=320)
+
+    @field_validator("email")
+    @classmethod
+    def validate_support_email(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip().lower()
+        if not value:
+            return None
+        if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", value):
+            raise ValueError("Adresse e-mail invalide.")
+        return value
 
 
 class LegalDocumentUpdate(BaseModel):
@@ -267,6 +281,7 @@ class PaymentProviderSettingUpdate(BaseModel):
 class SupportContactRead(BaseModel):
     configured: bool
     whatsapp_number: str | None
+    email: str | None = None
 
 
 class TemporaryPasswordChange(BaseModel):

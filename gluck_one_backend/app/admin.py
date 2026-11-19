@@ -364,35 +364,50 @@ def list_admin_audit_log(admin: AdminAuditRead, db: Session = Depends(get_db), l
 
 @router.get("/admin/support/contact")
 def admin_support_contact(admin: AdminPlatformRead, db: Session = Depends(get_db)):
-    setting = db.get(PlatformSetting, "support_whatsapp_number")
-    number = setting.value if setting and setting.value else None
-    return {"configured": number is not None, "whatsapp_number": number}
+    number_setting = db.get(PlatformSetting, "support_whatsapp_number")
+    email_setting = db.get(PlatformSetting, "support_email")
+    number = number_setting.value if number_setting and number_setting.value else None
+    email = email_setting.value if email_setting and email_setting.value else None
+    return {"configured": number is not None or email is not None,
+        "whatsapp_number": number, "email": email}
 
 
 @router.put("/admin/support/contact")
 def update_admin_support_contact(payload: SupportContactUpdate,
         admin: AdminSupportContactManage, db: Session = Depends(get_db)):
-    setting = db.scalar(select(PlatformSetting).where(
-        PlatformSetting.key == "support_whatsapp_number").with_for_update())
-    old_number = setting.value if setting else None
-    if payload.whatsapp_number is None:
-        if setting is not None:
-            db.delete(setting)
-    elif setting is None:
-        db.add(PlatformSetting(key="support_whatsapp_number",
-            value=payload.whatsapp_number, updated_by=admin.id))
-    else:
-        setting.value = payload.whatsapp_number
-        setting.updated_by = admin.id
-        setting.updated_at = datetime.now(timezone.utc)
-    db.add(AdminAuditLog(actor_id=admin.id, action="platform.support_whatsapp.updated",
-        target_id="support_whatsapp_number",
-        justification="Configuration du contact d’assistance WhatsApp.",
-        old_value={"whatsapp_number": old_number} if old_number else None,
-        new_value={"whatsapp_number": payload.whatsapp_number} if payload.whatsapp_number else None))
+    fields = payload.model_fields_set
+    if not fields.intersection({"whatsapp_number", "email"}):
+        raise HTTPException(422, {"code": "support_contact_empty_update",
+            "message": "Indiquez au moins un contact à modifier."})
+    now = datetime.now(timezone.utc)
+    for field, key, action, label in (
+        ("whatsapp_number", "support_whatsapp_number", "platform.support_whatsapp.updated", "WhatsApp"),
+        ("email", "support_email", "platform.support_email.updated", "e-mail"),
+    ):
+        if field not in fields:
+            continue
+        value = getattr(payload, field)
+        setting = db.scalar(select(PlatformSetting).where(
+            PlatformSetting.key == key).with_for_update())
+        old_value = setting.value if setting and setting.value else None
+        if value is None:
+            if setting is not None:
+                db.delete(setting)
+        elif setting is None:
+            db.add(PlatformSetting(key=key, value=value, updated_by=admin.id,
+                updated_at=now))
+        else:
+            setting.value = value
+            setting.updated_by = admin.id
+            setting.updated_at = now
+        if old_value != value:
+            db.add(AdminAuditLog(actor_id=admin.id, action=action,
+                target_id=key,
+                justification=f"Configuration du contact d’assistance {label}.",
+                old_value={field: old_value} if old_value else None,
+                new_value={field: value} if value else None))
     db.commit()
-    return {"configured": payload.whatsapp_number is not None,
-        "whatsapp_number": payload.whatsapp_number}
+    return admin_support_contact(admin, db)
 
 
 @router.get("/admin/activity-settings")

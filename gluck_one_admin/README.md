@@ -15,4 +15,4 @@ Le véritable Admin refuse aussi de s’ouvrir lorsque le navigateur n’utilise
 
 ## Limites de cette première version
 
-Le frontend couvre la vue générale, les comptes, l’historique des paiements, la réinitialisation PIN via le backend, l’activation manuelle par référence vérifiée par un humain et les formules. La gestion des moyens de paiement Mobile Money et les tickets de support restent à raccorder. Le backend contrôle les rôles et journalise les changements de formule, activations et réinitialisations PIN.
+Le frontend couvre la vue générale, les comptes, l’historique des paiements, la réinitialisation PIN via le backend, l’activation manuelle par référence vérifiée par un humain, les formules et les coordonnées publiques d’assistance (WhatsApp et e-mail). L’adresse de connexion n’est pas modifiée par ces coordonnées publiques. La gestion des moyens de paiement Mobile Money et les tickets de support restent à raccorder. Le backend contrôle les rôles et journalise les changements de formule, activations et réinitialisations PIN.

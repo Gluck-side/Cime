@@ -421,7 +421,7 @@ function App() {
     } catch(error) { setNotice(String(error)); }
   }
 
-  if (!configured) return <main className="setup"><img className="brand-mark" src="/brand_symbol.png" alt="Logo CIME"/><h1>CIME <b>ADMIN</b></h1><p>Configurez les accès de l’environnement autorisé pour ouvrir la vraie console.</p><p>Aucune clé secrète ne doit être placée dans le frontend.</p><a className="prototype-entry" href="/prototype.html">Ouvrir le prototype de présentation</a></main>;
+  if (!configured) return <main className="setup"><img className="brand-mark" src="/brand_symbol.png" alt="Logo CIME"/><h1>CIME <b>ADMIN</b></h1><p>Configurez les accès de l’environnement autorisé pour ouvrir la vraie console.</p><p>Aucune clé secrète ne doit être placée dans le frontend.</p></main>;
   if (!session || accessDenied) return <main className="login"><section className="login-card">
     <img className="brand-mark" src="/brand_symbol.png" alt="Logo CIME"/><h1>CIME <b>ADMIN</b></h1>
     <p>{accessDenied?'Accès refusé : rôle administrateur requis.':'Console d’administration sécurisée'}</p>
@@ -431,7 +431,6 @@ function App() {
       <button disabled={busy}>{busy?'Connexion…':'Se connecter'}</button>
     </form>}
     {notice&&<p className="notice">{notice}</p>}
-    <a className="prototype-entry" href="/prototype.html">Explorer le prototype de la salle de contrôle</a>
   </section></main>;
 
   const tabs:{id:Tab;label:string;icon:string}[] = [
@@ -588,6 +587,9 @@ function planAmount(plan:Plan,months:number) {
 }
 function emptyPlan():Plan { return {code:'',label:'',description:'',monthly_price:0,billing_period:'monthly',period_months:1,sort_order:100,promo_price:null,promo_starts_at:null,promo_ends_at:null,archived:false,max_products:0,max_operations_month:0,max_open_credits:0,history_days:0,voice_minutes:0,max_members:null,owner_counts_toward_member_limit:null,features:{},active:true}; }
 function statusLabel(status:string,configured:boolean) { if(status==='reachable')return 'Connexion vérifiée';if(status==='configured_not_checked')return 'Configuré · à tester';if(status==='missing_configuration')return 'Configuration absente';if(status==='not_implemented')return 'Non intégré';if(status==='not_configured')return 'Non configuré';return configured?'Configuré':'Indisponible'; }
+function isPrivateAdminHost(hostname:string) {
+  return hostname==='localhost'||hostname==='127.0.0.1'||hostname==='[::1]'||hostname==='::1';
+}
 function LaunchReadiness({health,integrations,paymentProvider,plans,adminProfile,supportNumber,legalDocuments,checks}:{health:Health|null;integrations:Integration[];paymentProvider:PaymentProvider|null;plans:Plan[];adminProfile:AdminProfile|null;supportNumber:string;legalDocuments:LegalDocument[];checks:Record<string,CheckResult>}) {
   const databaseHealthy=health?.status==='healthy'&&health.services.backend.status==='healthy'&&health.services.database.status==='healthy';
   const legalDocumentsPublished=legalDocuments.length===2&&legalDocuments.every(document=>Boolean(document.updated_at&&document.content&&document.content.trim().length>=100));
@@ -652,4 +654,17 @@ function PlanEditor({plan,features,onSave,canManageSeats,create=false}:{plan:Pla
   return <article className="panel plan"><div><span className="eyebrow">{create?'NOUVELLE FORMULE':value.code.toUpperCase()}</span><h2>{create?'Créer une formule':value.label}</h2></div>{create&&<label>Code (lettres minuscules, chiffres, _ ou -)<input value={value.code} maxLength={24} pattern="[a-z0-9][a-z0-9_-]{1,23}" onChange={event=>setValue({...value,code:event.target.value})}/></label>}<label>Nom<input value={value.label} maxLength={60} onChange={event=>setValue({...value,label:event.target.value})}/></label><label>Description<textarea value={value.description} maxLength={500} onChange={event=>setValue({...value,description:event.target.value})}/></label><label>Période<select value={value.billing_period} onChange={event=>{const billing_period=event.target.value as Plan['billing_period'];setValue({...value,billing_period,period_months:billing_period==='annual'?12:1});}}><option value="monthly">Mensuelle</option><option value="annual">Annuelle</option></select></label>{number('monthly_price','Prix mensuel de base (FCFA)')}{number('promo_price','Prix mensuel promotionnel (FCFA)')}{value.billing_period==='annual'&&<p className="muted">Cette formule est payable annuellement : le total est calculé automatiquement à 10 mensualités pour 12 mois d’accès.</p>}{number('sort_order','Ordre d’affichage')}{number('max_products','Produits maximum (0 = illimité)')}{number('max_operations_month','Opérations par mois (0 = illimité)')}{number('max_open_credits','Crédits ouverts (0 = illimité)')}{canManageSeats?<>{number('max_members','Membres maximum') }<label>Le propriétaire compte dans ce quota ?<select value={value.owner_counts_toward_member_limit===null?'':String(value.owner_counts_toward_member_limit)} onChange={event=>setValue({...value,owner_counts_toward_member_limit:event.target.value===''?null:event.target.value==='true'})}><option value="">À configurer</option><option value="true">Oui</option><option value="false">Non</option></select></label></>:<p className="muted">Quota membres : {value.max_members??'non configuré'} · propriétaire {value.owner_counts_toward_member_limit===true?'inclus':value.owner_counts_toward_member_limit===false?'exclu':'non configuré'} · modification Super Administrateur uniquement.</p>}{number('history_days','Historique (jours)')}<p className="muted">La V2 proposait des quotas vocaux; la grille du 6 novembre ne les reprend pas. Aucun quota vocal n'est mesuré ni appliqué.</p><label>Début promotion<input type="datetime-local" value={dateValue(value.promo_starts_at)} onChange={event=>setValue({...value,promo_starts_at:event.target.value?new Date(event.target.value).toISOString():null})}/></label><label>Fin promotion<input type="datetime-local" value={dateValue(value.promo_ends_at)} onChange={event=>setValue({...value,promo_ends_at:event.target.value?new Date(event.target.value).toISOString():null})}/></label><label className="check"><input type="checkbox" checked={value.active} disabled={value.archived} onChange={event=>setValue({...value,active:event.target.checked})}/>Formule active</label>{!create&&<label className="check"><input type="checkbox" checked={value.archived} onChange={event=>setValue({...value,archived:event.target.checked,active:event.target.checked?false:value.active})}/>Archiver (masquer les nouvelles souscriptions)</label>}<details className="feature-editor"><summary>Droits et état technique ({features.length})</summary>{features.map(feature=><label className="feature-row" key={feature.id}><input type="checkbox" checked={feature.technical_status!=='available'?false:Boolean(value.features[feature.id])} disabled={feature.technical_status!=='available'} onChange={event=>setValue({...value,features:{...value.features,[feature.id]:event.target.checked}})}/><span><strong>{feature.description}</strong><small>{feature.id} · {feature.technical_status} · {feature.status_message}</small></span></label>)}</details><button onClick={()=>{if(window.confirm(`${create?'Créer':'Enregistrer'} la formule ${value.label} ?`))onSave(value);}}>{create?'Créer la formule':'Enregistrer les changements'}</button></article>;
 }
 
-createRoot(document.getElementById('root')!).render(<React.StrictMode><App/></React.StrictMode>);
+const rootElement=document.getElementById('root');
+if(!rootElement)throw new Error('CIME ADMIN root element is missing.');
+if(!isPrivateAdminHost(window.location.hostname)) {
+  const notice=document.createElement('main');
+  notice.className='private-console-blocked';
+  const heading=document.createElement('h1');
+  heading.textContent='CIME ADMIN — console privée';
+  const message=document.createElement('p');
+  message.textContent='Cette console est réservée au poste du Super Administrateur et ne peut être ouverte que depuis localhost.';
+  notice.append(heading,message);
+  rootElement.replaceChildren(notice);
+} else {
+  createRoot(rootElement).render(<React.StrictMode><App/></React.StrictMode>);
+}

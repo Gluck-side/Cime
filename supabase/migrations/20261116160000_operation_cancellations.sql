@@ -20,6 +20,17 @@ CREATE TABLE public.operation_cancellations (
 CREATE INDEX ix_operation_cancellations_workspace_created
     ON public.operation_cancellations(workspace_id, created_at DESC);
 
+ALTER TABLE public.platform_settings
+    DROP CONSTRAINT IF EXISTS platform_settings_key_check;
+ALTER TABLE public.platform_settings
+    ADD CONSTRAINT platform_settings_key_check
+    CHECK (key IN (
+        'support_whatsapp_number',
+        'legal_terms_fr',
+        'legal_privacy_fr',
+        'operation_cancellation_window_hours'
+    ));
+
 INSERT INTO public.platform_settings (key, value)
 VALUES ('operation_cancellation_window_hours', '10')
 ON CONFLICT (key) DO NOTHING;

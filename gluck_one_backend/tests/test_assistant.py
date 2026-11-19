@@ -8,9 +8,21 @@ import pytest
 from app.assistant import extract_numbers, parse_operation
 from app.assistant_routes import confirm_operation, parse_text
 from app.assistant_provider import LocalRulesProvider
-from app.models import (PaymentMethod, Profile, Product, Purchase, Role, Sale, SaleItem, Subscription,
-                        SubscriptionPlan, SubscriptionStatus, Workspace,
-                        WorkspaceType)
+from app.models import (
+    PaymentMethod,
+    Profile,
+    Product,
+    Purchase,
+    Role,
+    Sale,
+    SaleItem,
+    SalePayment,
+    Subscription,
+    SubscriptionPlan,
+    SubscriptionStatus,
+    Workspace,
+    WorkspaceType,
+)
 from app.routers import create_product
 from app.schemas import AssistantConfirmRequest, AssistantParseRequest, ProductCreate
 from app.workspace_routes import WorkspaceContext
@@ -170,6 +182,27 @@ def test_vigie_understands_french_debt_settlement_and_waits_for_confirmation(dat
     assert proposal["balance_due"] == 50000
     assert proposal["amount_paid"] == 50000
     assert db.get(Sale, sale.id).amount_paid == 100000
+
+    confirmation = AssistantConfirmRequest.model_validate({
+        "operation_type": "sale_payment",
+        "sale_payment": {
+            "sale_id": str(proposal["sale_id"]),
+            "operation_id": str(uuid.uuid4()),
+            "amount": proposal["amount_paid"],
+            "payment_method": "cash",
+            "note": "Règlement confirmé par le commerçant",
+        },
+    })
+    saved = confirm_operation(confirmation, user, context, db)
+    assert saved["type"] == "sale_payment"
+    assert saved["result"].balance_due == 0
+    assert db.get(Sale, sale.id).amount_paid == 150000
+    assert db.query(SalePayment).filter_by(sale_id=sale.id).count() == 1
+
+    replayed = confirm_operation(confirmation, user, context, db)
+    assert replayed["result"].balance_due == 0
+    assert db.get(Sale, sale.id).amount_paid == 150000
+    assert db.query(SalePayment).filter_by(sale_id=sale.id).count() == 1
     db.close()
 
 

@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import test from 'node:test';
 import vm from 'node:vm';
 
 const adminRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const prototypePath = resolve(adminRoot, 'public/prototype.html');
+const prototypePath = resolve(adminRoot, 'prototypes/supercontrol-preview.html');
 const packageJson = JSON.parse(readFileSync(resolve(adminRoot, 'package.json'), 'utf8'));
 const appSource = readFileSync(resolve(adminRoot, 'src/main.tsx'), 'utf8');
 const html = readFileSync(prototypePath, 'utf8');
@@ -94,6 +94,28 @@ test('the private Super Admin development servers only bind loopback', () => {
 test('the private Super Admin session is not persisted by the browser client', () => {
   assert.match(appSource, /persistSession:\s*false/);
   assert.match(appSource, /autoRefreshToken:\s*true/);
+});
+
+test('the real Super Admin console refuses non-local browser hosts', () => {
+  const declaration = appSource.match(
+    /function isPrivateAdminHost\(hostname:string\) \{[\s\S]*?\n\}/,
+  )?.[0];
+  assert.ok(declaration, 'the loopback-only runtime guard is present');
+  const isPrivateAdminHost = vm.runInNewContext(
+    `${declaration.replace('(hostname:string)', '(hostname)')}\nisPrivateAdminHost`,
+  );
+  assert.equal(isPrivateAdminHost('127.0.0.1'), true);
+  assert.equal(isPrivateAdminHost('localhost'), true);
+  assert.equal(isPrivateAdminHost('[::1]'), true);
+  assert.equal(isPrivateAdminHost('cime-admin-staging.onrender.com'), false);
+  assert.equal(isPrivateAdminHost('localhost.example.com'), false);
+  assert.match(appSource, /private-console-blocked/);
+});
+
+test('the presentation prototype is kept out of the public build directory', () => {
+  assert.equal(existsSync(resolve(adminRoot, 'public/prototype.html')), false);
+  assert.equal(existsSync(prototypePath), true);
+  assert.doesNotMatch(appSource, /href=["']\/prototype\.html["']/);
 });
 
 test('Super Admin annual subscription prices equal ten monthly base prices', () => {

@@ -69,15 +69,17 @@ Fichier : `gluck_one_backend/tests/test_twilio_whatsapp.py`.
 
 ## État des validations et limites
 
-- Suite Twilio ciblée : **7 tests réussis** (configuration, signatures, requêtes entrantes, callbacks, envoi simulé, liste blanche et contrôle d’accès admin).
-- Suite Supercontrôle Admin : **23 tests réussis**, dont 10 contrôles ciblés d’intégration, PostgreSQL/RLS et prestataires Sandbox.
+- Suite Twilio ciblée : **8 tests réussis** (configuration, signatures, requêtes entrantes, callbacks, envoi simulé, liste blanche et contrôle d’accès admin, plus parsing d’environnement JSON ou numéro E.164 seul).
+- Suite Supercontrôle Admin : **23 tests réussis**, dont 10 contrôles ciblés d’intégration, PostgreSQL/RLS et prestataires Sandbox. **31 tests réunis passent.**
 - `py_compile` a réussi sur les modules backend modifiés.
 - Le build TypeScript/Vite de l’Admin a réussi (`npm run build`).
 - Bandit sur les deux modules Twilio : aucun signalement après remplacement de l’assertion par un contrôle explicite.
 - `git diff --check` ne signale pas d’erreur dans le lot préparé.
 - Les tests d’envoi remplacent le client HTTP; aucun appel Twilio réel n’a été effectué.
 - Les variables Twilio sont sauvegardées dans Render STAGING, mais leur validité applicative ne peut être confirmée avant le prochain déploiement; les valeurs restent masquées.
-- Le code est commité localement (commit `1724cf6`) mais pas encore poussé. Aucun déploiement Render, aucune modification Supabase et aucune migration n’ont été réalisés.
+- Le premier build Render a réussi, mais le démarrage de l’application a échoué car Pydantic Settings tentait de décoder le tableau de destinataires avant le validateur. Le parseur a été corrigé pour accepter les deux formats sans consulter la valeur en Render; le test couvre les deux cas.
+- Render a conservé l’ancien déploiement `dbc5fb6` en état `live`; le nouveau déploiement a été marqué `update_failed`. Le code correctif doit être poussé et redéployé sur STAGING.
+- Le code d’intégration et sa documentation sont poussés (`ac8df51`); le correctif du parseur est en cours de validation et n’est pas encore poussé. Aucune modification Supabase ni migration n’a été réalisée.
 - Les URL du Sandbox Twilio ne sont pas encore configurées dans la console Twilio.
 - Aucun échange réel Sandbox, réponse sur téléphone ou callback réseau n’a été validé. CIME n’est pas encore déclarée opérationnelle pour cette intégration.
 - Les événements de statut sont conservés dans le journal administratif existant, sans durée de rétention définie dans le code. Une politique de purge devra être décidée avant une utilisation à grande échelle.

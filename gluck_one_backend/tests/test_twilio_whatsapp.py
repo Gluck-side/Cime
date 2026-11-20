@@ -51,6 +51,27 @@ def test_twilio_configuration_is_sandbox_only_and_recipient_allowlisted():
         staging_settings(twilio_whatsapp_from="whatsapp:+22670123456")
 
 
+def test_twilio_recipient_environment_accepts_json_array_or_single_e164(monkeypatch):
+    values = {
+        "APP_ENV": "staging",
+        "DATABASE_URL": "postgresql://test:test@localhost/cime_test",
+        "SUPABASE_JWT_MODE": "jwks",
+        "SUPABASE_SESSION_VALIDATION": "supabase_db",
+        "TWILIO_ACCOUNT_SID": SID,
+        "TWILIO_AUTH_TOKEN": TOKEN,
+        "TWILIO_WHATSAPP_FROM": SANDBOX_FROM,
+        "TWILIO_WEBHOOK_BASE_URL": "https://staging.example.test",
+    }
+    for key, value in values.items():
+        monkeypatch.setenv(key, value)
+
+    monkeypatch.setenv("TWILIO_WHATSAPP_ALLOWED_RECIPIENTS", '["' + RECIPIENT + '"]')
+    assert Settings(_env_file=None).twilio_whatsapp_allowed_recipients == [RECIPIENT]
+
+    monkeypatch.setenv("TWILIO_WHATSAPP_ALLOWED_RECIPIENTS", RECIPIENT)
+    assert Settings(_env_file=None).twilio_whatsapp_allowed_recipients == [RECIPIENT]
+
+
 def test_signature_verification_covers_sorted_and_repeated_form_values():
     fields = {"From": "whatsapp:" + RECIPIENT, "Body": "bonjour",
               "MediaUrl0": ["https://media.example/a", "https://media.example/b"]}

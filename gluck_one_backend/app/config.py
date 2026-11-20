@@ -1,9 +1,11 @@
 from functools import lru_cache
+import json
 import re
+from typing import Annotated
 from urllib.parse import urlparse
 
 from pydantic import Field, SecretStr, field_validator, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class Settings(BaseSettings):
@@ -37,7 +39,7 @@ class Settings(BaseSettings):
     twilio_auth_token: SecretStr | None = None
     twilio_whatsapp_from: str | None = None
     twilio_webhook_base_url: str | None = None
-    twilio_whatsapp_allowed_recipients: list[str] = Field(default_factory=list)
+    twilio_whatsapp_allowed_recipients: Annotated[list[str], NoDecode] = Field(default_factory=list)
     subscription_grace_days: int = Field(default=7, ge=0)
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
@@ -115,7 +117,16 @@ class Settings(BaseSettings):
         if value in (None, ""):
             return []
         if isinstance(value, str):
-            return [item.strip() for item in value.split(",") if item.strip()]
+            raw = value.strip()
+            try:
+                parsed = json.loads(raw)
+            except json.JSONDecodeError:
+                parsed = raw
+            if isinstance(parsed, list):
+                return parsed
+            if isinstance(parsed, str):
+                return [item.strip() for item in parsed.split(",") if item.strip()]
+            raise ValueError("TWILIO_WHATSAPP_ALLOWED_RECIPIENTS doit être un tableau JSON ou une liste séparée par des virgules.")
         return value
 
     @field_validator("twilio_whatsapp_allowed_recipients")

@@ -32,6 +32,7 @@ from app.schemas import (AdminAccessUpdate, AdminActionJustification, AdminActiv
                          SubscriptionPaymentRequest)
 from app.workspace_routes import (ActiveWorkspace, ensure_personal_workspace,
                                   require_workspace_permission)
+from app.twilio_whatsapp import configured as twilio_whatsapp_configured
 from sqlalchemy.exc import IntegrityError
 
 router = APIRouter(prefix="/api/v1", tags=["abonnements et administration"])
@@ -214,7 +215,7 @@ def admin_health(admin: AdminDashboard, db: Session = Depends(get_db)):
 
 
 @router.get("/admin/integrations")
-def admin_integrations(admin: AdminIntegrationsRead):
+def admin_integrations(admin: AdminIntegrationsRead, db: Session = Depends(get_db)):
     cfg = settings()
     supabase_host = urlparse(cfg.supabase_url).hostname
     supabase_configured = (cfg.supabase_url.startswith("https://") and bool(supabase_host)
@@ -232,6 +233,7 @@ def admin_integrations(admin: AdminIntegrationsRead):
                             not yenga_url.username, not yenga_url.password,
                             not yenga_url.query, not yenga_url.fragment))
     yenga_sandbox = bool(yenga_host and yenga_host.startswith("api.sandbox."))
+    production_env = cfg.app_env.lower() == "production"
     paydunya_configured = all((_secret_is_set(cfg.paydunya_master_key),
                                _secret_is_set(cfg.paydunya_private_key),
                                _secret_is_set(cfg.paydunya_token),
@@ -239,101 +241,224 @@ def admin_integrations(admin: AdminIntegrationsRead):
                                cfg.paydunya_mode in {"test", "live"},
                                cfg.paydunya_mode != "live" or cfg.paydunya_live_enabled))
     paydunya_environment = "sandbox" if cfg.paydunya_mode == "test" else "live"
-    return {"checked_at": datetime.now(timezone.utc).isoformat(), "services": [
-        {"id": "supabase", "name": "Supabase Auth", "configured": supabase_configured,
-         "status": "configured_not_checked" if supabase_configured else "missing_configuration",
-         "configuration_source": "variables d’environnement du backend",
-         "test_available": supabase_configured,
-         "details": "Test public JWKS sans clé privée; ne vérifie pas la base ni les règles RLS."},
-        {"id": "paydunya", "name": "PayDunya", "configured": bool(paydunya_configured),
-         "status": "configured_not_checked" if paydunya_configured else "missing_configuration",
-         "environment": paydunya_environment,
-         "configuration_source": "variables d’environnement du backend",
-         "test_available": False,
-         "details": "Passerelle des abonnements; l’environnement et les clés sont gérés côté serveur. Le compte marchand et la devise XOF doivent être confirmés; aucun appel fournisseur n’est lancé automatiquement."},
-        {"id": "yengapay", "name": "YengaPay (historique)", "configured": bool(yenga_configured),
-         "status": "configured_not_checked" if yenga_configured else "missing_configuration",
-         "environment": "sandbox" if yenga_sandbox else "production_or_custom",
-         "configuration_source": "variables d’environnement du backend",
-         "test_available": bool(yenga_configured),
-         "details": "Compatibilité de rapprochement des transactions YengaPay historiques uniquement; les nouvelles demandes utilisent PayDunya."},
-        {"id": "notifications", "name": "Notifications", "configured": False,
-         "status": "not_implemented", "configuration_source": None,
-         "test_available": False, "details": "Aucun fournisseur ni service de notification n’est intégré."},
-        {"id": "backups", "name": "Sauvegardes", "configured": False,
-         "status": "not_configured", "configuration_source": None,
-         "test_available": False, "details": "Aucun service de sauvegarde/restauration n’est connecté à CIME."},
-    ]}
+    rows = db.scalars(select(AdminAuditLog).where(
+        AdminAuditLog.action == "integration.check").order_by(
+            AdminAuditLog.created_at.desc()).limit(100)).all()
+    history: dict[str, list[dict]] = {}
+    for row in rows:
+        if row.target_id not in {"supabase_auth", "auth_email", "auth_whatsapp", "twilio_whatsapp",
+                                 "postgres", "rls", "paydunya", "yengapay"}:
+            continue
+        result = row.new_value or {}
+        history.setdefault(row.target_id, []).append({
+            "status": result.get("status", "unknown"),
+            "checked_at": row.created_at.isoformat() if row.created_at else None,
+            "message": result.get("message", "Résultat de vérification indisponible."),
+        })
+
+    def service_status(service_id: str, configured: bool,
+                       fallback_status: str | None = None) -> tuple[str, dict | None]:
+        latest = history.get(service_id, [None])[0]
+        if latest:
+            return latest["status"], latest
+        return (fallback_status or ("configured" if configured else "not_configured")), None
+
+    services = []
+
+    def add_service(service_id: str, name: str, configured: bool,
+                    configuration_source: str | None, test_available: bool,
+                    details: str, environment: str | None = None,
+                    fallback_status: str | None = None):
+        status, latest = service_status(service_id, configured, fallback_status)
+        services.append({"id": service_id, "name": name, "configured": configured,
+            "status": status, "configuration_source": configuration_source,
+            "test_available": test_available, "details": details,
+            "environment": environment, "last_check": latest,
+            "history": history.get(service_id, [])[:5]})
+
+    add_service("supabase_auth", "Supabase Auth · JWKS", supabase_configured,
+        "variables d’environnement du backend", supabase_configured and not production_env,
+        "Vérification du point public JWKS et du format des clés. Ne teste pas une connexion utilisateur, le MFA ni la récupération de compte.")
+    add_service("auth_email", "Confirmation et récupération par e-mail", False,
+        "réglages Auth du projet Supabase", False,
+        "L’application utilise Supabase Auth pour les liens de confirmation et de récupération. Le SMTP externe et les essais d’envoi doivent être vérifiés dans Supabase Auth; aucun résultat d’envoi n’est disponible depuis cette console.",
+        fallback_status="manual_review_required")
+    add_service("auth_whatsapp", "Code de vérification WhatsApp", False,
+        "réglages Phone du projet Supabase et fournisseur Twilio", False,
+        "Le client CIME sait demander et vérifier un code WhatsApp via Supabase Auth. Le fournisseur n’est pas attesté ici; configurer Twilio côté Supabase puis tester la réception sur téléphone avant le pilote.",
+        fallback_status="manual_review_required")
+    twilio_configured = twilio_whatsapp_configured(cfg)
+    add_service("twilio_whatsapp", "WhatsApp Twilio · Sandbox", twilio_configured,
+        "variables d’environnement du backend STAGING", bool(twilio_configured and not production_env),
+        "Envoi d’un message fixe réservé aux administrateurs autorisés et aux cinq destinataires Sandbox configurés au maximum. Les messages entrants et rappels d’état exigent une signature Twilio valide; les événements sont consignés sans numéro ni contenu. Une réponse API ne prouve pas la livraison; le statut callback et un échange réel restent à valider.",
+        environment="sandbox", fallback_status="manual_review_required")
+    is_postgres = bool(db.bind and db.bind.dialect.name == "postgresql")
+    add_service("postgres", "PostgreSQL · backend", is_postgres,
+        "DATABASE_URL du backend", not production_env,
+        "La vérification exécute SELECT 1 sur la base utilisée par ce backend. Elle ne révèle ni l’hôte ni les identifiants.")
+    add_service("rls", "Supabase · politiques RLS", is_postgres,
+        "catalogue PostgreSQL de l’environnement courant", is_postgres and not production_env,
+        "Vérifie RLS sur les tables métier sensibles. La présence de politiques ne prouve pas leur sûreté ni l’isolation entre deux comptes; un test d’accès croisé reste requis.")
+    add_service("paydunya", "PayDunya", bool(paydunya_configured),
+        "variables d’environnement du backend", bool(paydunya_configured and cfg.paydunya_mode == "test"
+            and cfg.app_env.lower() != "production"),
+        "Le test de connexion Sandbox effectue uniquement une lecture de statut avec un jeton synthétique; il ne crée aucune facture. Les tests de paiement complet doivent utiliser des factures Sandbox dédiées.",
+        paydunya_environment)
+    add_service("yengapay", "YengaPay (historique)", bool(yenga_configured),
+        "variables d’environnement du backend", bool(yenga_configured and yenga_sandbox and not production_env),
+        "Compatibilité de rapprochement des transactions historiques uniquement; les nouveaux paiements passent par PayDunya.",
+        "sandbox" if yenga_sandbox else "production_or_custom")
+    add_service("support", "Contact d’assistance", bool(
+        db.get(PlatformSetting, "support_email") or
+        db.get(PlatformSetting, "support_whatsapp_number")),
+        "paramètres de plateforme (base de données)", False,
+        "Les coordonnées publiques d’assistance sont stockées côté plateforme. Il n’existe pas encore de système de tickets.")
+    add_service("notifications", "Notifications", False, None, False,
+        "Les notifications générales du produit ne sont pas intégrées. Les confirmations Auth par e-mail et codes WhatsApp sont suivis dans leurs cartes dédiées.")
+    services[-1]["status"] = "not_implemented"
+    add_service("announcements", "Annonces administratives", False, None, False,
+        "Aucun système d’annonces administratives n’est intégré.")
+    services[-1]["status"] = "not_implemented"
+    add_service("backups", "Sauvegardes et restauration", False, None, False,
+        "Aucun flux automatisé de sauvegarde, contrôle d’intégrité ou restauration isolée n’est piloté par CIME.")
+    return {"checked_at": datetime.now(timezone.utc).isoformat(), "services": services,
+        "security_review": {"mfa_status": "manual_review_required",
+            "mfa_message": "La configuration MFA et la protection contre les mots de passe compromis doivent être contrôlées dans Supabase Auth; elles ne sont pas accessibles par le point JWKS public."}}
 
 
 @router.post("/admin/integrations/{service}/check")
-async def check_integration(service: str, admin: AdminIntegrationsRead):
+async def check_integration(service: str, admin: AdminIntegrationsRead,
+                           db: Session = Depends(get_db)):
+    checked_at = datetime.now(timezone.utc).isoformat()
+    status, message = "unavailable", "Le contrôle n’a pas pu aboutir."
     try:
         cfg = settings()
-    except ValidationError as exc:
-        # Invalid integration settings must be reported as configuration errors,
-        # before any outbound request can be made with an untrusted endpoint.
-        if service == "yengapay":
-            raise HTTPException(409, {"code": "integration_invalid_configuration",
-                "message": "La configuration YengaPay est invalide; aucun appel externe n’a été effectué."}) from exc
-        raise HTTPException(409, {"code": "integration_invalid_configuration",
-            "message": "La configuration du service est invalide."}) from exc
-    checked_at = datetime.now(timezone.utc).isoformat()
-    if service == "supabase":
-        if not (cfg.supabase_url.startswith("https://") and
-                "your-project-ref" not in cfg.supabase_url):
-            raise HTTPException(409, {"code": "integration_not_configured",
-                "message": "Supabase n’est pas configuré avec une URL de projet valide."})
-        endpoint = cfg.supabase_url.rstrip("/") + "/auth/v1/.well-known/jwks.json"
-        try:
-            async with httpx.AsyncClient(timeout=6, follow_redirects=False) as client:
-                response = await client.get(endpoint, headers={"Accept": "application/json"})
-        except httpx.HTTPError as exc:
-            raise HTTPException(503, {"code": "integration_unavailable",
-                "message": "Le point JWKS Supabase n’est pas joignable."}) from exc
-        if response.status_code != 200:
-            raise HTTPException(503, {"code": "integration_unavailable",
-                "message": f"Supabase a répondu HTTP {response.status_code} au point JWKS."})
-        try:
-            jwks = response.json()
-        except ValueError as exc:
-            raise HTTPException(503, {"code": "integration_invalid_response",
-                "message": "Le point JWKS Supabase n’a pas renvoyé un document JSON valide."}) from exc
-        if not isinstance(jwks, dict) or not isinstance(jwks.get("keys"), list):
-            raise HTTPException(503, {"code": "integration_invalid_response",
-                "message": "La réponse Supabase ne correspond pas au format JWKS attendu."})
-        return {"service": service, "status": "reachable", "checked_at": checked_at,
-                "message": "Le point public JWKS répond. La base et les règles RLS ne sont pas testées."}
-    if service == "yengapay":
-        if not all((_secret_is_set(cfg.yengapay_api_key), cfg.yengapay_organization_id,
-                    cfg.yengapay_project_id)):
-            raise HTTPException(409, {"code": "integration_not_configured",
-                "message": "Les identifiants YengaPay requis ne sont pas configurés côté serveur."})
-        yenga_url = urlparse(cfg.yengapay_base_url)
-        yenga_host = yenga_url.hostname
-        if (yenga_url.scheme != "https" or
-                yenga_host not in ("api.sandbox.yengapay.com", "api.yengapay.com") or
-                yenga_url.path.rstrip("/") != "/api/v1" or yenga_url.username or
-                yenga_url.password or yenga_url.query or yenga_url.fragment):
-            raise HTTPException(409, {"code": "integration_host_not_allowed",
-                "message": "L’hôte YengaPay doit être le domaine sandbox ou production officiel."})
-        endpoint = (f"{cfg.yengapay_base_url.rstrip('/')}/groups/"
-            f"{cfg.yengapay_organization_id}/project/current/{cfg.yengapay_project_id}")
-        headers = {"x-api-key": cfg.yengapay_api_key.get_secret_value(),
-                   "Accept": "application/json"}
-        try:
-            async with httpx.AsyncClient(timeout=8, follow_redirects=False) as client:
-                response = await client.get(endpoint, headers=headers)
-        except httpx.HTTPError as exc:
-            raise HTTPException(503, {"code": "integration_unavailable",
-                "message": "YengaPay n’a pas pu être joint; aucun paiement n’a été créé."}) from exc
-        if response.status_code != 200:
-            raise HTTPException(503, {"code": "integration_check_failed",
-                "message": f"YengaPay a répondu HTTP {response.status_code}; vérifiez le projet et les identifiants côté serveur."})
-        return {"service": service, "status": "reachable", "checked_at": checked_at,
-                "message": "L’API YengaPay a confirmé l’accès au projet. Aucun paiement n’a été créé."}
-    raise HTTPException(404, {"code": "integration_check_unsupported",
-        "message": "Aucun test de connexion n’est implémenté pour ce service."})
+        if cfg.app_env.lower() == "production":
+            status, message = "degraded", "Les contrôles actifs de cette console sont désactivés en Production."
+        elif service == "twilio_whatsapp":
+            if not twilio_whatsapp_configured(cfg):
+                status, message = "not_configured", "Configurez les variables Twilio Sandbox et au moins un destinataire autorisé dans l’environnement STAGING. Aucun secret ne doit être ajouté au frontend."
+            else:
+                status, message = "configured", "Configuration STAGING détectée. Ce contrôle n’envoie aucun message; utilisez le point d’essai admin pour demander un message Sandbox, puis confirmez sa réception et ses callbacks."
+        elif service == "supabase_auth":
+            if not (cfg.supabase_url.startswith("https://") and
+                    "your-project-ref" not in cfg.supabase_url):
+                status, message = "not_configured", "L’URL HTTPS du projet Supabase n’est pas configurée."
+            else:
+                endpoint = cfg.supabase_url.rstrip("/") + "/auth/v1/.well-known/jwks.json"
+                async with httpx.AsyncClient(timeout=6, follow_redirects=False) as client:
+                    response = await client.get(endpoint, headers={"Accept": "application/json"})
+                try:
+                    jwks = response.json() if response.status_code == 200 else None
+                except ValueError:
+                    jwks = None
+                keys = jwks.get("keys") if isinstance(jwks, dict) else None
+                if not isinstance(keys, list) or not keys or any(
+                        not isinstance(key, dict) or not key.get("kty") or not key.get("kid")
+                        for key in keys):
+                    status, message = "unavailable", "Le point JWKS n’a pas répondu avec une liste de clés valide."
+                else:
+                    status, message = "connection_verified", "Le point public JWKS répond avec un format valide. Cela ne vérifie ni la connexion utilisateur, ni le MFA, ni la récupération de compte."
+        elif service == "postgres":
+            db.execute(text("SELECT 1")).scalar_one()
+            if not db.bind or db.bind.dialect.name != "postgresql":
+                status, message = "degraded", "La base répond à SELECT 1, mais le moteur courant n’est pas PostgreSQL."
+            else:
+                status, message = "connection_verified", "Connexion PostgreSQL vérifiée par SELECT 1; aucune donnée métier n’a été lue et l’hôte n’est pas affiché."
+        elif service == "rls":
+            if not db.bind or db.bind.dialect.name != "postgresql":
+                status, message = "degraded", "Contrôle RLS indisponible : l’environnement courant n’est pas PostgreSQL."
+            else:
+                table_rows = db.execute(text("""
+                    SELECT tablename, rowsecurity
+                    FROM pg_tables
+                    JOIN pg_class ON pg_class.relname = pg_tables.tablename
+                    JOIN pg_namespace ON pg_namespace.oid = pg_class.relnamespace
+                    WHERE pg_tables.schemaname = 'public'
+                      AND pg_namespace.nspname = 'public'
+                      AND tablename IN ('profiles','workspaces','workspace_members','products',
+                        'sales','sale_items','purchases','purchase_items','expenses','subscriptions',
+                        'subscription_payments','subscription_plans','platform_settings',
+                        'admin_audit_log','admin_permission_grants','revoked_auth_sessions',
+                        'payment_provider_settings')
+                """)).mappings().all()
+                policy_rows = db.execute(text("""
+                    SELECT tablename, count(*) AS policy_count
+                    FROM pg_policies WHERE schemaname = 'public'
+                    GROUP BY tablename
+                """)).mappings().all()
+                policies = {row["tablename"]: int(row["policy_count"]) for row in policy_rows}
+                expected = {"profiles", "workspaces", "workspace_members", "products", "sales",
+                    "sale_items", "purchases", "purchase_items", "expenses", "subscriptions",
+                    "subscription_payments", "subscription_plans", "platform_settings",
+                    "admin_audit_log", "admin_permission_grants", "revoked_auth_sessions",
+                    "payment_provider_settings"}
+                by_name = {row["tablename"]: bool(row["rowsecurity"]) for row in table_rows}
+                missing_tables = sorted(expected - set(by_name))
+                rls_off = sorted(name for name, enabled in by_name.items() if not enabled)
+                no_policy = sorted(name for name in expected & set(by_name)
+                                   if policies.get(name, 0) == 0)
+                if missing_tables or rls_off or no_policy:
+                    status = "degraded"
+                else:
+                    status = "connection_verified"
+                message = (f"RLS activé sur {len(by_name) - len(rls_off)}/{len(expected)} tables attendues. "
+                    f"Tables absentes : {len(missing_tables)}; RLS désactivé : {len(rls_off)}; "
+                    f"sans politique explicite : {len(no_policy)} ({', '.join(no_policy[:6])}). "
+                    "Sans politique, l’accès via Data API est refusé par défaut. "
+                    "Ce contrôle ne prouve pas l’isolation entre utilisateurs; un test d’accès croisé reste requis.")
+        elif service == "paydunya":
+            if cfg.app_env.lower() == "production" or cfg.paydunya_mode != "test":
+                status, message = "degraded", "Vérification réseau refusée : seuls APP_ENV non-production et PayDunya Sandbox sont autorisés ici."
+            elif not all((_secret_is_set(cfg.paydunya_master_key),
+                          _secret_is_set(cfg.paydunya_private_key),
+                          _secret_is_set(cfg.paydunya_token), cfg.paydunya_currency == "XOF") ):
+                status, message = "not_configured", "Clés Sandbox absentes ou devise XOF non confirmée; aucun appel n’a été effectué."
+            else:
+                from app.paydunya import check_sandbox_connection
+                result = await check_sandbox_connection(cfg)
+                status, message = result["status"], result["message"]
+        elif service == "yengapay":
+            if not all((_secret_is_set(cfg.yengapay_api_key), cfg.yengapay_organization_id,
+                        cfg.yengapay_project_id)):
+                status, message = "not_configured", "Les identifiants de l’intégration historique ne sont pas configurés."
+            elif not cfg.yengapay_base_url.startswith("https://api.sandbox.yengapay.com/"):
+                status, message = "degraded", "Le test est réservé à l’endpoint YengaPay Sandbox; aucun appel Production n’a été effectué."
+            else:
+                yenga_url = urlparse(cfg.yengapay_base_url)
+                if (yenga_url.scheme != "https" or yenga_url.hostname not in
+                        ("api.sandbox.yengapay.com", "api.yengapay.com") or
+                        yenga_url.path.rstrip("/") != "/api/v1" or yenga_url.username or
+                        yenga_url.password or yenga_url.query or yenga_url.fragment):
+                    status, message = "degraded", "L’hôte YengaPay configuré n’est pas un endpoint officiel autorisé."
+                else:
+                    endpoint = f"{cfg.yengapay_base_url.rstrip('/')}/groups/{cfg.yengapay_organization_id}/project/current/{cfg.yengapay_project_id}"
+                    headers = {"x-api-key": cfg.yengapay_api_key.get_secret_value(), "Accept": "application/json"}
+                    async with httpx.AsyncClient(timeout=8, follow_redirects=False) as client:
+                        response = await client.get(endpoint, headers=headers)
+                    status, message = (("connection_verified", "L’API YengaPay a confirmé l’accès au projet; aucun paiement n’a été créé.")
+                        if response.status_code == 200 else
+                        ("unavailable", f"YengaPay a répondu HTTP {response.status_code}; aucun paiement n’a été créé."))
+        else:
+            status, message = "not_configured", "Aucun contrôle actif n’est disponible pour ce service; voir les détails et les validations externes."
+    except ValidationError:
+        status, message = "degraded", "La configuration du service est invalide; aucun secret ni détail de configuration n’est exposé."
+    except httpx.HTTPError:
+        status, message = "unavailable", "Le service n’a pas répondu dans le délai prévu; aucun corps de réponse ni identifiant secret n’est conservé."
+    except SQLAlchemyError:
+        db.rollback()
+        status, message = "unavailable", "La requête de contrôle PostgreSQL a échoué; les détails sensibles de connexion ne sont pas conservés."
+    except Exception:
+        db.rollback()
+        status, message = "unavailable", "Le contrôle a échoué; les détails techniques sensibles ne sont pas conservés."
+
+    # Keep a bounded, secret-free history in the existing admin audit ledger.
+    db.rollback()
+    db.add(AdminAuditLog(actor_id=admin.id, action="integration.check", target_id=service[:80],
+        justification="Vérification d’intégration demandée depuis la Salle de Supercontrôle.",
+        new_value={"status": status, "message": message[:350]}))
+    db.commit()
+    return {"service": service, "status": status, "checked_at": checked_at, "message": message}
 
 
 @router.get("/admin/subscriptions")

@@ -3,6 +3,7 @@
 import hashlib
 import hmac
 import re
+import secrets
 from decimal import Decimal, InvalidOperation
 from urllib.parse import quote, urlparse
 
@@ -57,6 +58,45 @@ def _configured_headers(cfg=None) -> dict[str, str]:
         "PAYDUNYA-PRIVATE-KEY": cfg.paydunya_private_key.get_secret_value(),
         "PAYDUNYA-TOKEN": cfg.paydunya_token.get_secret_value(),
     }
+
+
+async def check_sandbox_connection(cfg=None) -> dict[str, str]:
+    """Verify Sandbox reachability with a read-only lookup for a random fake token.
+
+    This deliberately refuses Live mode and never creates or confirms a real invoice.
+    A successful response proves only that the Sandbox endpoint responded to the
+    read-only lookup; the synthetic token does not validate merchant credentials.
+    """
+    cfg = cfg or settings()
+    if cfg.app_env.lower() == "production" or cfg.paydunya_mode != "test":
+        return {"status": "degraded",
+                "message": "Le contrôle PayDunya est limité au Sandbox hors Production."}
+    headers = _configured_headers(cfg)
+    probe_token = "test_" + secrets.token_urlsafe(24)
+    try:
+        async with httpx.AsyncClient(timeout=8, follow_redirects=False) as client:
+            response = await client.get(
+                f"{SANDBOX_API}/checkout-invoice/confirm/{quote(probe_token, safe='')}",
+                headers=headers)
+    except httpx.HTTPError as exc:
+        raise PayDunyaTransportError("Le point de vérification Sandbox PayDunya n’est pas joignable.") from exc
+    if response.status_code in (401, 403):
+        return {"status": "degraded",
+                "message": "PayDunya Sandbox répond, mais refuse les identifiants configurés."}
+    if response.status_code != 200:
+        return {"status": "unavailable",
+                "message": f"PayDunya Sandbox a répondu HTTP {response.status_code} au contrôle sans écriture."}
+    try:
+        data = response.json()
+    except ValueError:
+        return {"status": "degraded",
+                "message": "PayDunya Sandbox répond, mais sa réponse n’est pas un JSON valide."}
+    if not isinstance(data, dict):
+        return {"status": "degraded",
+                "message": "PayDunya Sandbox répond avec un format de réponse inattendu."}
+    # A nonexistent synthetic invoice is expected. Do not expose its response body.
+    return {"status": "connection_verified",
+            "message": "PayDunya Sandbox a répondu à une lecture avec un jeton synthétique; aucune facture ni aucun paiement n’a été créé."}
 
 
 def valid_checkout_url(value: str, mode: str = "test",

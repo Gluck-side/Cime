@@ -22,7 +22,8 @@ type PaymentDetail = {id:string;reference:string;provider_transaction_id:string|
 type Feature = {id:string;description:string;technical_status:string;status_message:string;plan_access:Record<string,boolean>};
 type Subscription = {id:string;user_id:string;workspace_id:string|null;full_name:string|null;phone_number:string|null;plan_code:string;status:string;started_at:string;expires_at:string;grace_days:number;created_at:string};
 type AuditEntry = {id:string;actor_id:string|null;actor_name:string|null;action:string;target_id:string;justification:string;old_value:Record<string,unknown>|null;new_value:Record<string,unknown>|null;created_at:string};
-type Integration = {id:string;name:string;configured:boolean;status:string;configuration_source:string|null;test_available:boolean;details:string;environment?:string};
+type IntegrationCheck = {status:string;checked_at:string|null;message:string};
+type Integration = {id:string;name:string;configured:boolean;status:string;configuration_source:string|null;test_available:boolean;details:string;environment?:string;last_check:IntegrationCheck|null;history:IntegrationCheck[]};
 type Health = {status:string;version:string;checked_at:string;services:{backend:{status:string;checked_at:string};database:{status:string;checked_at:string}}};
 type CheckResult = {service:string;status:string;checked_at:string;message:string};
 type PaymentProvider = {provider:string;active_provider:string|null;enabled_for_new_payments:boolean;environment:string;currency:string;credentials_configured:boolean;live_mode_supported:boolean;live_mode_enabled:boolean;live_credentials_configured:boolean;live_mode_block_reason:string|null;callback_configuration:{ipn_https_configured:boolean;return_https_configured:boolean;cancel_https_configured:boolean;public_reachability_verified:boolean};payment_counts:{total:number;pending:number;verified:number;rejected:number};last_verified_payment_at:string|null;last_authenticated_ipn_at:string|null;connection_status:string;last_checked_at:string|null;configuration_source:string;payment_methods_status:string;payment_methods_message:string;legacy_providers:{provider:string;new_payments_enabled:boolean;purpose:string}[];updated_at:string|null;updated_by:string|null};
@@ -81,6 +82,8 @@ function App() {
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState('');
+  const [twilioRecipient, setTwilioRecipient] = useState('');
+  const [twilioSending, setTwilioSending] = useState(false);
   const [accessDenied, setAccessDenied] = useState(false);
   const [activationUser, setActivationUser] = useState<User|null>(null);
   const [activationWorkspaceId, setActivationWorkspaceId] = useState('');
@@ -320,9 +323,27 @@ function App() {
     try {
       const result = await request<CheckResult>(`/admin/integrations/${service}/check`,{method:'POST'});
       setChecks(previous=>({...previous,[service]:result}));
+      setIntegrations(previous=>previous.map(item=>item.id===service?{...item,status:result.status,
+        last_check:{status:result.status,checked_at:result.checked_at,message:result.message},
+        history:[{status:result.status,checked_at:result.checked_at,message:result.message},...item.history].slice(0,5)}:item));
       setNotice(result.message);
     } catch(error) { setNotice(String(error)); }
     finally { setChecking(''); }
+  }
+  async function sendTwilioSandboxTest() {
+    if (!/^\+[1-9][0-9]{7,14}$/.test(twilioRecipient)) {
+      setNotice('Saisissez un numéro autorisé au format international, par exemple +226…'); return;
+    }
+    setTwilioSending(true); setNotice('');
+    try {
+      const result = await request<{status:string;message_sid:string;message:string}>(
+        '/admin/integrations/twilio-whatsapp/test-message',
+        {method:'POST',body:JSON.stringify({recipient:twilioRecipient})});
+      setChecks(previous=>({...previous,twilio_whatsapp:{service:'twilio_whatsapp',status:result.status,
+        checked_at:new Date().toISOString(),message:`Message Sandbox soumis (${result.status}). Confirmez la réception sur le téléphone; le rappel de livraison est une vérification distincte.`}}));
+      setNotice('Demande envoyée au Sandbox Twilio. Le statut « queued » ou « sent » ne prouve pas la réception sur le téléphone.');
+    } catch(error) { setNotice(String(error)); }
+    finally { setTwilioSending(false); }
   }
   async function savePaydunyaStatus(enabled:boolean) {
     const isLive=paymentProvider?.environment==='live';
@@ -475,10 +496,10 @@ function App() {
       </>}
       {tab==='launch'&&<LaunchReadiness health={health} integrations={integrations} paymentProvider={paymentProvider} plans={plans} adminProfile={adminProfile} supportNumber={supportNumber} legalDocuments={legalDocuments} checks={checks}/>}
       {tab==='integrations'&&<>
-        <section className="panel info-panel"><h2>Secrets et configuration</h2><p>Les clés API et secrets ne sont ni envoyés à cette page ni stockés dans ses données. Le backend les lit depuis ses variables d’environnement. Aucun gestionnaire de secrets n’est relié à cette console; les modifier exige l’accès sécurisé à l’hébergement.</p></section>
-        <div className="integration-grid">{integrations.map(item=><IntegrationCard key={item.id} item={item} result={checks[item.id]} checking={checking===item.id} onCheck={()=>void checkService(item.id)}/>)}</div>
-         <section className="panel"><h2>Authentification et rôles</h2><p>La connexion utilise Supabase Auth; chaque appel d’administration est autorisé à nouveau par le backend selon le rôle du profil en base. Le jeton est renouvelé par le client Supabase et expire à l’heure affichée dans la barre latérale.</p><p className="muted">Le Super Administrateur attribue des droits distincts à chaque administrateur. Le serveur vérifie chaque action et inscrit les changements sensibles au journal. La console est séparée de l’application CIME, mais son hébergement n’est pas automatiquement privé : les comptes non administrateurs sont refusés par le backend. La révocation globale des sessions et la politique MFA restent à vérifier dans le projet Supabase.</p></section>
-        <section className="panel"><h2>Services non intégrés</h2><p>Notifications, demandes d’assistance, annonces et sauvegarde/restauration ne sont pas connectées à un fournisseur ou à un service backend. Aucun bouton de test ou d’action n’est proposé pour ces fonctions.</p></section>
+        <section className="panel info-panel"><h2>Secrets et configuration</h2><p>Les clés API et secrets ne sont ni envoyés à cette page ni stockés dans ses données. Le backend les lit depuis ses variables d’environnement. Aucun gestionnaire de secrets n’est relié à cette console; les modifier exige l’accès sécurisé à l’hébergement.</p><p className="muted">Les vérifications réseau sont enregistrées dans le journal d’administration sans contenu de secret. Un statut « connexion vérifiée » prouve seulement le contrôle décrit sur la carte, jamais le fonctionnement complet d’un parcours métier.</p></section>
+        <div className="integration-grid">{integrations.map(item=><IntegrationCard key={item.id} item={item} result={checks[item.id]} checking={checking===item.id} onCheck={()=>void checkService(item.id)} twilioRecipient={twilioRecipient} onTwilioRecipientChange={setTwilioRecipient} twilioSending={twilioSending} onTwilioSend={()=>void sendTwilioSandboxTest()}/>)}</div>
+        <section className="panel"><h2>Authentification et rôles</h2><p>La connexion utilise Supabase Auth; chaque appel d’administration est autorisé à nouveau par le backend selon le rôle du profil en base. Le jeton est renouvelé par le client Supabase et expire à l’heure affichée dans la barre latérale.</p><p className="muted">Le Super Administrateur attribue des droits distincts à chaque administrateur. Le serveur vérifie chaque action et inscrit les changements sensibles au journal. La console est séparée de l’application CIME, mais son hébergement public doit être protégé par l’autorisation du backend. Le test JWKS ne valide ni MFA, ni révocation des sessions, ni récupération de compte; ces paramètres restent à vérifier dans Supabase Auth. Le tableau de bord STAGING signale actuellement la protection contre les mots de passe compromis comme désactivée.</p></section>
+        <section className="panel"><h2>Portée des services</h2><p>Les cartes indiquent ce qui est configuré, ce qui a répondu à un contrôle et ce qui reste absent. Le contact d’assistance est enregistré comme réglage de plateforme, mais il n’existe pas encore de gestion des tickets. Notifications, annonces et sauvegarde/restauration ne sont pas intégrées. Les preuves de sauvegarde et de restauration doivent être produites hors de cette console avant le pilote.</p></section>
       </>}
       {tab==='payment_configuration'&&<>
         <section className="panel info-panel"><span className="eyebrow">PRESTATAIRE ACTUEL</span><h2>PayDunya · {paymentProvider?.environment?.toUpperCase()||'INCONNU'}</h2>
@@ -578,7 +599,7 @@ function AdminAccessManager({users,administrators,permissions,onSave}:{users:Use
   </>;
 }
 
-function formatDate(value?:string) { return value ? new Date(value).toLocaleString('fr-FR') : '—'; }
+function formatDate(value?:string|null) { return value ? new Date(value).toLocaleString('fr-FR') : '—'; }
 function planAmount(plan:Plan,months:number) {
   if(plan.period_months<1||months<1||months%plan.period_months!==0)return Number.NaN;
   const now=Date.now(), starts=plan.promo_starts_at?Date.parse(plan.promo_starts_at):Number.NEGATIVE_INFINITY;
@@ -588,7 +609,7 @@ function planAmount(plan:Plan,months:number) {
   return price*10*(months/plan.period_months);
 }
 function emptyPlan():Plan { return {code:'',label:'',description:'',monthly_price:0,billing_period:'monthly',period_months:1,sort_order:100,promo_price:null,promo_starts_at:null,promo_ends_at:null,archived:false,max_products:0,max_operations_month:0,max_open_credits:0,history_days:0,voice_minutes:0,max_members:null,owner_counts_toward_member_limit:null,features:{},active:true}; }
-function statusLabel(status:string,configured:boolean) { if(status==='reachable')return 'Connexion vérifiée';if(status==='configured_not_checked')return 'Configuré · à tester';if(status==='missing_configuration')return 'Configuration absente';if(status==='not_implemented')return 'Non intégré';if(status==='not_configured')return 'Non configuré';return configured?'Configuré':'Indisponible'; }
+function statusLabel(status:string,configured:boolean) { if(status==='connection_verified'||status==='reachable')return 'Connexion vérifiée';if(status==='operational')return 'Opérationnel';if(status==='configured'||status==='configured_not_checked')return 'Configuré · à vérifier';if(status==='not_configured'||status==='missing_configuration')return 'Non configuré';if(status==='not_implemented')return 'Non intégré';if(status==='degraded')return 'Dégradé';if(status==='unavailable')return 'Indisponible';if(status==='manual_review_required')return 'Validation externe requise';return configured?'Configuré':'État inconnu'; }
 function isPrivateAdminHost(hostname:string) {
   return hostname==='localhost'||hostname==='127.0.0.1'||hostname==='[::1]'||hostname==='::1';
 }
@@ -639,7 +660,7 @@ function LaunchReadiness({health,integrations,paymentProvider,plans,adminProfile
 }
 function Metric({label,value,hint}:{label:string;value:string|number;hint:string}) { return <article className="metric"><span>{label}</span><strong>{value}</strong><small>{hint}</small></article>; }
 function HealthItem({name,status,detail}:{name:string;status?:string;detail:string}) { return <div className="health-item"><span className="service-dot" data-status={status==='healthy'?'healthy':'unavailable'}/><div><strong>{name}</strong><small>{detail}</small></div><StatusBadge value={status||'inconnu'}/></div>; }
-function IntegrationCard({item,result,checking,onCheck}:{item:Integration;result?:CheckResult;checking:boolean;onCheck:()=>void}) { return <article className="panel integration-card"><div className="section-heading"><div><span className="eyebrow">{item.id.toUpperCase()}</span><h2>{item.name}</h2></div><span className={`status ${result?.status==='reachable'?'good':item.configured?'warn':'bad'}`}>{statusLabel(result?.status||item.status,item.configured)}</span></div><p>{item.details}</p><dl><div><dt>Configuration</dt><dd>{item.configuration_source||'Aucun fournisseur configuré'}</dd></div>{item.environment&&<div><dt>Environnement</dt><dd>{item.environment}</dd></div>}<div><dt>Dernier test dans cette session</dt><dd>{result?formatDate(result.checked_at):'Aucun'}</dd></div></dl>{result&&<p className="check-message">{result.message}</p>}{item.test_available&&<button disabled={checking} onClick={onCheck}>{checking?'Vérification…':'Tester la connexion'}</button>}</article>; }
+function IntegrationCard({item,result,checking,onCheck,twilioRecipient,onTwilioRecipientChange,twilioSending,onTwilioSend}:{item:Integration;result?:CheckResult;checking:boolean;onCheck:()=>void;twilioRecipient:string;onTwilioRecipientChange:(value:string)=>void;twilioSending:boolean;onTwilioSend:()=>void}) { const latest=result?{status:result.status,checked_at:result.checked_at,message:result.message}:item.last_check; const status=latest?.status||item.status; const tone=['connection_verified','reachable','operational'].includes(status)?'good':['degraded','configured','configured_not_checked','manual_review_required'].includes(status)?'warn':['not_configured','unavailable','not_implemented'].includes(status)?'bad':'neutral'; return <article className="panel integration-card"><div className="section-heading"><div><span className="eyebrow">{item.id.toUpperCase()}</span><h2>{item.name}</h2></div><span className={`status ${tone}`}>{statusLabel(status,item.configured)}</span></div><p>{item.details}</p><dl><div><dt>État de configuration</dt><dd>{item.configuration_source||'Aucun fournisseur configuré'}</dd></div>{item.environment&&<div><dt>Environnement</dt><dd>{item.environment}</dd></div>}<div><dt>Dernier contrôle</dt><dd>{latest?.checked_at?formatDate(latest.checked_at):'Aucun contrôle enregistré'}</dd></div></dl>{latest&&<p className="check-message">{latest.message}</p>}{item.test_available&&<button disabled={checking} onClick={onCheck}>{checking?'Vérification…':'Vérifier le service'}</button>}{item.id==='twilio_whatsapp'&&<div className="twilio-test"><label>Destinataire d’essai autorisé<input type="tel" inputMode="tel" placeholder="+226…" value={twilioRecipient} onChange={event=>onTwilioRecipientChange(event.target.value)}/></label><button disabled={twilioSending||!item.configured} onClick={onTwilioSend}>{twilioSending?'Envoi…':'Envoyer le message Sandbox fixe'}</button><small>Réservé au STAGING. Le numéro doit avoir rejoint le Sandbox Twilio. Aucun texte libre n’est envoyé.</small></div>}{item.history.length>0&&<details className="integration-history"><summary>Historique récent ({item.history.length})</summary><ul>{item.history.map((entry,index)=><li key={`${entry.checked_at}-${index}`}><strong>{statusLabel(entry.status,item.configured)}</strong> · {formatDate(entry.checked_at)}<br/><small>{entry.message}</small></li>)}</ul></details>}</article>; }
 function StatusBadge({value}:{value:string}) { const kind=['healthy','reachable','active','verified','super_admin','admin'].includes(value)?'good':['pending','configured_not_checked','expired','suspended'].includes(value)?'warn':'neutral';return <span className={`status ${kind}`}>{value}</span>; }
 function Empty({children}:{children:React.ReactNode}) { return <div className="empty">{children}</div>; }
 function PlanSummary({plan,features}:{plan:Plan;features:Feature[]}) {

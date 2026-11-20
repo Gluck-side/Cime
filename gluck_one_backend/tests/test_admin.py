@@ -197,10 +197,20 @@ def test_integration_inventory_reports_configuration_without_secret_values(clien
     response = client.get("/api/v1/admin/integrations")
     assert response.status_code == 200
     rows = {item["id"]: item for item in response.json()["services"]}
-    assert rows["supabase"]["status"] in ("configured_not_checked", "missing_configuration")
-    assert rows["yengapay"]["status"] == "missing_configuration"
+    assert rows["supabase_auth"]["status"] in ("configured", "not_configured")
+    assert rows["auth_email"]["status"] == "manual_review_required"
+    assert rows["auth_email"]["configured"] is False
+    assert rows["auth_email"]["test_available"] is False
+    assert rows["auth_whatsapp"]["status"] == "manual_review_required"
+    assert rows["auth_whatsapp"]["configured"] is False
+    assert rows["auth_whatsapp"]["test_available"] is False
+    assert rows["postgres"]["status"] == "not_configured"
+    assert rows["rls"]["status"] == "not_configured"
+    assert rows["yengapay"]["status"] == "not_configured"
     assert rows["notifications"]["status"] == "not_implemented"
+    assert rows["announcements"]["status"] == "not_implemented"
     assert rows["backups"]["status"] == "not_configured"
+    assert response.json()["security_review"]["mfa_status"] == "manual_review_required"
     assert "secret" not in str(response.json()).lower()
 
 
@@ -489,8 +499,8 @@ def test_admin_can_read_subscription_list_and_audit_log(client, database):
     assert audits.json()[0]["actor_id"] == str(admin.id)
 
 
-def test_supabase_connection_check_uses_public_jwks_and_returns_no_secret(client, database,
-                                                                          monkeypatch):
+def test_supabase_auth_check_uses_public_jwks_and_persists_secret_free_history(client, database,
+                                                                               monkeypatch):
     _admin_and_customer(client, database)
     monkeypatch.setenv("SUPABASE_URL", "https://project-ref.supabase.co")
     settings.cache_clear()
@@ -501,7 +511,7 @@ def test_supabase_connection_check_uses_public_jwks_and_returns_no_secret(client
 
         @staticmethod
         def json():
-            return {"keys": []}
+            return {"keys": [{"kty": "RSA", "kid": "test-key-id"}]}
 
     class FakeClient:
         async def __aenter__(self):
@@ -516,13 +526,148 @@ def test_supabase_connection_check_uses_public_jwks_and_returns_no_secret(client
 
     monkeypatch.setattr(admin_routes.httpx, "AsyncClient", lambda **kwargs: FakeClient())
     try:
-        response = client.post("/api/v1/admin/integrations/supabase/check")
+        response = client.post("/api/v1/admin/integrations/supabase_auth/check")
     finally:
         settings.cache_clear()
     assert response.status_code == 200
-    assert response.json()["status"] == "reachable"
+    assert response.json()["status"] == "connection_verified"
     assert calls == ["https://project-ref.supabase.co/auth/v1/.well-known/jwks.json"]
     assert "service_role" not in str(response.json()).lower()
+    assert "keys" not in str(response.json()).lower()
+    inventory = client.get("/api/v1/admin/integrations").json()
+    auth = next(row for row in inventory["services"] if row["id"] == "supabase_auth")
+    assert auth["status"] == "connection_verified"
+    assert auth["last_check"]["message"] == response.json()["message"]
+    assert len(auth["history"]) == 1
+
+
+def test_postgres_and_rls_checks_are_distinct_and_log_limited_results(client, database):
+    _admin_and_customer(client, database)
+    postgres = client.post("/api/v1/admin/integrations/postgres/check")
+    rls = client.post("/api/v1/admin/integrations/rls/check")
+    assert postgres.status_code == rls.status_code == 200
+    assert postgres.json()["status"] == "degraded"  # the test database is SQLite
+    assert "PostgreSQL" in postgres.json()["message"]
+    assert rls.json()["status"] == "degraded"
+    assert "RLS indisponible" in rls.json()["message"]
+    inventory = client.get("/api/v1/admin/integrations").json()
+    rows = {row["id"]: row for row in inventory["services"]}
+    assert rows["postgres"]["last_check"]["status"] == "degraded"
+    assert rows["rls"]["last_check"]["status"] == "degraded"
+    db = database()
+    events = db.scalars(select(AdminAuditLog).where(
+        AdminAuditLog.action == "integration.check")).all()
+    assert {event.target_id for event in events} == {"postgres", "rls"}
+    assert all("password" not in str(event.new_value).lower() for event in events)
+    db.close()
+
+
+def test_postgres_rls_inspection_marks_tables_without_policies_as_degraded(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(admin_routes, "settings", lambda: SimpleNamespace(app_env="staging"))
+    names = {"profiles", "workspaces", "workspace_members", "products", "sales",
+        "sale_items", "purchases", "purchase_items", "expenses", "subscriptions",
+        "subscription_payments", "subscription_plans", "platform_settings",
+        "admin_audit_log", "admin_permission_grants", "revoked_auth_sessions",
+        "payment_provider_settings"}
+    no_policy = {"admin_audit_log", "admin_permission_grants", "payment_provider_settings",
+        "platform_settings", "revoked_auth_sessions", "subscription_plans"}
+
+    class Result:
+        def __init__(self, rows): self.rows = rows
+        def mappings(self): return self
+        def all(self): return self.rows
+
+    class FakeDatabase:
+        bind = SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
+        def __init__(self): self.audit = None
+        def execute(self, statement):
+            sql = str(statement)
+            if "FROM pg_tables" in sql:
+                return Result([{"tablename": name, "rowsecurity": True} for name in sorted(names)])
+            return Result([{"tablename": name, "policy_count": 0 if name in no_policy else 2}
+                           for name in sorted(names)])
+        def rollback(self): pass
+        def add(self, audit): self.audit = audit
+        def commit(self): pass
+
+    admin = SimpleNamespace(id=uuid.uuid4())
+    db = FakeDatabase()
+    result = asyncio.run(admin_routes.check_integration("rls", admin, db))
+    assert result["status"] == "degraded"
+    assert "RLS activé sur 17/17" in result["message"]
+    assert "sans politique explicite : 6" in result["message"]
+    assert "admin_audit_log" in result["message"]
+    assert db.audit.new_value["status"] == "degraded"
+    assert "pg_policies" not in result["message"]
+
+
+def test_paydunya_connection_probe_is_sandbox_read_only_and_never_creates_invoice(
+        client, database, monkeypatch):
+    _admin_and_customer(client, database)
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setenv("PAYDUNYA_MODE", "test")
+    monkeypatch.setenv("PAYDUNYA_CURRENCY", "XOF")
+    monkeypatch.setenv("PAYDUNYA_MASTER_KEY", "sandbox-master-secret")
+    monkeypatch.setenv("PAYDUNYA_PRIVATE_KEY", "sandbox-private-secret")
+    monkeypatch.setenv("PAYDUNYA_TOKEN", "sandbox-token-secret")
+    settings.cache_clear()
+    calls = []
+
+    class Response:
+        status_code = 200
+
+        @staticmethod
+        def json():
+            return {"response_code": "01", "response_text": "Synthetic invoice not found"}
+
+    class FakeClient:
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): return None
+        async def get(self, url, headers=None, **kwargs):
+            calls.append((url, headers))
+            return Response()
+        async def post(self, *args, **kwargs):
+            raise AssertionError("A connection check must never create an invoice")
+
+    monkeypatch.setattr("app.paydunya.httpx.AsyncClient", lambda **kwargs: FakeClient())
+    try:
+        response = client.post("/api/v1/admin/integrations/paydunya/check")
+    finally:
+        settings.cache_clear()
+    assert response.status_code == 200
+    assert response.json()["status"] == "connection_verified"
+    assert "aucune facture" in response.json()["message"]
+    assert len(calls) == 1
+    url, headers = calls[0]
+    assert url.startswith("https://app.paydunya.com/sandbox-api/v1/checkout-invoice/confirm/test_")
+    assert "sandbox-master-secret" not in response.text
+    assert headers["PAYDUNYA-MASTER-KEY"] == "sandbox-master-secret"
+
+
+def test_paydunya_probe_refuses_live_mode_without_provider_request(client, database, monkeypatch):
+    _admin_and_customer(client, database)
+    from types import SimpleNamespace
+    monkeypatch.setattr(admin_routes, "settings", lambda: SimpleNamespace(
+        app_env="staging", paydunya_mode="live"))
+    called = False
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            nonlocal called
+            called = True
+
+    monkeypatch.setattr("app.paydunya.httpx.AsyncClient", FakeClient)
+    try:
+        response = client.post("/api/v1/admin/integrations/paydunya/check")
+    finally:
+        settings.cache_clear()
+    assert response.status_code == 200
+    assert response.json()["status"] == "degraded"
+    assert not called
+    assert "seuls APP_ENV non-production et PayDunya Sandbox" in response.json()["message"]
 
 
 def test_yengapay_connection_check_is_read_only_and_does_not_return_key(client, database,
@@ -555,7 +700,7 @@ def test_yengapay_connection_check_is_read_only_and_does_not_return_key(client, 
     finally:
         settings.cache_clear()
     assert response.status_code == 200
-    assert response.json()["status"] == "reachable"
+    assert response.json()["status"] == "connection_verified"
     assert calls[0][0].endswith("/groups/group-test/project/current/project-test")
     assert calls[0][1]["x-api-key"] == "test-yenga-secret"
     assert "test-yenga-secret" not in response.text
@@ -589,7 +734,8 @@ def test_yengapay_connection_failure_is_reported_without_provider_body(client, d
         response = client.post("/api/v1/admin/integrations/yengapay/check")
     finally:
         settings.cache_clear()
-    assert response.status_code == 503
+    assert response.status_code == 200
+    assert response.json()["status"] == "unavailable"
     assert "never-return-this-key" not in response.text
     assert "provider body must not reach admin" not in response.text
 
@@ -620,6 +766,37 @@ def test_yengapay_check_refuses_non_https_or_untrusted_hosts(client, database, m
         response = client.post("/api/v1/admin/integrations/yengapay/check")
     finally:
         settings.cache_clear()
-    assert response.status_code == 409
+    assert response.status_code == 200
+    assert response.json()["status"] == "degraded"
     assert not called
     assert "must-not-be-sent" not in response.text
+
+
+def test_yengapay_sandbox_check_never_contacts_production_endpoint(client, database, monkeypatch):
+    _admin_and_customer(client, database)
+    monkeypatch.setenv("APP_ENV", "staging")
+    monkeypatch.setenv("YENGAPAY_API_KEY", "historical-test-key")
+    monkeypatch.setenv("YENGAPAY_ORGANIZATION_ID", "group-test")
+    monkeypatch.setenv("YENGAPAY_PROJECT_ID", "project-test")
+    monkeypatch.setenv("YENGAPAY_WEBHOOK_SECRET", "webhook-test-secret")
+    monkeypatch.setenv("YENGAPAY_BASE_URL", "https://api.yengapay.com/api/v1")
+    monkeypatch.setenv("SUPABASE_JWT_MODE", "jwks")
+    monkeypatch.setenv("SUPABASE_SESSION_VALIDATION", "supabase_db")
+    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://user:password@db.example/test")
+    settings.cache_clear()
+    called = False
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            nonlocal called
+            called = True
+
+    monkeypatch.setattr(admin_routes.httpx, "AsyncClient", FakeClient)
+    try:
+        response = client.post("/api/v1/admin/integrations/yengapay/check")
+    finally:
+        settings.cache_clear()
+    assert response.status_code == 200
+    assert response.json()["status"] == "degraded"
+    assert not called
+    assert "aucun appel Production" in response.json()["message"]

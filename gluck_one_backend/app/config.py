@@ -1,4 +1,5 @@
 from functools import lru_cache
+import re
 from urllib.parse import urlparse
 
 from pydantic import Field, SecretStr, field_validator, model_validator
@@ -32,6 +33,11 @@ class Settings(BaseSettings):
     paydunya_callback_url: str | None = None
     paydunya_return_url: str | None = None
     paydunya_cancel_url: str | None = None
+    twilio_account_sid: str | None = None
+    twilio_auth_token: SecretStr | None = None
+    twilio_whatsapp_from: str | None = None
+    twilio_webhook_base_url: str | None = None
+    twilio_whatsapp_allowed_recipients: list[str] = Field(default_factory=list)
     subscription_grace_days: int = Field(default=7, ge=0)
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
@@ -63,6 +69,67 @@ class Settings(BaseSettings):
             raise ValueError("PAYDUNYA_CURRENCY doit confirmer la devise XOF attendue.")
         return normalized
 
+    @field_validator("twilio_account_sid")
+    @classmethod
+    def validate_twilio_account_sid(cls, value: str | None) -> str | None:
+        normalized = value.strip() if value else None
+        if normalized and not re.fullmatch(r"AC[0-9a-fA-F]{32}", normalized):
+            raise ValueError("TWILIO_ACCOUNT_SID doit être un SID de compte Twilio valide.")
+        return normalized
+
+    @field_validator("twilio_whatsapp_from")
+    @classmethod
+    def validate_twilio_whatsapp_from(cls, value: str | None) -> str | None:
+        normalized = value.strip() if value else None
+        if normalized and not re.fullmatch(r"whatsapp:\+[1-9][0-9]{7,14}", normalized):
+            raise ValueError("TWILIO_WHATSAPP_FROM doit utiliser le format whatsapp:+E164.")
+        return normalized
+
+    @field_validator("twilio_auth_token", mode="before")
+    @classmethod
+    def validate_twilio_auth_token(cls, value):
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return None
+        return value
+
+    @field_validator("twilio_webhook_base_url")
+    @classmethod
+    def validate_twilio_webhook_base_url(cls, value: str | None) -> str | None:
+        normalized = value.strip().rstrip("/") if value else None
+        if not normalized:
+            return None
+        parsed = urlparse(normalized)
+        try:
+            port = parsed.port
+        except ValueError as exc:
+            raise ValueError("TWILIO_WEBHOOK_BASE_URL doit être une URL HTTPS valide.") from exc
+        if (parsed.scheme != "https" or not parsed.hostname or port not in (None, 443)
+                or parsed.username or parsed.password or parsed.path not in ("", "/")
+                or parsed.query or parsed.fragment):
+            raise ValueError("TWILIO_WEBHOOK_BASE_URL doit être une origine HTTPS publique, sans chemin ni identifiants.")
+        return normalized
+
+    @field_validator("twilio_whatsapp_allowed_recipients", mode="before")
+    @classmethod
+    def parse_twilio_whatsapp_allowed_recipients(cls, value):
+        if value in (None, ""):
+            return []
+        if isinstance(value, str):
+            return [item.strip() for item in value.split(",") if item.strip()]
+        return value
+
+    @field_validator("twilio_whatsapp_allowed_recipients")
+    @classmethod
+    def validate_twilio_whatsapp_allowed_recipients(cls, value: list[str]) -> list[str]:
+        recipients = [item.strip() for item in value]
+        if len(recipients) > 4:
+            raise ValueError("Le compte Twilio Trial est limité à cinq numéros vérifiés au total; le numéro du compte en utilise un, quatre destinataires supplémentaires au maximum sont autorisés.")
+        if len(set(recipients)) != len(recipients):
+            raise ValueError("La liste des destinataires WhatsApp autorisés contient un doublon.")
+        if any(not re.fullmatch(r"\+[1-9][0-9]{7,14}", item) for item in recipients):
+            raise ValueError("Chaque destinataire WhatsApp doit être un numéro au format E.164.")
+        return recipients
+
     @model_validator(mode="after")
     def validate_production_settings(self):
         environment = self.app_env.strip().lower()
@@ -88,6 +155,17 @@ class Settings(BaseSettings):
             raise ValueError(
                 "Le mode PayDunya Live exige PAYDUNYA_LIVE_ENABLED=true; "
                 "les paiements réels restent désactivés par défaut.")
+        twilio_values = (self.twilio_account_sid, self.twilio_auth_token,
+                         self.twilio_whatsapp_from, self.twilio_webhook_base_url)
+        twilio_present = bool(any(twilio_values) or self.twilio_whatsapp_allowed_recipients)
+        if twilio_present and not all((self.twilio_account_sid,
+                self.twilio_auth_token and self.twilio_auth_token.get_secret_value().strip(),
+                self.twilio_whatsapp_from, self.twilio_webhook_base_url)):
+            raise ValueError("La configuration Twilio exige SID, jeton, numéro WhatsApp et origine HTTPS du webhook.")
+        if environment == "production" and twilio_present:
+            raise ValueError("Cette intégration WhatsApp est réservée au Sandbox STAGING; configuration refusée en Production.")
+        if twilio_present and self.twilio_whatsapp_from != "whatsapp:+14155238886":
+            raise ValueError("TWILIO_WHATSAPP_FROM doit rester le numéro partagé du WhatsApp Sandbox.")
         if self.paydunya_live_enabled:
             if not all((self.paydunya_master_key and self.paydunya_master_key.get_secret_value().strip(),
                         self.paydunya_private_key and self.paydunya_private_key.get_secret_value().strip(),

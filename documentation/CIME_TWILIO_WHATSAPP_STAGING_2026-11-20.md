@@ -1,6 +1,6 @@
 # Intégration Twilio WhatsApp — CIME STAGING
 
-**État : intégration préparée; les cinq noms de variables sont maintenant enregistrés dans Render STAGING en mode « Save only ». Leurs valeurs n’ont pas été lues par Codex et ne seront actives qu’après déploiement.** Aucun échange réel n’a encore été réalisé; CIME ne doit donc pas afficher l’intégration comme opérationnelle.
+**État : configuration présente sur Render STAGING; le backend est en ligne, mais les webhooks restent à valider après correction d’une dépendance manquante.** Les valeurs secrètes n’ont pas été lues par Codex. Aucun échange réel n’a encore été réalisé; CIME ne doit donc pas afficher l’intégration comme opérationnelle.
 
 ## Audit de l’existant
 
@@ -44,9 +44,9 @@ Twilio Sandbox impose également ses propres conditions de test et de débit; le
 
 1. Dans Twilio Console, activer **WhatsApp Sandbox** et conserver le numéro partagé `+14155238886`.
 2. Dans les paramètres du Sandbox, configurer l’arrivée des messages en `POST` vers `https://<origine-STAGING>/api/v1/webhooks/twilio/whatsapp/inbound`.
-3. **Fait :** les cinq variables ci-dessus ont été enregistrées sur le backend STAGING `cime-staging` (`https://gluck-one-staging-j6pr.onrender.com`) avec « Save only ». Seuls les noms ont été vérifiés; les valeurs secrètes n’ont pas été consultées. La mise en service attend le déploiement.
+3. **Fait :** les cinq variables ci-dessus sont enregistrées sur le backend STAGING `cime-staging` (`https://gluck-one-staging-j6pr.onrender.com`). Seuls les noms ont été vérifiés; les valeurs secrètes n’ont pas été consultées.
 4. Ajouter le numéro de test du propriétaire et, au besoin, jusqu’à trois autres destinataires autorisés dans la liste JSON. Chaque personne doit envoyer le code `join <code du Sandbox>` depuis son WhatsApp et confirmer la réponse Twilio.
-5. Après autorisation de déploiement distincte, publier le backend sur STAGING. La carte d’intégration doit indiquer une configuration détectée, jamais « opérationnelle » sur ce seul critère.
+5. Le déploiement staging autorisé est en ligne. Le contrôle a mis au jour l’absence de `python-multipart`, nécessaire à la lecture par Starlette des formulaires Twilio; cette dépendance est ajoutée avec verrouillage par empreintes avant le prochain déploiement staging.
 6. Depuis la Salle de Supercontrôle STAGING, envoyer le message fixe à un destinataire autorisé. Vérifier sa réception physique, puis répondre au message et vérifier l’accusé de réception.
 7. Vérifier que les callbacks de statut passent par HTTPS, que les statuts apparaissent dans l’historique d’intégration et qu’une signature invalide reçoit `403`.
 8. Vérifier dans les journaux Render qu’aucun corps de message, numéro complet, jeton ni en-tête de signature n’a été journalisé.
@@ -69,18 +69,17 @@ Fichier : `gluck_one_backend/tests/test_twilio_whatsapp.py`.
 
 ## État des validations et limites
 
-- Suite Twilio ciblée : **8 tests réussis** (configuration, signatures, requêtes entrantes, callbacks, envoi simulé, liste blanche et contrôle d’accès admin, plus parsing d’environnement JSON ou numéro E.164 seul).
-- Suite Supercontrôle Admin : **23 tests réussis**, dont 10 contrôles ciblés d’intégration, PostgreSQL/RLS et prestataires Sandbox. **31 tests réunis passent.**
+- Suites Twilio et Supercontrôle Admin : **32 tests réussis** (9 tests Twilio et 23 tests Admin), dont un test HTTP réel du webhook entrant avec parsing `application/x-www-form-urlencoded` par Starlette.
 - `py_compile` a réussi sur les modules backend modifiés.
 - Le build TypeScript/Vite de l’Admin a réussi (`npm run build`).
 - Bandit sur les deux modules Twilio : aucun signalement après remplacement de l’assertion par un contrôle explicite.
 - `git diff --check` ne signale pas d’erreur dans le lot préparé.
 - Les tests d’envoi remplacent le client HTTP; aucun appel Twilio réel n’a été effectué.
-- Les variables Twilio sont sauvegardées dans Render STAGING, mais leur validité applicative ne peut être confirmée avant le prochain déploiement; les valeurs restent masquées.
-- Le premier build Render a réussi, mais le démarrage de l’application a échoué car Pydantic Settings tentait de décoder le tableau de destinataires avant le validateur. Le parseur a été corrigé pour accepter les deux formats sans consulter la valeur en Render; le test couvre les deux cas.
-- Render a conservé l’ancien déploiement `dbc5fb6` en état `live`; le nouveau déploiement a été marqué `update_failed`. Le code correctif doit être poussé et redéployé sur STAGING.
-- Le code d’intégration et sa documentation sont poussés (`ac8df51`); le correctif du parseur est en cours de validation et n’est pas encore poussé. Aucune modification Supabase ni migration n’a été réalisée.
+- Les cinq variables Twilio sont sauvegardées dans Render STAGING; le numéro Sandbox a été corrigé au format attendu sans exposer ni consulter les secrets.
+- Le déploiement Render du commit `74ccb1f` a été confirmé Live. `/health` et `/ready` répondent tous deux 200, avec la base staging indiquée accessible.
+- Le contrôle HTTP des webhooks a révélé l’absence de `python-multipart`; Starlette renvoyait 500 avant même la vérification de signature. La dépendance a été ajoutée au manifeste et aux deux verrous, avec hashes PyPI, et le test HTTP local passe. Le prochain déploiement staging doit encore confirmer le correctif en ligne.
 - Les URL du Sandbox Twilio ne sont pas encore configurées dans la console Twilio.
+- Aucune modification Supabase ni migration n’a été réalisée.
 - Aucun échange réel Sandbox, réponse sur téléphone ou callback réseau n’a été validé. CIME n’est pas encore déclarée opérationnelle pour cette intégration.
 - Les événements de statut sont conservés dans le journal administratif existant, sans durée de rétention définie dans le code. Une politique de purge devra être décidée avant une utilisation à grande échelle.
 

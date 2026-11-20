@@ -84,6 +84,22 @@ def test_signature_verification_covers_sorted_and_repeated_form_values():
     assert not validate_twilio_signature(TOKEN, url, fields, None)
 
 
+def test_urlencoded_inbound_webhook_parses_with_starlette(client, monkeypatch):
+    cfg = staging_settings()
+    monkeypatch.setattr(twilio_routes, "settings", lambda: cfg)
+    sid = "SM" + "2" * 32
+    path = "/api/v1/webhooks/twilio/whatsapp/inbound"
+    fields = {"MessageSid": sid, "From": "whatsapp:" + RECIPIENT,
+              "Body": "test formulaire"}
+    signature = _twilio_signature(TOKEN, cfg.twilio_webhook_base_url + path, fields)
+
+    response = client.post(path, data=fields,
+        headers={"X-Twilio-Signature": signature})
+
+    assert response.status_code == 200
+    assert "message de test" in response.text
+
+
 def test_inbound_webhook_requires_valid_signature_and_only_replies_to_allowlist(monkeypatch):
     cfg = staging_settings()
     monkeypatch.setattr(twilio_routes, "settings", lambda: cfg)

@@ -712,6 +712,13 @@ class _LoginPageState extends State<LoginPage> {
                               border: OutlineInputBorder(),
                             ),
                           ),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: TextButton(
+                              onPressed: _busy ? null : _showRecoveryOptions,
+                              child: Text(l10n.forgotPassword),
+                            ),
+                          ),
                           if (_error != null)
                             Text(
                               _error!,
@@ -738,10 +745,6 @@ class _LoginPageState extends State<LoginPage> {
                                     ),
                                   ),
                             child: Text(l10n.createAccount),
-                          ),
-                          TextButton(
-                            onPressed: _busy ? null : _showRecoveryOptions,
-                            child: Text(l10n.forgotPassword),
                           ),
                           const SizedBox(height: 8),
                           ExpansionTile(

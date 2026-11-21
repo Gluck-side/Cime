@@ -9,10 +9,17 @@
   "phoneOrEmail": "Téléphone ou e-mail",
   "phoneEmailHint": "+226 70 00 00 00 ou nom@domaine.com",
   "emailAccountHelper": "Pour créer un compte, utilisez une adresse e-mail personnelle.",
-  "passwordOrOldPin": "Mot de passe ou ancien PIN",
+  "passwordOrOldPin": "Mot de passe",
   "signIn": "Se connecter",
   "signingIn": "Connexion…",
-  "createAccountWithEmail": "Créer mon compte avec e-mail",
+  "createAccountWithEmail": "Créer un compte",
+  "createAccount": "Créer un compte",
+  "creatingAccount": "Création du compte…",
+  "forgotPassword": "Mot de passe oublié ?",
+  "otherOptions": "Autres options",
+  "chooseRecoveryMethod": "Choisissez comment récupérer votre compte.",
+  "signupWhatsappOtpSent": "Un code de confirmation a été envoyé par WhatsApp.",
+  "accountCreatedConfirmPhone": "Compte créé. Confirmez votre numéro avec le code WhatsApp.",
   "recoverByEmail": "Récupérer par e-mail",
   "recoverByWhatsApp": "Récupérer par WhatsApp",
   "demoMode": "Essayer en mode démonstration",
@@ -420,5 +427,6 @@
       }
     }
   },
-  "phoneRecoveryGenericError": "Une erreur est survenue. Vérifiez les informations et réessayez."
+  "phoneRecoveryGenericError": "Une erreur est survenue. Vérifiez les informations et réessayez.",
+  "offlineAccessActive": "Accès hors connexion sur cet appareil. Les changements seront envoyés au serveur au retour du réseau; certaines fonctions en ligne restent indisponibles."
 }

@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -7,6 +9,10 @@ class AccountSecurityException implements Exception {
   const AccountSecurityException(this.message);
 
   final String message;
+}
+
+class AccountSecurityUnavailableException extends AccountSecurityException {
+  const AccountSecurityUnavailableException(super.message);
 }
 
 class AccountSecurityApi {
@@ -29,8 +35,15 @@ class AccountSecurityApi {
             _uri(apiBaseUrl, '/me'),
             headers: {'Authorization': 'Bearer $accessToken'},
           )
-          .timeout(const Duration(seconds: 15));
+          .timeout(const Duration(seconds: 5));
       if (response.statusCode != 200) {
+        if (response.statusCode == 408 ||
+            response.statusCode == 429 ||
+            response.statusCode >= 500) {
+          throw const AccountSecurityUnavailableException(
+            'Le service du compte est temporairement indisponible.',
+          );
+        }
         throw const AccountSecurityException(
           'Impossible de vérifier la sécurité du compte. Réessayez.',
         );
@@ -44,9 +57,21 @@ class AccountSecurityApi {
       return body['must_change_pin'] as bool;
     } on AccountSecurityException {
       rethrow;
+    } on SocketException {
+      throw const AccountSecurityUnavailableException(
+        'Le réseau est indisponible. Réessayez lorsque la connexion revient.',
+      );
+    } on TimeoutException {
+      throw const AccountSecurityUnavailableException(
+        'Le service du compte ne répond pas. Réessayez lorsque la connexion revient.',
+      );
+    } on http.ClientException {
+      throw const AccountSecurityUnavailableException(
+        'Impossible de joindre le service du compte. Vérifiez la connexion et réessayez.',
+      );
     } catch (_) {
       throw const AccountSecurityException(
-        'Impossible de joindre le service du compte. Vérifiez la connexion et réessayez.',
+        'La réponse du service du compte est invalide. Réessayez.',
       );
     }
   }

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +8,41 @@ import 'package:http/testing.dart';
 import 'package:gluck_one_app/account_security.dart';
 
 void main() {
+  test(
+    'classifies temporary connection loss separately from rejected accounts',
+    () async {
+      final offlineClient = MockClient(
+        (_) async => throw const SocketException('offline'),
+      );
+      final offlineApi = AccountSecurityApi(client: offlineClient);
+      await expectLater(
+        offlineApi.mustChangeTemporaryPassword(
+          apiBaseUrl: 'https://api.example.test',
+          accessToken: 'test-access-token',
+        ),
+        throwsA(isA<AccountSecurityUnavailableException>()),
+      );
+      offlineApi.close();
+
+      final rejectedClient = MockClient((_) async => http.Response('{}', 401));
+      final rejectedApi = AccountSecurityApi(client: rejectedClient);
+      await expectLater(
+        rejectedApi.mustChangeTemporaryPassword(
+          apiBaseUrl: 'https://api.example.test',
+          accessToken: 'test-access-token',
+        ),
+        throwsA(
+          isA<AccountSecurityException>().having(
+            (error) => error is AccountSecurityUnavailableException,
+            'is an availability exception',
+            isFalse,
+          ),
+        ),
+      );
+      rejectedApi.close();
+    },
+  );
+
   test('reads whether a temporary password must be changed', () async {
     final client = MockClient((request) async {
       expect(request.method, 'GET');

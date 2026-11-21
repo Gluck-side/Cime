@@ -163,7 +163,7 @@ abstract class AppLocalizations {
   /// No description provided for @passwordOrOldPin.
   ///
   /// In fr, this message translates to:
-  /// **'Mot de passe ou ancien PIN'**
+  /// **'Mot de passe'**
   String get passwordOrOldPin;
 
   /// No description provided for @signIn.
@@ -181,8 +181,50 @@ abstract class AppLocalizations {
   /// No description provided for @createAccountWithEmail.
   ///
   /// In fr, this message translates to:
-  /// **'Créer mon compte avec e-mail'**
+  /// **'Créer un compte'**
   String get createAccountWithEmail;
+
+  /// No description provided for @createAccount.
+  ///
+  /// In fr, this message translates to:
+  /// **'Créer un compte'**
+  String get createAccount;
+
+  /// No description provided for @creatingAccount.
+  ///
+  /// In fr, this message translates to:
+  /// **'Création du compte…'**
+  String get creatingAccount;
+
+  /// No description provided for @forgotPassword.
+  ///
+  /// In fr, this message translates to:
+  /// **'Mot de passe oublié ?'**
+  String get forgotPassword;
+
+  /// No description provided for @otherOptions.
+  ///
+  /// In fr, this message translates to:
+  /// **'Autres options'**
+  String get otherOptions;
+
+  /// No description provided for @chooseRecoveryMethod.
+  ///
+  /// In fr, this message translates to:
+  /// **'Choisissez comment récupérer votre compte.'**
+  String get chooseRecoveryMethod;
+
+  /// No description provided for @signupWhatsappOtpSent.
+  ///
+  /// In fr, this message translates to:
+  /// **'Un code de confirmation a été envoyé par WhatsApp.'**
+  String get signupWhatsappOtpSent;
+
+  /// No description provided for @accountCreatedConfirmPhone.
+  ///
+  /// In fr, this message translates to:
+  /// **'Compte créé. Confirmez votre numéro avec le code WhatsApp.'**
+  String get accountCreatedConfirmPhone;
 
   /// No description provided for @recoverByEmail.
   ///
@@ -1665,6 +1707,12 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'Une erreur est survenue. Vérifiez les informations et réessayez.'**
   String get phoneRecoveryGenericError;
+
+  /// No description provided for @offlineAccessActive.
+  ///
+  /// In fr, this message translates to:
+  /// **'Accès hors connexion sur cet appareil. Les changements seront envoyés au serveur au retour du réseau; certaines fonctions en ligne restent indisponibles.'**
+  String get offlineAccessActive;
 }
 
 class _AppLocalizationsDelegate

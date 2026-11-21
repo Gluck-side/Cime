@@ -9,10 +9,17 @@
   "phoneOrEmail": "Telefono o e-mail",
   "phoneEmailHint": "+226 70 00 00 00 o nome@esempio.it",
   "emailAccountHelper": "Per creare un account, usa un indirizzo e-mail personale.",
-  "passwordOrOldPin": "Password o vecchio PIN",
+  "passwordOrOldPin": "Password",
   "signIn": "Accedi",
   "signingIn": "Accesso in corso…",
-  "createAccountWithEmail": "Crea un account con e-mail",
+  "createAccountWithEmail": "Crea un account",
+  "createAccount": "Crea un account",
+  "creatingAccount": "Creazione dell’account…",
+  "forgotPassword": "Password dimenticata?",
+  "otherOptions": "Altre opzioni",
+  "chooseRecoveryMethod": "Scegli come recuperare il tuo account.",
+  "signupWhatsappOtpSent": "È stato inviato un codice di conferma su WhatsApp.",
+  "accountCreatedConfirmPhone": "Account creato. Conferma il numero con il codice WhatsApp.",
   "recoverByEmail": "Recupera tramite e-mail",
   "recoverByWhatsApp": "Recupera tramite WhatsApp",
   "demoMode": "Prova la modalità demo",
@@ -420,5 +427,6 @@
       }
     }
   },
-  "phoneRecoveryGenericError": "Si è verificato un errore. Controlla i dati e riprova."
+  "phoneRecoveryGenericError": "Si è verificato un errore. Controlla i dati e riprova.",
+  "offlineAccessActive": "L’accesso offline è attivo su questo dispositivo. Le modifiche verranno inviate al server quando la connessione sarà ripristinata; alcune funzioni online non sono disponibili."
 }

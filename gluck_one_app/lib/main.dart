@@ -30,6 +30,7 @@ import 'support_page.dart';
 import 'legal_documents.dart';
 import 'phone_recovery.dart';
 import 'workspace_cache.dart';
+import 'offline_account_access.dart';
 import 'language_settings.dart';
 import 'demo_industry_catalog.dart';
 import 'demo_vigie_page.dart';
@@ -195,10 +196,16 @@ class _AuthGateState extends State<AuthGate> {
   bool _phoneRecoveryPending = false;
   bool _checkingAccountStatus = false;
   bool _mustChangePin = false;
+  bool _offlineAccess = false;
   String? _accountStatusError;
   int _accountStatusRequest = 0;
   final _accountSecurityApi = AccountSecurityApi();
   final _authSessionApi = AuthSessionApi();
+  late final _offlineAccountAccess = OfflineAccountAccessStore(
+    projectRef: _supabaseUrl.isEmpty
+        ? 'unconfigured'
+        : Uri.parse(_supabaseUrl).host.split('.').first,
+  );
   StreamSubscription<AuthState>? _authSubscription;
   final bool _configured = hasRequiredClientConfiguration(
     supabaseUrl: _supabaseUrl,
@@ -237,6 +244,7 @@ class _AuthGateState extends State<AuthGate> {
       setState(() {
         _checkingAccountStatus = false;
         _mustChangePin = false;
+        _offlineAccess = false;
         _accountStatusError = null;
       });
       return;
@@ -246,6 +254,7 @@ class _AuthGateState extends State<AuthGate> {
 
   Future<void> _refreshAccountStatus(String accessToken) async {
     final request = ++_accountStatusRequest;
+    final userId = Supabase.instance.client.auth.currentUser?.id;
     if (mounted) {
       setState(() {
         _checkingAccountStatus = true;
@@ -257,16 +266,48 @@ class _AuthGateState extends State<AuthGate> {
         apiBaseUrl: _apiBase,
         accessToken: accessToken,
       );
+      if (userId != null) {
+        try {
+          await _offlineAccountAccess.remember(
+            userId: userId,
+            mustChangePassword: mustChange,
+          );
+        } catch (_) {
+          // Online access must remain available if the local vault is locked.
+        }
+      }
       if (!mounted || request != _accountStatusRequest) return;
       setState(() {
         _checkingAccountStatus = false;
         _mustChangePin = mustChange;
+        _offlineAccess = false;
         _accountStatusError = null;
+      });
+    } on AccountSecurityUnavailableException catch (error) {
+      OfflineAccountGrant? grant;
+      if (userId != null) {
+        try {
+          grant = await _offlineAccountAccess.read(userId);
+        } catch (_) {
+          grant = null;
+        }
+      }
+      final canUnlock =
+          userId != null &&
+          (grant?.canUnlock(userId: userId, now: DateTime.now().toUtc()) ??
+              false);
+      if (!mounted || request != _accountStatusRequest) return;
+      setState(() {
+        _checkingAccountStatus = false;
+        _offlineAccess = canUnlock;
+        _mustChangePin = false;
+        _accountStatusError = canUnlock ? null : error.message;
       });
     } on AccountSecurityException catch (error) {
       if (!mounted || request != _accountStatusRequest) return;
       setState(() {
         _checkingAccountStatus = false;
+        _offlineAccess = false;
         _accountStatusError = error.message;
       });
     }
@@ -282,19 +323,28 @@ class _AuthGateState extends State<AuthGate> {
 
   Future<bool> _revokeAndSignOut() async {
     final session = Supabase.instance.client.auth.currentSession;
+    final userId = session?.user.id;
     final revoked =
         session != null &&
         await _authSessionApi.revokeCurrentSession(
           apiBaseUrl: _apiBase,
           accessToken: session.accessToken,
         );
+    var remoteSignOut = true;
     try {
       await Supabase.instance.client.auth.signOut();
-      return true;
     } catch (_) {
       await Supabase.instance.client.auth.signOut(scope: SignOutScope.local);
-      return revoked;
+      remoteSignOut = false;
     }
+    if (userId != null) {
+      try {
+        await _offlineAccountAccess.clear(userId);
+      } catch (_) {
+        // Local logout must not be prevented by a platform vault error.
+      }
+    }
+    return remoteSignOut || revoked;
   }
 
   @override
@@ -360,6 +410,7 @@ class _AuthGateState extends State<AuthGate> {
       }
       return HomePage(
         demo: false,
+        offlineAccess: _offlineAccess,
         displaySettings: widget.displaySettings,
         languageSettings: widget.languageSettings,
         onSignOut: () async {
@@ -465,12 +516,8 @@ class _LoginPageState extends State<LoginPage> {
   bool _busy = false;
   String? _error;
 
-  Future<void> _submit({required bool create}) async {
+  Future<void> _submitLogin() async {
     final l10n = AppLocalizations.of(context)!;
-    if (create && _pin.text.length < 8) {
-      setState(() => _error = l10n.passwordMin8);
-      return;
-    }
     if (_pin.text.isEmpty) {
       setState(() => _error = l10n.enterPassword);
       return;
@@ -480,36 +527,36 @@ class _LoginPageState extends State<LoginPage> {
       _error = null;
     });
     try {
-      final email = resolveAuthEmail(
-        identifier: _phone.text,
-        creatingAccount: create,
-        authEmailDomain: _authDomain,
-      );
-      if (create) {
-        final result = await Supabase.instance.client.auth.signUp(
-          email: email,
-          password: _pin.text,
-          emailRedirectTo: _authRedirect,
+      final identifier = _phone.text.trim();
+      if (identifier.contains('@')) {
+        final email = resolveAuthEmail(
+          identifier: identifier,
+          creatingAccount: false,
+          authEmailDomain: _authDomain,
         );
-        if (result.session == null) {
-          if (mounted) {
-            _pin.clear();
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(l10n.accountCreatedConfirmEmail)),
-            );
-          }
-          return;
-        }
-        if (mounted) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(SnackBar(content: Text(l10n.accountCreatedWelcome)));
-        }
-      } else {
         await Supabase.instance.client.auth.signInWithPassword(
           email: email,
           password: _pin.text,
         );
+      } else {
+        final phone = PhoneRecoveryService.normalizePhone(identifier);
+        try {
+          await Supabase.instance.client.auth.signInWithPassword(
+            phone: phone,
+            password: _pin.text,
+          );
+        } on AuthException {
+          // Existing CIME accounts used a deterministic email alias for phone login.
+          final legacyEmail = resolveAuthEmail(
+            identifier: identifier,
+            creatingAccount: false,
+            authEmailDomain: _authDomain,
+          );
+          await Supabase.instance.client.auth.signInWithPassword(
+            email: legacyEmail,
+            password: _pin.text,
+          );
+        }
       }
       if (mounted) setState(() {});
     } on FormatException catch (e) {
@@ -520,6 +567,39 @@ class _LoginPageState extends State<LoginPage> {
       setState(() => _error = l10n.connectionRetry);
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _showRecoveryOptions() async {
+    final l10n = AppLocalizations.of(context)!;
+    final method = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(l10n.forgotPassword),
+        content: Text(l10n.chooseRecoveryMethod),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text(l10n.cancel),
+          ),
+          TextButton.icon(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            icon: const Icon(Icons.email_outlined),
+            label: Text(l10n.recoverByEmail),
+          ),
+          TextButton.icon(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            icon: const Icon(Icons.chat_outlined),
+            label: Text(l10n.recoverByWhatsApp),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || method == null) return;
+    if (method) {
+      _openWhatsAppRecovery();
+    } else {
+      await _requestPasswordReset();
     }
   }
 
@@ -615,11 +695,10 @@ class _LoginPageState extends State<LoginPage> {
                           const SizedBox(height: 22),
                           TextField(
                             controller: _phone,
-                            keyboardType: TextInputType.emailAddress,
+                            keyboardType: TextInputType.text,
                             decoration: InputDecoration(
                               labelText: l10n.phoneOrEmail,
                               hintText: l10n.phoneEmailHint,
-                              helperText: l10n.emailAccountHelper,
                               border: OutlineInputBorder(),
                             ),
                           ),
@@ -627,6 +706,7 @@ class _LoginPageState extends State<LoginPage> {
                           TextField(
                             controller: _pin,
                             obscureText: true,
+                            onSubmitted: (_) => _busy ? null : _submitLogin(),
                             decoration: InputDecoration(
                               labelText: l10n.passwordOrOldPin,
                               border: OutlineInputBorder(),
@@ -645,55 +725,381 @@ class _LoginPageState extends State<LoginPage> {
                             child: FilledButton(
                               onPressed: _busy
                                   ? null
-                                  : () => _submit(create: false),
+                                  : _submitLogin,
                               child: Text(_busy ? l10n.signingIn : l10n.signIn),
                             ),
                           ),
                           TextButton(
                             onPressed: _busy
                                 ? null
-                                : () => _submit(create: true),
-                            child: Text(l10n.createAccountWithEmail),
+                                : () => Navigator.of(context).push<void>(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) => const CreateAccountPage(),
+                                    ),
+                                  ),
+                            child: Text(l10n.createAccount),
                           ),
                           TextButton(
-                            onPressed: _busy ? null : _requestPasswordReset,
-                            child: Text(l10n.recoverByEmail),
+                            onPressed: _busy ? null : _showRecoveryOptions,
+                            child: Text(l10n.forgotPassword),
                           ),
-                          TextButton.icon(
-                            onPressed: _busy ? null : _openWhatsAppRecovery,
-                            icon: const Icon(Icons.chat_outlined),
-                            label: Text(l10n.recoverByWhatsApp),
-                          ),
-                          if (widget.showDemo)
-                            TextButton(
-                              onPressed: widget.onDemo,
-                              child: Text(l10n.demoMode),
-                            ),
-                          TextButton.icon(
-                            onPressed: () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => DisplaySettingsPage(
-                                  settings: widget.displaySettings,
-                                  languageSettings: widget.languageSettings,
+                          const SizedBox(height: 8),
+                          ExpansionTile(
+                            tilePadding: EdgeInsets.zero,
+                            childrenPadding: EdgeInsets.zero,
+                            title: Text(l10n.otherOptions),
+                            children: [
+                              if (widget.showDemo)
+                                TextButton(
+                                  onPressed: widget.onDemo,
+                                  child: Text(l10n.demoMode),
                                 ),
+                              TextButton.icon(
+                                onPressed: () => Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => DisplaySettingsPage(
+                                      settings: widget.displaySettings,
+                                      languageSettings:
+                                          widget.languageSettings,
+                                    ),
+                                  ),
+                                ),
+                                icon: const Icon(Icons.contrast),
+                                label: Text(l10n.displayAndLanguage),
                               ),
-                            ),
-                            icon: const Icon(Icons.contrast),
-                            label: Text(l10n.displayAndLanguage),
-                          ),
-                          TextButton.icon(
-                            onPressed: () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) =>
-                                    const LegalDocumentsPage(apiBase: _apiBase),
+                              TextButton.icon(
+                                onPressed: () => Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => const LegalDocumentsPage(
+                                      apiBase: _apiBase,
+                                    ),
+                                  ),
+                                ),
+                                icon: const Icon(Icons.privacy_tip_outlined),
+                                label: Text(l10n.termsPrivacy),
                               ),
-                            ),
-                            icon: const Icon(Icons.privacy_tip_outlined),
-                            label: Text(l10n.termsPrivacy),
+                            ],
                           ),
                         ],
                       ),
                     ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class CreateAccountPage extends StatefulWidget {
+  const CreateAccountPage({super.key});
+
+  @override
+  State<CreateAccountPage> createState() => _CreateAccountPageState();
+}
+
+class _CreateAccountPageState extends State<CreateAccountPage> {
+  final _identifier = TextEditingController();
+  final _password = TextEditingController();
+  final _confirmPassword = TextEditingController();
+  bool _busy = false;
+  bool _showPassword = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _identifier.dispose();
+    _password.dispose();
+    _confirmPassword.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final l10n = AppLocalizations.of(context)!;
+    final identifier = _identifier.text.trim();
+    final password = _password.text;
+    if (password.length < 8) {
+      setState(() => _error = l10n.passwordMin8);
+      return;
+    }
+    if (password != _confirmPassword.text) {
+      setState(() => _error = l10n.passwordMismatch);
+      return;
+    }
+
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final auth = Supabase.instance.client.auth;
+      if (identifier.contains('@')) {
+        final email = resolveAuthEmail(
+          identifier: identifier,
+          creatingAccount: true,
+          authEmailDomain: _authDomain,
+        );
+        final response = await auth.signUp(
+          email: email,
+          password: password,
+          emailRedirectTo: _authRedirect,
+        );
+        if (response.session == null) {
+          if (!mounted) return;
+          Navigator.of(context).pop();
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(l10n.accountCreatedConfirmEmail)),
+          );
+          return;
+        }
+      } else {
+        final phone = PhoneRecoveryService.normalizePhone(identifier);
+        final response = await auth.signUp(
+          phone: phone,
+          password: password,
+          channel: OtpChannel.whatsapp,
+        );
+        if (response.session == null) {
+          if (!mounted) return;
+          Navigator.of(context).push<void>(
+            MaterialPageRoute<void>(
+              builder: (_) => PhoneSignupVerificationPage(phone: phone),
+            ),
+          );
+          return;
+        }
+      }
+      if (mounted) {
+        Navigator.of(context).pop();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(l10n.accountCreatedWelcome)),
+        );
+      }
+    } on FormatException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } on AuthException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } catch (_) {
+      if (mounted) setState(() => _error = l10n.connectionRetry);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    return Scaffold(
+      appBar: AppBar(title: Text(l10n.createAccount)),
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) => SingleChildScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: const EdgeInsets.all(20),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: constraints.maxHeight),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 460),
+                  child: Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(26),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            l10n.createAccount,
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.headlineSmall,
+                          ),
+                          const SizedBox(height: 22),
+                          TextField(
+                            controller: _identifier,
+                            keyboardType: TextInputType.text,
+                            autofillHints: const [
+                              AutofillHints.email,
+                              AutofillHints.telephoneNumber,
+                            ],
+                            decoration: InputDecoration(
+                              labelText: l10n.phoneOrEmail,
+                              hintText: l10n.phoneEmailHint,
+                              border: const OutlineInputBorder(),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          TextField(
+                            controller: _password,
+                            obscureText: !_showPassword,
+                            autofillHints: const [AutofillHints.newPassword],
+                            decoration: InputDecoration(
+                              labelText: l10n.passwordOrOldPin,
+                              border: const OutlineInputBorder(),
+                              suffixIcon: IconButton(
+                                onPressed: () => setState(
+                                  () => _showPassword = !_showPassword,
+                                ),
+                                icon: Icon(
+                                  _showPassword
+                                      ? Icons.visibility_off_outlined
+                                      : Icons.visibility_outlined,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          TextField(
+                            controller: _confirmPassword,
+                            obscureText: !_showPassword,
+                            autofillHints: const [AutofillHints.newPassword],
+                            onSubmitted: (_) => _busy ? null : _submit(),
+                            decoration: InputDecoration(
+                              labelText: l10n.confirmPassword,
+                              border: const OutlineInputBorder(),
+                            ),
+                          ),
+                          if (_error != null) ...[
+                            const SizedBox(height: 12),
+                            Text(
+                              _error!,
+                              style: TextStyle(
+                                color: Theme.of(context).colorScheme.error,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 18),
+                          FilledButton(
+                            onPressed: _busy ? null : _submit,
+                            child: Text(
+                              _busy ? l10n.creatingAccount : l10n.createAccount,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class PhoneSignupVerificationPage extends StatefulWidget {
+  const PhoneSignupVerificationPage({required this.phone, super.key});
+
+  final String phone;
+
+  @override
+  State<PhoneSignupVerificationPage> createState() =>
+      _PhoneSignupVerificationPageState();
+}
+
+class _PhoneSignupVerificationPageState
+    extends State<PhoneSignupVerificationPage> {
+  final _code = TextEditingController();
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _code.dispose();
+    super.dispose();
+  }
+
+  Future<void> _verify() async {
+    final l10n = AppLocalizations.of(context)!;
+    final code = _code.text.trim();
+    if (!RegExp(r'^\d{4,8}$').hasMatch(code)) {
+      setState(() => _error = l10n.enterReceivedCode);
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final response = await Supabase.instance.client.auth.verifyOTP(
+        phone: widget.phone,
+        token: code,
+        type: OtpType.sms,
+      );
+      if (response.session == null) {
+        throw const AuthException('Le code n’a pas ouvert de session.');
+      }
+      if (mounted) {
+        Navigator.of(context).popUntil((route) => route.isFirst);
+      }
+    } on AuthException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } catch (_) {
+      if (mounted) setState(() => _error = l10n.connectionRetry);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    return Scaffold(
+      appBar: AppBar(title: Text(l10n.verifyYourNumber)),
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Icon(Icons.chat_outlined, size: 42),
+                      const SizedBox(height: 14),
+                      Text(
+                        l10n.signupWhatsappOtpSent,
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(widget.phone, textAlign: TextAlign.center),
+                      const SizedBox(height: 20),
+                      TextField(
+                        controller: _code,
+                        keyboardType: TextInputType.number,
+                        autofillHints: const [AutofillHints.oneTimeCode],
+                        onSubmitted: (_) => _busy ? null : _verify(),
+                        decoration: InputDecoration(
+                          labelText: l10n.enterWhatsappCode,
+                          border: const OutlineInputBorder(),
+                        ),
+                      ),
+                      if (_error != null) ...[
+                        const SizedBox(height: 12),
+                        Text(
+                          _error!,
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 18),
+                      FilledButton(
+                        onPressed: _busy ? null : _verify,
+                        child: Text(
+                          _busy ? l10n.verifying : l10n.verifyCodeContinue,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -2103,10 +2509,12 @@ class HomePage extends StatefulWidget {
     required this.onSignOut,
     required this.displaySettings,
     required this.languageSettings,
+    this.offlineAccess = false,
     super.key,
   });
 
   final bool demo;
+  final bool offlineAccess;
   final VoidCallback onSignOut;
   final DisplaySettingsController displaySettings;
   final LanguageSettingsController languageSettings;
@@ -2124,6 +2532,14 @@ class _HomePageState extends State<HomePage> {
   void initState() {
     super.initState();
     _databaseReady = _initializeWorkspace();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (widget.offlineAccess && _notice == null) {
+      _notice = AppLocalizations.of(context)!.offlineAccessActive;
+    }
   }
 
   Future<void> _initializeWorkspace() async {
@@ -2405,7 +2821,7 @@ class _HomePageState extends State<HomePage> {
           Uri.parse('$base/api/v1/workspaces'),
           headers: {'Authorization': 'Bearer $token'},
         )
-        .timeout(const Duration(seconds: 10));
+        .timeout(const Duration(seconds: 5));
     if (response.statusCode == 408 ||
         response.statusCode == 429 ||
         response.statusCode >= 500) {

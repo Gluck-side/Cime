@@ -9,10 +9,17 @@
   "phoneOrEmail": "Telefon oder E-Mail",
   "phoneEmailHint": "+226 70 00 00 00 oder name@beispiel.de",
   "emailAccountHelper": "Verwenden Sie für die Kontoerstellung eine persönliche E-Mail-Adresse.",
-  "passwordOrOldPin": "Passwort oder alte PIN",
+  "passwordOrOldPin": "Passwort",
   "signIn": "Anmelden",
   "signingIn": "Anmeldung…",
-  "createAccountWithEmail": "Konto mit E-Mail erstellen",
+  "createAccountWithEmail": "Konto erstellen",
+  "createAccount": "Konto erstellen",
+  "creatingAccount": "Konto wird erstellt…",
+  "forgotPassword": "Passwort vergessen?",
+  "otherOptions": "Weitere Optionen",
+  "chooseRecoveryMethod": "Wählen Sie, wie Sie Ihr Konto wiederherstellen möchten.",
+  "signupWhatsappOtpSent": "Ein Bestätigungscode wurde per WhatsApp gesendet.",
+  "accountCreatedConfirmPhone": "Konto erstellt. Bestätigen Sie Ihre Telefonnummer mit dem WhatsApp-Code.",
   "recoverByEmail": "Per E-Mail wiederherstellen",
   "recoverByWhatsApp": "Über WhatsApp wiederherstellen",
   "demoMode": "Demomodus ausprobieren",
@@ -420,5 +427,6 @@
       }
     }
   },
-  "phoneRecoveryGenericError": "Ein Fehler ist aufgetreten. Prüfen Sie die Angaben und versuchen Sie es erneut."
+  "phoneRecoveryGenericError": "Ein Fehler ist aufgetreten. Prüfen Sie die Angaben und versuchen Sie es erneut.",
+  "offlineAccessActive": "Offlinezugriff ist auf diesem Gerät aktiv. Änderungen werden bei wiederhergestellter Verbindung an den Server gesendet; einige Onlinefunktionen sind nicht verfügbar."
 }

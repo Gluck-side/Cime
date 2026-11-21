@@ -37,7 +37,7 @@ class AppLocalizationsIt extends AppLocalizations {
       'Per creare un account, usa un indirizzo e-mail personale.';
 
   @override
-  String get passwordOrOldPin => 'Password o vecchio PIN';
+  String get passwordOrOldPin => 'Password';
 
   @override
   String get signIn => 'Accedi';
@@ -46,7 +46,30 @@ class AppLocalizationsIt extends AppLocalizations {
   String get signingIn => 'Accesso in corso…';
 
   @override
-  String get createAccountWithEmail => 'Crea un account con e-mail';
+  String get createAccountWithEmail => 'Crea un account';
+
+  @override
+  String get createAccount => 'Crea un account';
+
+  @override
+  String get creatingAccount => 'Creazione dell’account…';
+
+  @override
+  String get forgotPassword => 'Password dimenticata?';
+
+  @override
+  String get otherOptions => 'Altre opzioni';
+
+  @override
+  String get chooseRecoveryMethod => 'Scegli come recuperare il tuo account.';
+
+  @override
+  String get signupWhatsappOtpSent =>
+      'È stato inviato un codice di conferma su WhatsApp.';
+
+  @override
+  String get accountCreatedConfirmPhone =>
+      'Account creato. Conferma il numero con il codice WhatsApp.';
 
   @override
   String get recoverByEmail => 'Recupera tramite e-mail';
@@ -870,4 +893,8 @@ class AppLocalizationsIt extends AppLocalizations {
   @override
   String get phoneRecoveryGenericError =>
       'Si è verificato un errore. Controlla i dati e riprova.';
+
+  @override
+  String get offlineAccessActive =>
+      'L’accesso offline è attivo su questo dispositivo. Le modifiche verranno inviate al server quando la connessione sarà ripristinata; alcune funzioni online non sono disponibili.';
 }

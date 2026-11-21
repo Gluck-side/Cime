@@ -9,10 +9,17 @@
   "phoneOrEmail": "Phone or email",
   "phoneEmailHint": "+226 70 00 00 00 or name@example.com",
   "emailAccountHelper": "Use a personal email address to create an account.",
-  "passwordOrOldPin": "Password or old PIN",
+  "passwordOrOldPin": "Password",
   "signIn": "Sign in",
   "signingIn": "Signing in…",
-  "createAccountWithEmail": "Create an account with email",
+  "createAccountWithEmail": "Create an account",
+  "createAccount": "Create an account",
+  "creatingAccount": "Creating account…",
+  "forgotPassword": "Forgot password?",
+  "otherOptions": "Other options",
+  "chooseRecoveryMethod": "Choose how you want to recover your account.",
+  "signupWhatsappOtpSent": "A confirmation code was sent on WhatsApp.",
+  "accountCreatedConfirmPhone": "Account created. Confirm your phone number with the WhatsApp code.",
   "recoverByEmail": "Recover by email",
   "recoverByWhatsApp": "Recover through WhatsApp",
   "demoMode": "Try demo mode",
@@ -420,5 +427,6 @@
       }
     }
   },
-  "phoneRecoveryGenericError": "Something went wrong. Check the information and try again."
+  "phoneRecoveryGenericError": "Something went wrong. Check the information and try again.",
+  "offlineAccessActive": "Offline access is active on this device. Changes will be sent to the server when the connection returns; some online features are unavailable."
 }

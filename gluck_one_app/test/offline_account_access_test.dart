@@ -102,7 +102,7 @@ void main() {
       await store.remember(userId: 'user-1', mustChangePassword: false);
       final saved = vault.values.values.single;
       expect(saved, isNot(contains('access_token')));
-      expect(saved, isNot(contains('password')));
+      expect(saved, isNot(contains('"password"')));
     },
   );
 

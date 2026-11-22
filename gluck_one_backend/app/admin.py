@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 20055)
-Total output lines: 1384
-
 import calendar
 import secrets
 import uuid
@@ -674,7 +671,11 @@ def _payment_provider_enabled_for_environment(row, cfg,
         cfg.paydunya_mode == "test" and cfg.app_env.lower() != "production")
     if not stored_enabled:
         return False
-    if cfg.paydunya_mode == "…55 tokens truncated…_payments") is True)
+    if cfg.paydunya_mode == "live":
+        value = last_toggle.new_value if last_toggle is not None else None
+        return bool(isinstance(value, dict)
+            and value.get("environment") == "live"
+            and value.get("enabled_for_new_payments") is True)
     return True
 
 
@@ -1380,4 +1381,3 @@ def reset_pin(user_id: uuid.UUID, payload: AdminActionJustification,
     # The temporary password is returned once; never persist or log it.
     return {"user_id": str(user.id), "temporary_password": temporary_password,
         "must_change_pin": True}
-

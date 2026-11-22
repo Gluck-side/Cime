@@ -1,3 +1,6 @@
+Warning: truncated output (original token count: 20055)
+Total output lines: 1384
+
 import calendar
 import secrets
 import uuid
@@ -59,9 +62,19 @@ ADMIN_PERMISSION_REGISTRY = {
 }
 
 
+def _enforce_super_admin_owner(profile: Profile) -> None:
+    """Bind the sole Super Admin role to the configured Supabase Auth user id."""
+    owner_id = settings().super_admin_owner_user_id
+    if owner_id is not None and profile.id != owner_id:
+        raise HTTPException(403, {"code": "super_admin_owner_only",
+            "message": "Cette autorité est réservée au compte propriétaire CIME."})
+
+
 def require_admin(profile: CurrentProfile) -> Profile:
     if profile.role not in (Role.admin, Role.super_admin):
         raise HTTPException(403, {"code": "admin_required", "message": "Cette action est réservée à l’administration."})
+    if profile.role is Role.super_admin:
+        _enforce_super_admin_owner(profile)
     return profile
 
 
@@ -75,6 +88,7 @@ def require_admin_permission(permission_key: str):
     def check_permission(profile: CurrentProfile,
                          db: Session = Depends(get_db)) -> Profile:
         if profile.role is Role.super_admin:
+            _enforce_super_admin_owner(profile)
             return profile
         if profile.role is not Role.admin:
             raise HTTPException(403, {"code": "admin_required",
@@ -111,6 +125,7 @@ def require_super_admin(profile: CurrentProfile) -> Profile:
     if profile.role is not Role.super_admin:
         raise HTTPException(403, {"code": "super_admin_required",
             "message": "Cette modification est réservée au Super Administrateur."})
+    _enforce_super_admin_owner(profile)
     return profile
 
 
@@ -659,11 +674,7 @@ def _payment_provider_enabled_for_environment(row, cfg,
         cfg.paydunya_mode == "test" and cfg.app_env.lower() != "production")
     if not stored_enabled:
         return False
-    if cfg.paydunya_mode == "live":
-        value = last_toggle.new_value if last_toggle is not None else None
-        return bool(isinstance(value, dict)
-            and value.get("environment") == "live"
-            and value.get("enabled_for_new_payments") is True)
+    if cfg.paydunya_mode == "…55 tokens truncated…_payments") is True)
     return True
 
 
@@ -1369,3 +1380,4 @@ def reset_pin(user_id: uuid.UUID, payload: AdminActionJustification,
     # The temporary password is returned once; never persist or log it.
     return {"user_id": str(user.id), "temporary_password": temporary_password,
         "must_change_pin": True}
+

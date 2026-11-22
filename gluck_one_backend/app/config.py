@@ -3,6 +3,7 @@ import json
 import re
 from typing import Annotated
 from urllib.parse import urlparse
+from uuid import UUID
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -11,7 +12,12 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 class Settings(BaseSettings):
     app_env: str = "development"
     database_url: str = "sqlite:///./gluck_one.db"
-    cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
+    cors_origins: list[str] = [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:5174",
+        "http://127.0.0.1:5174",
+    ]
     supabase_url: str = "https://your-project-ref.supabase.co"
     supabase_jwt_issuer: str = "https://your-project-ref.supabase.co/auth/v1"
     supabase_jwt_audience: str = "authenticated"
@@ -19,6 +25,8 @@ class Settings(BaseSettings):
     supabase_session_validation: str = "supabase_db"
     supabase_jwt_secret: SecretStr | None = None
     supabase_service_role_key: SecretStr | None = None
+    # Stable Supabase Auth user id allowed to hold the sole Super Admin role.
+    super_admin_owner_user_id: UUID | None = None
     jwt_jwks_cache_seconds: int = 600
     yengapay_api_key: SecretStr | None = None
     yengapay_base_url: str = "https://api.sandbox.yengapay.com/api/v1"
@@ -157,6 +165,8 @@ class Settings(BaseSettings):
                 raise ValueError("La validation des sessions Supabase est obligatoire en staging et en production.")
             if not self.database_url.lower().startswith(("postgresql://", "postgresql+")):
                 raise ValueError("DATABASE_URL doit pointer vers PostgreSQL pour valider auth.sessions.")
+            if self.super_admin_owner_user_id is None:
+                raise ValueError("SUPER_ADMIN_OWNER_USER_ID doit identifier le compte propriétaire autorisé.")
         if self.paydunya_live_enabled and (
                 self.paydunya_mode != "live" or self.app_env.lower() != "production"):
             raise ValueError(
@@ -219,3 +229,4 @@ class Settings(BaseSettings):
 @lru_cache
 def settings() -> Settings:
     return Settings()
+

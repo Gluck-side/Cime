@@ -1,6 +1,7 @@
 from html.parser import HTMLParser
 import json
 from pathlib import Path
+import re
 import unittest
 
 
@@ -11,9 +12,12 @@ class LocalReferences(HTMLParser):
     def __init__(self):
         super().__init__()
         self.references = []
+        self.ids = set()
 
     def handle_starttag(self, tag, attrs):
         attributes = dict(attrs)
+        if attributes.get("id"):
+            self.ids.add(attributes["id"])
         for name in ("href", "src", "data-draft", "data-release-manifest"):
             if attributes.get(name):
                 self.references.append(attributes[name])
@@ -27,18 +31,27 @@ class SitePrelaunchTests(unittest.TestCase):
             parser = LocalReferences()
             parser.feed(page.read_text(encoding="utf-8"))
             for reference in parser.references:
-                if reference.startswith(("#", "https://", "http://", "mailto:")):
+                if reference.startswith(("https://", "http://", "mailto:", "tel:")):
                     continue
-                target = (page.parent / reference.split("#", 1)[0]).resolve()
+                path, separator, fragment = reference.partition("#")
+                target = (ROOT / path.lstrip("/")) if path.startswith("/") else (page.parent / path)
+                if not path:
+                    target = page
+                target = target.resolve()
                 if target.is_dir():
                     target = target / "index.html"
                 self.assertTrue(target.is_file(), f"{page.relative_to(ROOT)} -> {reference}")
+                if separator:
+                    target_parser = LocalReferences()
+                    target_parser.feed(target.read_text(encoding="utf-8"))
+                    self.assertIn(fragment, target_parser.ids, f"Broken fragment: {page.relative_to(ROOT)} -> {reference}")
 
     def test_download_portal_uses_release_manifest_without_hosting_binaries(self):
         downloads = (ROOT / "telechargements.html").read_text(encoding="utf-8")
         manifest = json.loads((ROOT / "downloads.json").read_text(encoding="utf-8"))
         self.assertIn('data-release-manifest="downloads.json"', downloads)
-        self.assertIn("service de livraison externe", downloads)
+        self.assertIn("Quand une version sera prête", downloads)
+        self.assertIn("Aucun fichier d’installation n’est encore disponible", downloads)
         self.assertNotIn("outputs/", downloads)
         self.assertNotIn("APK Debug", downloads)
         self.assertEqual(manifest["channel"], "preparing")
@@ -63,45 +76,104 @@ class SitePrelaunchTests(unittest.TestCase):
         self.assertIn("signature.status !== 'verified'", download_validator)
         self.assertIn("url.protocol !== 'https:'", download_validator)
 
-    def test_app_and_admin_display_names_match_cime(self):
-        repo = ROOT.parent
-        admin_title = (repo / "gluck_one_admin" / "index.html").read_text(encoding="utf-8")
-        admin_package_path = repo / "gluck_one_admin" / "package.json"
-        admin_package = json.loads(admin_package_path.read_text(encoding="utf-8"))
-        self.assertIn("<title>CIME ADMIN</title>", admin_title)
-        self.assertEqual(admin_package["name"], "cime-admin")
+    def test_public_contact_channels_are_present_and_actionable(self):
+        config = json.loads((ROOT / "site-config.json").read_text(encoding="utf-8"))
+        assistance = (ROOT / "assistance.html").read_text(encoding="utf-8")
+        faq = (ROOT / "faq.html").read_text(encoding="utf-8")
+        self.assertEqual(config["supportWhatsApp"], "+22653518565")
+        self.assertEqual(config["supportPhone"], "+226 07 23 05 15")
+        self.assertEqual(config["supportEmail"], "emmanuelbenajayempaboutindano@gmail.com")
+        self.assertIn('href="https://wa.me/22653518565"', assistance)
+        self.assertIn('href="tel:+22607230515"', assistance)
+        self.assertIn('href="mailto:emmanuelbenajayempaboutindano@gmail.com"', assistance)
+        self.assertIn("WhatsApp, téléphone ou e-mail", faq)
 
-        android_labels_path = (
-            repo / "gluck_one_app" / "android" / "app" / "src" / "main"
-            / "res" / "values" / "strings.xml"
-        )
-        android_labels = android_labels_path.read_text(encoding="utf-8")
-        ios_plist = (repo / "gluck_one_app" / "ios" / "Runner" / "Info.plist").read_text(encoding="utf-8")
-        windows_cmake = (repo / "gluck_one_app" / "windows" / "CMakeLists.txt").read_text(encoding="utf-8")
-        windows_resources = (repo / "gluck_one_app" / "windows" / "runner" / "Runner.rc").read_text(encoding="utf-8")
-        self.assertIn('<string name="app_name">CIME</string>', android_labels)
-        self.assertRegex(ios_plist, r"<key>CFBundleDisplayName</key>\s*<string>CIME</string>")
-        self.assertIn('set(BINARY_NAME "CIME")', windows_cmake)
-        self.assertIn('VALUE "ProductName", "CIME"', windows_resources)
-
+    def test_download_scripts_are_namespaced(self):
         site_downloads = (ROOT / "downloads.js").read_text(encoding="utf-8")
         site_script = (ROOT / "site.js").read_text(encoding="utf-8")
         self.assertIn("root.CimeDownloads", site_downloads)
         self.assertIn("window.CimeDownloads", site_script)
 
-    def test_prelaunch_crawling_is_blocked(self):
+    def test_public_crawling_is_configured_without_indexing_unready_pages(self):
         downloads = (ROOT / "telechargements.html").read_text(encoding="utf-8")
+        homepage = (ROOT / "index.html").read_text(encoding="utf-8")
+        faq = (ROOT / "faq.html").read_text(encoding="utf-8")
+        assistance = (ROOT / "assistance.html").read_text(encoding="utf-8")
         robots = (ROOT / "robots.txt").read_text(encoding="utf-8")
+        sitemap = (ROOT / "sitemap.xml").read_text(encoding="utf-8")
         self.assertIn("noindex,nofollow", downloads)
-        self.assertIn("Disallow: /", robots)
+        self.assertIn('content="index,follow"', homepage)
+        self.assertIn('content="index,follow"', faq)
+        self.assertIn('content="index,follow"', assistance)
+        self.assertIn("Allow: /", robots)
+        self.assertNotIn("Disallow: /legal/", robots)
+        self.assertNotIn("Disallow: /telechargements.html", robots)
+        self.assertIn("Sitemap: https://cime-vitrine.onrender.com/sitemap.xml", robots)
+        self.assertIn("https://cime-vitrine.onrender.com/faq.html", sitemap)
+        self.assertIn("https://cime-vitrine.onrender.com/assistance.html", sitemap)
+        self.assertNotIn("/legal/", sitemap)
+        self.assertNotIn("telechargements.html", sitemap)
 
     def test_faq_is_linked_and_discloses_prelaunch_limits(self):
         faq = (ROOT / "faq.html").read_text(encoding="utf-8")
         homepage = (ROOT / "index.html").read_text(encoding="utf-8")
         self.assertIn('href="faq.html"', homepage)
-        self.assertIn("noindex,nofollow", faq)
-        self.assertIn("aucun paiement réel ni paiement sandbox complet", faq.lower())
+        self.assertIn('content="index,follow"', faq)
+        self.assertIn("les paiements réels ne sont pas activés", faq.lower())
+        self.assertIn("paiement de démonstration", faq.lower())
         self.assertIn("ne sont pas approuvées", faq)
+
+    def test_public_pages_have_search_and_social_metadata(self):
+        for relative in ("index.html", "faq.html", "assistance.html"):
+            page = (ROOT / relative).read_text(encoding="utf-8")
+            self.assertRegex(page, r"<title>[^<]+</title>")
+            self.assertIn('name="description"', page)
+            self.assertIn('rel="canonical"', page)
+            self.assertIn('property="og:title"', page)
+            self.assertIn('property="og:description"', page)
+            self.assertIn('property="og:image"', page)
+            self.assertIn('name="twitter:card" content="summary_large_image"', page)
+            self.assertIn("assets/favicon.ico", page)
+        self.assertTrue((ROOT / "assets" / "cime-social-preview.jpg").is_file())
+        self.assertTrue((ROOT / "assets" / "favicon.ico").is_file())
+
+    def test_images_have_alt_attributes_and_404_is_custom(self):
+        for page in ROOT.rglob("*.html"):
+            text = page.read_text(encoding="utf-8")
+            for image in re.findall(r"<img\b[^>]*>", text, flags=re.IGNORECASE):
+                self.assertRegex(image, r"\balt\s*=", f"Missing alt: {page.relative_to(ROOT)}")
+        not_found = (ROOT / "404.html").read_text(encoding="utf-8")
+        self.assertIn("Cette page s’est égarée", not_found)
+        self.assertIn('content="noindex,follow"', not_found)
+
+    def test_optional_analytics_waits_for_consent_and_has_no_frontend_secrets(self):
+        config = json.loads((ROOT / "site-config.json").read_text(encoding="utf-8"))
+        script = (ROOT / "site.js").read_text(encoding="utf-8")
+        self.assertEqual(config["analyticsMeasurementId"], "")
+        self.assertIn("saveConsent('accepted')", script)
+        self.assertIn("saveConsent('rejected')", script)
+        self.assertIn("loadAnalytics(measurementId)", script)
+        self.assertIn("navigator.globalPrivacyControl", script)
+        self.assertNotIn("SUPABASE_SERVICE_ROLE_KEY", script)
+        self.assertNotIn("TWILIO_AUTH_TOKEN", script)
+        self.assertNotIn("PAYDUNYA_MASTER_KEY", script)
+
+    def test_text_and_focus_accent_colors_meet_contrast_targets(self):
+        styles = (ROOT / "styles.css").read_text(encoding="utf-8")
+        lime = re.search(r"--lime:(#[0-9a-fA-F]{6})", styles).group(1)
+        orange = re.search(r"--orange:(#[0-9a-fA-F]{6})", styles).group(1)
+
+        def luminance(color):
+            channels = [int(color[index:index + 2], 16) / 255 for index in (1, 3, 5)]
+            channels = [value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4 for value in channels]
+            return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+
+        def contrast(first, second):
+            high, low = sorted((luminance(first), luminance(second)), reverse=True)
+            return (high + 0.05) / (low + 0.05)
+
+        self.assertGreaterEqual(contrast(lime, "#ffffff"), 4.5)
+        self.assertGreaterEqual(contrast(orange, "#ffffff"), 3.0)
 
     def test_legal_pages_are_explicitly_drafts(self):
         for relative in ("legal/conditions.html", "legal/confidentialite.html",

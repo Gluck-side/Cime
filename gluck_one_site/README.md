@@ -2,9 +2,9 @@
 
 Vitrine statique, FAQ, assistance, informations légales et portail de téléchargement. Le site ne contient ni l’application complète, ni l’API, ni les binaires Android/Windows. Le portail redirige vers un stockage externe de versions publiées.
 
-## Préversion locale
+## Vitrine publique et préversion
 
-Le site reste volontairement non indexé et marqué comme préproduction. robots.txt interdit l’indexation; les mentions, conditions et politique de confidentialité sont des brouillons. Aucun domaine ni site public n’est configuré par ce dépôt.
+La vitrine publique est servie sur `https://cime-vitrine.onrender.com`; le service Render utilise aussi un domaine miroir. Les pages Accueil, FAQ et Assistance sont indexables. Les pages juridiques restent en brouillon non indexé, et le portail de téléchargement reste non indexé tant que des versions vérifiées ne sont pas publiées. Les téléchargements commerciaux et les paiements ne sont pas annoncés comme disponibles.
 
 Pour l’aperçu, lancer un serveur statique depuis ce dossier, par exemple avec Python sur le port 8080, puis ouvrir l’adresse locale correspondante. Les pages juridiques chargent leurs brouillons Markdown; aucun formulaire ni service tiers n’est appelé.
 
@@ -20,14 +20,27 @@ downloads.json est le manifeste des versions. Le portail n’affiche un lien que
 
 La configuration actuelle ne publie aucun binaire. Les builds locaux non signés et les paquets de démonstration ne doivent pas être proposés aux clients.
 
+## Consentement et mesure d’audience
+
+Le site n’a actuellement aucun outil de mesure d’audience configuré. `analyticsMeasurementId` dans `site-config.json` est volontairement vide. Le code ne charge Google Analytics 4 qu’après un consentement explicite et ne le charge jamais si le visiteur refuse ou active le signal Global Privacy Control / Do Not Track. Le choix est conservé dans le stockage local du navigateur. L’identifiant de mesure GA4 est public, mais ne doit jamais être confondu avec une clé secrète. Ajouter un identifiant valide (`G-...`) uniquement après avoir créé la propriété Analytics et confirmé la politique de confidentialité correspondante.
+
+La vitrine n’a pas de formulaire HTML qui transmet des demandes à un serveur. Les liens de contact ouvrent les canaux WhatsApp, téléphone et e-mail; les tests de liens vérifient ces coordonnées. La validation serveur et l’anti-spam côté serveur ne s’appliquent pas tant qu’aucun formulaire avec endpoint n’est mis en place. Ne pas présenter un honeypot client seul comme protection suffisante.
+
+## Build Render
+
+Les services de vitrine doivent exécuter `bash gluck_one_site/render-build.sh` avec `output/cime-public-site` comme dossier publié. Le script copie les pages, la favicon, l’aperçu social, le sitemap et les documents légaux nécessaires, sans publier le dossier de tests ni le README. Le `buildCommand` actuellement enregistré dans Render doit être remplacé sur les deux services vitrine pour inclure les nouveaux fichiers.
+
+Render fournit automatiquement TLS pour les domaines `onrender.com` et redirige les requêtes HTTP vers HTTPS. Le fichier `_headers` documente les en-têtes de sécurité attendus; les sites statiques Render exigent leur configuration dans le tableau **Headers** du Dashboard ou dans un Blueprint lié. Le simple fait de copier `_headers` ne prouve pas que les en-têtes sont servis. Vérifier les en-têtes après publication.
+
 ## Avant toute publication publique
 
 1. Faire valider les conditions, la politique de confidentialité, les mentions, les tarifs, les paiements et la procédure de réclamation par l’éditeur et son conseil.
 2. Compléter l’identité et les coordonnées dans site-config.json; vérifier les pays servis, l’hébergeur, le domaine et les prestataires.
 3. Publier seulement des builds signés, testés et identifiés par version; valider les empreintes SHA-256 et la signature avant d’ouvrir les liens.
-4. Remplacer le statut de préproduction, retirer noindex et mettre à jour robots.txt seulement après approbation des pages et du domaine.
-5. Choisir l’hébergement du site, configurer TLS et vérifier les en-têtes de sécurité. Le fichier _headers n’est pris en charge que par certains hébergeurs.
-6. Exécuter les tests du site et vérifier les téléchargements sur mobile et ordinateur.
+4. Finaliser et approuver les documents juridiques; conserver les pages en noindex tant que les mentions et coordonnées sont incomplètes.
+5. Ajouter l’identifiant GA4 uniquement après validation du texte de confidentialité et vérifier que le script ne charge rien avant consentement.
+6. Configurer les en-têtes depuis Render Dashboard, puis vérifier TLS, les redirections HTTP, les en-têtes, la page 404 et le sitemap sur l’URL publique.
+7. Exécuter les tests du site et vérifier les téléchargements sur mobile et ordinateur.
 
 Les prix montrés sur l’accueil restent des valeurs de prévisualisation basées sur le catalogue backend de staging; ils ne sont pas synchronisés avec la salle de contrôle. Les confirmer avant publication.
 

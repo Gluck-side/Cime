@@ -906,24 +906,37 @@ def list_users(admin: AdminUsersRead, db: Session = Depends(get_db), limit: int 
     # Auth identities (including email-only accounts) live in Supabase Auth,
     # not in the local profile table. Enrich the bounded profile page in one
     # server-side request; never expose the service-role key to the console.
-    emails: dict[str, str] = {}
+    auth_identities: dict[str, dict[str, str | None]] = {}
     cfg = settings()
     if rows and cfg.supabase_service_role_key:
         key = cfg.supabase_service_role_key.get_secret_value()
         try:
-            response = httpx.get(
-                f"{cfg.supabase_url.rstrip('/')}/auth/v1/admin/users",
-                headers={"apikey": key, "Authorization": f"Bearer {key}"},
-                params={"page": 1, "per_page": 1000}, timeout=10)
-            response.raise_for_status()
-            auth_users = response.json().get("users", [])
-            emails = {str(user.get("id")): user["email"]
-                      for user in auth_users
-                      if user.get("id") and user.get("email")}
+            headers = {"apikey": key, "Authorization": f"Bearer {key}"}
+            profile_ids = {str(row.id) for row in rows}
+            # Read all Auth pages needed to match the bounded CIME profile page.
+            # A cap prevents unexpectedly large scans on large accounts.
+            for page in range(1, 21):
+                response = httpx.get(
+                    f"{cfg.supabase_url.rstrip('/')}/auth/v1/admin/users",
+                    headers=headers, params={"page": page, "per_page": 1000},
+                    timeout=10)
+                response.raise_for_status()
+                auth_users = response.json().get("users", [])
+                for user in auth_users:
+                    user_id = user.get("id")
+                    if user_id:
+                        auth_identities[str(user_id)] = {
+                            "email": user.get("email"),
+                            "phone": user.get("phone"),
+                        }
+                if profile_ids.issubset(auth_identities) or len(auth_users) < 1000:
+                    break
         except (httpx.HTTPError, ValueError, AttributeError):
-            emails = {}
-    return [{"id": str(row.id), "phone_number": row.phone_number,
-             "email": emails.get(str(row.id)),
+            auth_identities = {}
+    return [{"id": str(row.id),
+             "phone_number": row.phone_number or auth_identities.get(str(row.id), {}).get("phone"),
+             "email": auth_identities.get(str(row.id), {}).get("email"),
+             "auth_identity_found": str(row.id) in auth_identities,
              "full_name": row.full_name, "role": row.role.value,
              "created_at": row.created_at} for row in rows]
 

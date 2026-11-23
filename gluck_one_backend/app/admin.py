@@ -903,7 +903,27 @@ def admin_overview(admin: AdminDashboard, db: Session = Depends(get_db)):
 def list_users(admin: AdminUsersRead, db: Session = Depends(get_db), limit: int = 100):
     limit = max(1, min(limit, 500))
     rows = db.scalars(select(Profile).order_by(Profile.created_at.desc()).limit(limit)).all()
+    # Auth identities (including email-only accounts) live in Supabase Auth,
+    # not in the local profile table. Enrich the bounded profile page in one
+    # server-side request; never expose the service-role key to the console.
+    emails: dict[str, str] = {}
+    cfg = settings()
+    if rows and cfg.supabase_service_role_key:
+        key = cfg.supabase_service_role_key.get_secret_value()
+        try:
+            response = httpx.get(
+                f"{cfg.supabase_url.rstrip('/')}/auth/v1/admin/users",
+                headers={"apikey": key, "Authorization": f"Bearer {key}"},
+                params={"page": 1, "per_page": 1000}, timeout=10)
+            response.raise_for_status()
+            auth_users = response.json().get("users", [])
+            emails = {str(user.get("id")): user["email"]
+                      for user in auth_users
+                      if user.get("id") and user.get("email")}
+        except (httpx.HTTPError, ValueError, AttributeError):
+            emails = {}
     return [{"id": str(row.id), "phone_number": row.phone_number,
+             "email": emails.get(str(row.id)),
              "full_name": row.full_name, "role": row.role.value,
              "created_at": row.created_at} for row in rows]
 

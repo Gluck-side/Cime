@@ -1,21 +1,37 @@
 {
-  "channel": "preparing",
-  "version": null,
-  "releasedAt": null,
-  "releaseNotesUrl": null,
-  "deliveryHost": null,
+  "channel": "pilot",
+  "schemaVersion": 2,
+  "version": "0.1.0+3",
+  "releasedAt": "2026-11-26T16:14:52Z",
+  "releaseNotesUrl": "https://cime-vitrine.onrender.com/notes-android-0.1.0-build3.html",
+  "deliveryHost": "https://cime-vitrine-public.onrender.com",
+  "history": [
+    {
+      "label": "Android — version pilote",
+      "version": "0.1.0+3",
+      "releasedAt": "2026-11-26T16:14:52Z",
+      "notes": [
+        "APK signé, code de version 3.",
+        "Essais ciblant Android 11 à 16; compatibilité déclarée à partir d’Android 7 (API 24).",
+        "Version connectée à l’environnement STAGING : ne pas utiliser pour stocker des données commerciales sensibles."
+      ]
+    }
+  ],
   "downloads": [
     {
       "platform": "android",
       "label": "Android",
-      "status": "unavailable",
-      "version": null,
-      "fileName": null,
-      "url": null,
-      "sha256": null,
-      "signature": null,
+      "status": "published",
+      "version": "0.1.0+3",
+      "fileName": "CIME-Android-v0.1.0-build3-Android11-16.apk",
+      "url": "https://cime-vitrine-public.onrender.com/releases/CIME-Android-v0.1.0-build3-Android11-16.apk",
+      "sizeBytes": 75118115,
+      "releasedAt": "2026-11-26T16:14:52Z",
+      "releaseNotesUrl": "https://cime-vitrine.onrender.com/notes-android-0.1.0-build3.html",
+      "sha256": "F91D12C4D9149ABDFF0AA587FDF2EE25823F312F7D260F3A20017E6FA3C87C79",
+      "signature": {"status": "verified", "schemes": ["APK Signature Scheme v2", "APK Signature Scheme v3"]},
       "minimumVersion": "Android 7.0 (API 24)",
-      "architectures": ["ARMv7", "ARM64"]
+      "architectures": ["ARMv7", "ARM64", "x86_64"]
     },
     {
       "platform": "windows",
@@ -24,6 +40,9 @@
       "version": null,
       "fileName": null,
       "url": null,
+      "sizeBytes": null,
+      "releasedAt": null,
+      "releaseNotesUrl": null,
       "sha256": null,
       "signature": null,
       "minimumVersion": "Windows 10 ou plus récent",

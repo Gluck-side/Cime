@@ -4,6 +4,8 @@
     if (typeof item.label !== 'string' || !item.label.trim()) return null;
     if (typeof item.version !== 'string' || !item.version.trim()) return null;
     if (typeof item.fileName !== 'string' || !item.fileName.trim()) return null;
+    if (!Number.isSafeInteger(item.sizeBytes) || item.sizeBytes <= 0) return null;
+    if (typeof item.releasedAt !== 'string' || Number.isNaN(Date.parse(item.releasedAt))) return null;
     if (typeof item.sha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(item.sha256)) return null;
     if (!item.signature || item.signature.status !== 'verified') return null;
 
@@ -13,8 +15,9 @@
     } catch (_) {
       return null;
     }
-    if (url.protocol !== 'https:' || url.origin === pageOrigin) return null;
+    if (url.protocol !== 'https:') return null;
     if (url.username || url.password) return null;
+    if (url.origin === pageOrigin && !/^\/releases\/[A-Za-z0-9._+-]+\.apk$/i.test(url.pathname)) return null;
     return { url: url.href };
   }
 

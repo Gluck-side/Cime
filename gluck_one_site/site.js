@@ -191,6 +191,25 @@ async function renderDraft(targetId, sourceUrl) {
 
 async function renderPublishedDownloads(target) {
   const status = document.getElementById('release-status');
+  const historyTarget = document.getElementById('release-history');
+  const formatBytes = value => {
+    if (!Number.isSafeInteger(value) || value <= 0) return 'Taille non renseignée';
+    const units = ['octets', 'Ko', 'Mo', 'Go'];
+    let amount = value;
+    let unit = 0;
+    while (amount >= 1024 && unit < units.length - 1) { amount /= 1024; unit++; }
+    return new Intl.NumberFormat('fr-FR', { maximumFractionDigits: unit ? 1 : 0 }).format(amount) + ' ' + units[unit];
+  };
+  const formatDate = value => {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? 'Date non renseignée' : new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long', timeZone: 'UTC' }).format(date);
+  };
+  const safeExternalUrl = value => {
+    try {
+      const url = new URL(value, window.location.origin);
+      return url.protocol === 'https:' ? url.href : null;
+    } catch (_) { return null; }
+  };
   try {
     const response = await fetch(target.dataset.releaseManifest, { cache: 'no-store' });
     if (!response.ok) throw new Error('release manifest unavailable');
@@ -210,18 +229,65 @@ async function renderPublishedDownloads(target) {
       link.rel = 'noopener noreferrer';
       link.textContent = 'Télécharger ' + item.label + ' ' + item.version;
       action?.replaceWith(link);
-      const details = card.querySelector('.release-meta');
-      if (details) {
-        details.textContent = 'Version ' + item.version + ' · ' + item.fileName + ' · signature vérifiée · SHA-256 : ';
-        const hash = document.createElement('code');
-        hash.textContent = item.sha256.toUpperCase();
-        details.append(hash);
-        if (typeof item.minimumVersion === 'string' && item.minimumVersion.trim())
-          details.append(document.createTextNode(' · minimum : ' + item.minimumVersion));
-        if (Array.isArray(item.architectures) && item.architectures.length)
-          details.append(document.createTextNode(' · architectures : ' + item.architectures.join(', ')));
+      const version = card.querySelector('[data-release-version]');
+      const size = card.querySelector('[data-release-size]');
+      const date = card.querySelector('[data-release-date]');
+      const hash = card.querySelector('[data-release-hash]');
+      if (version) version.textContent = item.version;
+      if (size) size.textContent = formatBytes(item.sizeBytes);
+      if (date) date.textContent = formatDate(item.releasedAt);
+      if (hash) {
+        hash.hidden = false;
+        hash.textContent = 'SHA-256 : ' + item.sha256.toUpperCase();
+      }
+      const notesUrl = safeExternalUrl(item.releaseNotesUrl);
+      if (notesUrl) {
+        const notes = document.createElement('a');
+        notes.href = notesUrl;
+        notes.rel = 'noopener noreferrer';
+        notes.textContent = 'Notes de mise à jour';
+        const hashParent = card.querySelector('.release-meta');
+        hashParent?.append(document.createTextNode(' · '), notes);
+      }
+      if (typeof item.minimumVersion === 'string' && item.minimumVersion.trim()) {
+        const minimum = document.createElement('p');
+        minimum.className = 'small release-requirement';
+        minimum.textContent = 'Configuration minimale : ' + item.minimumVersion
+          + (Array.isArray(item.architectures) && item.architectures.length ? ' · ' + item.architectures.join(', ') : '');
+        card.querySelector('div')?.append(minimum);
       }
       published++;
+    }
+    if (historyTarget) {
+      const releases = Array.isArray(manifest.history) ? manifest.history : [];
+      const validHistory = releases.filter(item => item && typeof item.version === 'string'
+        && typeof item.releasedAt === 'string' && !Number.isNaN(Date.parse(item.releasedAt))
+        && typeof item.label === 'string' && item.label.trim());
+      if (validHistory.length) {
+        historyTarget.replaceChildren();
+        for (const item of validHistory) {
+          const entry = document.createElement('article');
+          entry.className = 'history-entry';
+          const heading = document.createElement('h3');
+          heading.textContent = item.label + ' · ' + item.version;
+          const date = document.createElement('p');
+          date.className = 'small';
+          date.textContent = formatDate(item.releasedAt);
+          entry.append(heading, date);
+          if (Array.isArray(item.notes)) {
+            const list = document.createElement('ul');
+            for (const note of item.notes) {
+              if (typeof note === 'string' && note.trim()) {
+                const li = document.createElement('li');
+                li.textContent = note;
+                list.append(li);
+              }
+            }
+            if (list.childElementCount) entry.append(list);
+          }
+          historyTarget.append(entry);
+        }
+      }
     }
     if (published && status)
       status.textContent = 'Des versions vérifiées sont disponibles. Téléchargez uniquement depuis les liens de cette page et contrôlez leur empreinte SHA-256.';

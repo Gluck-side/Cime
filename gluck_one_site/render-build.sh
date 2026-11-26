@@ -14,3 +14,4 @@ cp gluck_one_site/*.html \
   gluck_one_site/_headers \
   "$output_dir/"
 cp -R gluck_one_site/assets gluck_one_site/legal "$output_dir/"
+cp -R gluck_one_site/releases "$output_dir/"

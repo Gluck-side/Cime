@@ -16,7 +16,6 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <div class="preview-banner">Version pilote Android disponible · cette version utilise l’environnement de test CIME.</div>
   <header class="site-header">
     <a class="brand" href="index.html"><img src="assets/brand_symbol.png" alt=""><span>CIME</span></a>
     <nav aria-label="Navigation principale">
@@ -27,15 +26,15 @@
   <main class="page download-page">
     <p class="eyebrow">APPLICATIONS CIME</p>
     <h1>Télécharger CIME</h1>
-    <p class="download-intro">Choisissez votre appareil. La version Android ci-dessous est le build pilote signé 3. Elle sert aux essais et n’est pas destinée aux données commerciales sensibles.</p>
-    <div class="status" id="release-status" role="status" aria-live="polite">Aucune version publique validée n’est disponible pour le moment.</div>
+    <p class="download-intro">Téléchargez CIME pour votre appareil et consultez les informations de version ainsi que les instructions d’installation.</p>
+    <div class="status" id="release-status" role="status" aria-live="polite">La version Android de CIME est disponible ci-dessous.</div>
 
     <div class="download-list" id="downloads-list" data-release-manifest="downloads.json">
       <section class="download-card" aria-labelledby="android-title" data-platform="android">
         <div>
           <p class="platform-kicker">TÉLÉPHONE ET TABLETTE</p>
           <h2 id="android-title">Android</h2>
-          <p>Version pilote signée disponible pour les essais Android. Vérifiez l’empreinte SHA-256 affichée avant l’installation.</p>
+          <p>Téléchargez CIME pour Android et vérifiez l’empreinte SHA-256 affichée avant l’installation.</p>
           <dl class="release-details">
             <div><dt>Version</dt><dd data-release-version>Pas encore publiée</dd></div>
             <div><dt>Fichier</dt><dd data-release-size>—</dd></div>
@@ -50,15 +49,8 @@
         <div>
           <p class="platform-kicker">ORDINATEUR</p>
           <h2 id="windows-title">Windows</h2>
-          <p>L’installateur Windows est en préparation et n’est pas encore disponible au téléchargement.</p>
-          <dl class="release-details">
-            <div><dt>Version</dt><dd data-release-version>Pas encore publiée</dd></div>
-            <div><dt>Fichier</dt><dd data-release-size>—</dd></div>
-            <div><dt>Publication</dt><dd data-release-date>—</dd></div>
-          </dl>
-          <p class="release-meta" data-release-hash hidden></p>
+          <p>Windows n’est pas encore téléchargeable.</p>
         </div>
-        <span class="disabled release-action" aria-disabled="true">Pas encore disponible</span>
       </section>
     </div>
 
@@ -75,35 +67,26 @@
           </ol>
           <p class="small">La version Android et les appareils compatibles seront indiqués avec le téléchargement.</p>
         </article>
-        <article class="install-card">
-          <h3>Sur Windows</h3>
-          <ol>
-            <li>Téléchargez l’installateur Windows depuis cette page.</li>
-            <li>Ouvrez le fichier et suivez les étapes de l’assistant d’installation.</li>
-            <li>Lancez CIME depuis le raccourci créé à la fin.</li>
-          </ol>
-          <p class="small">Un simple dossier de développement ne sera pas présenté comme un installateur prêt pour les clients.</p>
-        </article>
       </div>
     </section>
 
     <section class="section release-history" aria-labelledby="history-title">
       <p class="eyebrow">MISES À JOUR</p>
       <h2 id="history-title">Historique des versions</h2>
-      <p>Les versions publiées et leurs notes de mise à jour apparaîtront ici.</p>
+      <p>Retrouvez ici les versions CIME et leurs notes de mise à jour.</p>
       <div id="release-history" class="history-list" aria-live="polite">
-        <p class="history-empty">Aucune version publique n’a encore été publiée.</p>
+        <p class="history-empty">Les notes des versions CIME apparaîtront ici.</p>
       </div>
     </section>
 
     <section class="section notice" aria-labelledby="verify-title">
       <h2 id="verify-title">Un téléchargement vérifié</h2>
-      <p>Chaque version publiée affichera son numéro, sa date, sa taille et son empreinte SHA-256. Les fichiers seront hébergés séparément de la vitrine et liés uniquement après vérification.</p>
+      <p>Chaque téléchargement indique le numéro de version, la date, la taille et l’empreinte SHA-256 du fichier.</p>
     </section>
     <p><a href="index.html">Retour à l’accueil</a> · <a href="assistance.html">Besoin d’aide ? Contacter l’assistance</a></p>
   </main>
   <footer>
-    <div><strong>CIME · Gestion simple de votre activité</strong><p>Une version n’apparaît ici qu’après validation.</p></div>
+    <div><strong>CIME · Gestion simple de votre activité</strong><p>Choisissez votre version et suivez les instructions d’installation.</p></div>
     <div class="footer-links"><a href="faq.html">Questions fréquentes</a><a href="legal/conditions.html">Conditions</a><a href="legal/confidentialite.html">Confidentialité</a><a href="legal/mentions.html">Mentions légales</a><a href="assistance.html">Nous contacter</a></div>
   </footer>
   <script src="downloads.js" defer></script>

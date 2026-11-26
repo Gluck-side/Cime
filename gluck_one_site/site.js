@@ -290,7 +290,7 @@ async function renderPublishedDownloads(target) {
       }
     }
     if (published && status)
-      status.textContent = 'Des versions vérifiées sont disponibles. Téléchargez uniquement depuis les liens de cette page et contrôlez leur empreinte SHA-256.';
+      status.textContent = 'La version Android de CIME est disponible ci-dessous.';
   } catch (_) {
     if (status) status.textContent = 'Le catalogue de versions ne peut pas être chargé. Aucun ancien build de développement n’est proposé.';
   }

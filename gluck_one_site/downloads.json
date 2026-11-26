@@ -1,5 +1,5 @@
 {
-  "channel": "pilot",
+  "channel": "current",
   "schemaVersion": 2,
   "version": "0.1.0+3",
   "releasedAt": "2026-11-26T16:14:52Z",
@@ -7,13 +7,13 @@
   "deliveryHost": "https://cime-vitrine-public.onrender.com",
   "history": [
     {
-      "label": "Android — version pilote",
+      "label": "CIME Android",
       "version": "0.1.0+3",
       "releasedAt": "2026-11-26T16:14:52Z",
       "notes": [
         "APK signé, code de version 3.",
-        "Essais ciblant Android 11 à 16; compatibilité déclarée à partir d’Android 7 (API 24).",
-        "Version connectée à l’environnement STAGING : ne pas utiliser pour stocker des données commerciales sensibles."
+        "Compatible à partir d’Android 7 (API 24), y compris Android 11 à 16.",
+        "Application signée pour Android; code de version 3."
       ]
     }
   ],

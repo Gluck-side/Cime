@@ -584,6 +584,25 @@ def test_super_admin_configures_manual_methods_and_public_endpoint_returns_enabl
     db.close()
 
 
+def test_hosted_manual_checkout_can_be_armed_before_methods_are_configured(
+        client, database):
+    admin, customer = _customer(client, database)
+    client.app.dependency_overrides[current_profile] = lambda: admin
+    methods = {key: {"enabled": False} for key in (
+        "orange_money", "moov_money", "telecel_money", "wave")}
+    saved = client.put("/api/v1/admin/manual-payment-methods", json={
+        "methods": methods, "checkout_enabled": True,
+        "justification": "Prepare manual checkout before adding wallet details",
+    })
+    assert saved.status_code == 200
+    assert saved.json()["checkout_enabled"] is True
+    client.app.dependency_overrides[current_profile] = lambda: customer
+    intent = client.post("/api/v1/subscription/payment-intents",
+        json={"plan_code": "basic", "months": 1})
+    assert intent.status_code == 503
+    assert intent.json()["detail"]["code"] == "manual_checkout_unconfigured"
+
+
 def test_hosted_mobile_money_declaration_stays_pending_and_blocks_duplicate_reference(
         client, database):
     admin, customer = _customer(client, database)

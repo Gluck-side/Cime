@@ -312,8 +312,6 @@ class ManualPaymentMethodsUpdate(BaseModel):
         allowed = {"orange_money", "moov_money", "telecel_money", "wave"}
         if set(self.methods) != allowed:
             raise ValueError("La configuration doit contenir exactement les quatre opérateurs Mobile Money.")
-        if self.checkout_enabled and not any(method.enabled for method in self.methods.values()):
-            raise ValueError("Activez au moins un opérateur avant de publier le parcours de paiement hébergé.")
         return self
 
 

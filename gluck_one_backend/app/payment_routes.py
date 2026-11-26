@@ -1,18 +1,21 @@
+import html
 import json
 import uuid
 from datetime import datetime, timezone
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlparse
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, Form, Header, HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from sqlalchemy import or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth import CurrentProfile
 from app.config import settings
 from app.db import get_db
 from app.models import (AdminAuditLog, PaymentStatus, Profile, Subscription,
-                        PaymentProviderSetting, SubscriptionPayment, SubscriptionPlan, SubscriptionStatus,
-                        Workspace)
+                        PaymentProviderSetting, PlatformSetting, SubscriptionPayment,
+                        SubscriptionPlan, SubscriptionStatus, Workspace)
 from app.plans import (DEFAULT_PLANS, effective_plan, plan_snapshot,
                        plan_is_purchasable, price_for_duration,
                        state_for_user, state_for_workspace)
@@ -27,6 +30,126 @@ from app.yengapay import (YengaPayError, YengaPayTransportError, amount_matches,
 router = APIRouter(prefix="/api/v1", tags=["paiements"])
 
 
+_MANUAL_METHODS_KEY = "manual_payment_methods"
+_MANUAL_CHECKOUT_KEY = "manual_payment_checkout_enabled"
+_MANUAL_METHOD_LABELS = {
+    "orange_money": "Orange Money",
+    "moov_money": "Moov Money",
+    "telecel_money": "Telecel Money",
+    "wave": "Wave",
+}
+
+
+def _manual_checkout_settings(db: Session) -> tuple[bool, dict]:
+    enabled_row = db.get(PlatformSetting, _MANUAL_CHECKOUT_KEY)
+    enabled = bool(enabled_row and enabled_row.value.strip().lower() == "true")
+    methods = {key: {"enabled": False, "number": "", "holder_name": "",
+        "instructions": "", "account_reference": None}
+        for key in _MANUAL_METHOD_LABELS}
+    row = db.get(PlatformSetting, _MANUAL_METHODS_KEY)
+    if row is not None:
+        try:
+            configured = json.loads(row.value)
+        except (TypeError, ValueError):
+            configured = {}
+        if isinstance(configured, dict):
+            for key, value in configured.items():
+                if key in methods and isinstance(value, dict):
+                    methods[key] = {**methods[key], **value}
+    return enabled, methods
+
+
+def _manual_page(body: str, status_code: int = 200) -> HTMLResponse:
+    return HTMLResponse(body, status_code=status_code, headers={
+        "Cache-Control": "no-store, max-age=0",
+        "Referrer-Policy": "no-referrer",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+    })
+
+
+def _manual_checkout_html(payment: SubscriptionPayment, portal_reference: str,
+                          methods: dict, status: str | None = None,
+                          status_code: int = 200) -> HTMLResponse:
+    title = "Paiement Mobile Money CIME"
+    amount = f"{payment.amount:,}".replace(",", " ")
+    plan = html.escape(payment.plan_code or "Abonnement")
+    portal = html.escape(portal_reference, quote=True)
+    if status is not None:
+        message = {
+            "verified": "Votre paiement a été accepté après vérification administrative. L’abonnement est actif.",
+            "rejected": "La déclaration a été rejetée. Contactez l’assistance CIME si vous souhaitez une vérification.",
+        }.get(status, "Votre déclaration a été reçue. L’équipe CIME vérifie le dépôt avant d’activer l’abonnement.")
+        return _manual_page(f"""<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{title}</title><style>body{{font:16px system-ui,sans-serif;background:#f3f7f4;color:#173b2c;margin:0;padding:24px}}main{{max-width:620px;margin:8vh auto;background:white;padding:28px;border-radius:18px;box-shadow:0 8px 35px #173b2c16}}.badge{{display:inline-block;padding:7px 12px;border-radius:20px;background:#e8f4eb;color:#176044;font-weight:700}}p{{line-height:1.6}}</style><main><span class="badge">CIME · {html.escape(status.upper())}</span><h1>Suivi de votre paiement</h1><p>{html.escape(message)}</p><p>Formule {plan} · {amount} FCFA</p><p>Référence de déclaration : <strong>{html.escape(payment.reference)}</strong></p><p>Vous pouvez fermer cette page et actualiser l’écran Abonnement dans CIME.</p></main></html>""", status_code)
+    active = [(code, value) for code, value in methods.items()
+        if value.get("enabled") is True and value.get("number")
+        and value.get("holder_name") and value.get("instructions")]
+    if not active:
+        return _manual_page(f"""<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{title}</title><main><h1>Paiement indisponible</h1><p>Aucun opérateur Mobile Money n’est actuellement configuré. Revenez plus tard ou contactez CIME.</p></main></html>""", 503)
+    options = []
+    for index, (code, value) in enumerate(active):
+        label = html.escape(_MANUAL_METHOD_LABELS[code])
+        number = html.escape(str(value["number"]))
+        holder = html.escape(str(value["holder_name"]))
+        instructions = html.escape(str(value["instructions"]))
+        account = value.get("account_reference")
+        account_markup = f"<p><strong>Référence du compte :</strong> {html.escape(str(account))}</p>" if account else ""
+        options.append(f"""<label class="operator"><input type="radio" name="payment_method" value="{code}" {"checked" if index == 0 else ""} required><span><strong>{label}</strong><small>À payer à {holder}</small></span></label><div class="details"><p><strong>Numéro :</strong> <span>{number}</span></p>{account_markup}<p>{instructions}</p></div>""")
+    form = f"""<form method="post" action="/api/v1/subscription/payments/{portal}/manual-declaration"><fieldset><legend>Choisissez votre opérateur</legend>{''.join(options)}</fieldset><label class="field">Référence de la transaction Mobile Money<input name="transaction_reference" autocomplete="off" minlength="4" maxlength="120" required></label><button type="submit">Envoyer ma déclaration</button></form>"""
+    return _manual_page(f"""<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{title}</title><style>*{{box-sizing:border-box}}body{{font:16px system-ui,-apple-system,sans-serif;background:#f3f7f4;color:#173b2c;margin:0;padding:20px}}main{{max-width:680px;margin:5vh auto;background:white;padding:clamp(20px,5vw,34px);border-radius:18px;box-shadow:0 8px 35px #173b2c16}}h1{{margin:.5rem 0}}p{{line-height:1.55}}.amount{{font-size:1.35rem;font-weight:800;color:#176044}}.notice{{padding:12px;border-radius:10px;background:#fff5da;color:#634f19}}fieldset{{border:0;padding:0;margin:25px 0}}legend{{font-weight:750;margin-bottom:10px}}.operator{{display:flex;gap:12px;align-items:center;border:1px solid #dce8df;border-radius:12px;padding:14px;margin:10px 0 0;cursor:pointer}}.operator input{{width:20px;height:20px;accent-color:#176044}}.operator small{{display:block;color:#607469;margin-top:3px}}.details{{margin:0 0 12px 33px;padding:0 12px 8px;border-left:2px solid #dce8df}}.details p{{margin:7px 0}}.field{{display:block;font-weight:700;margin:20px 0}}input[name=transaction_reference]{{display:block;width:100%;padding:13px;border:1px solid #b9cbbf;border-radius:9px;margin-top:8px;font:inherit}}button{{background:#176044;color:white;font:700 16px system-ui,sans-serif;border:0;border-radius:10px;padding:14px 20px;width:100%;cursor:pointer}}.foot{{font-size:13px;color:#607469;margin-top:22px}}</style></head><body><main><p class="notice">Le dépôt est vérifié manuellement. Votre abonnement ne sera activé qu’après confirmation de la réception effective des fonds.</p><h1>Payer votre abonnement</h1><p>Formule {plan} · {payment.months} mois</p><p class="amount">{amount} FCFA</p>{form}<p class="foot">Ne communiquez jamais votre code secret Mobile Money. Le numéro et le nom ci-dessus sont les coordonnées de réception configurées par CIME.</p></main></body></html>""")
+
+
+def _start_manual_checkout(payload: PaymentIntentRequest, profile: Profile,
+                           workspace: ActiveWorkspace, db: Session) -> dict:
+    workspace_row = db.scalar(select(Workspace).where(
+        Workspace.id == workspace.id).with_for_update())
+    plan_row = db.scalar(select(SubscriptionPlan).where(
+        SubscriptionPlan.code == payload.plan_code).with_for_update())
+    plan = effective_plan(payload.plan_code, db)
+    if workspace_row is None:
+        raise HTTPException(404, "Compte introuvable.")
+    if plan is None or not plan_is_purchasable(plan_row):
+        raise HTTPException(404, "Formule indisponible.")
+    state = state_for_workspace(workspace.id, db)
+    if state.status in ("active", "grace_period") and state.plan.code != payload.plan_code:
+        raise HTTPException(409, {"code": "plan_change_policy_unconfigured",
+            "message": "Les règles de changement de formule en cours d’abonnement ne sont pas encore définies."})
+    try:
+        amount = price_for_duration(plan, payload.months)
+    except ValueError as exc:
+        raise HTTPException(422, "La durée doit correspondre à une période complète de la formule.") from exc
+    if amount < 1:
+        raise HTTPException(422, "Montant de paiement invalide.")
+    existing = db.scalar(select(SubscriptionPayment).where(
+        SubscriptionPayment.workspace_id == workspace.id,
+        SubscriptionPayment.plan_code == payload.plan_code,
+        SubscriptionPayment.months == payload.months,
+        SubscriptionPayment.status == PaymentStatus.pending)
+        .order_by(SubscriptionPayment.created_at.desc()).limit(1).with_for_update())
+    if existing:
+        if existing.payment_method == "manual_checkout":
+            return {"reference": existing.reference, "provider": "cime_manual",
+                "amount": existing.amount, "currency": "XOF", "status": "PENDING",
+                "checkout_url": f"/api/v1/subscription/payments/{existing.reference}/checkout",
+                "reused": True}
+        raise HTTPException(409, {"code": "payment_reconciliation_required",
+            "message": "Un paiement précédent est encore en attente. Vérifiez son statut avant d’en créer un autre.",
+            "reference": existing.reference, "previous_provider": existing.payment_method})
+    reference = f"GLUCK-{uuid.uuid4()}"
+    payment = SubscriptionPayment(user_id=workspace.owner_user_id,
+        created_by=profile.id, workspace_id=workspace.id, amount=amount,
+        payment_method="manual_checkout", reference=reference,
+        plan_code=payload.plan_code, months=payload.months,
+        unit_price=amount // (payload.months // plan.period_months),
+        plan_snapshot=plan_snapshot(plan), status=PaymentStatus.pending,
+        checkout_url=f"/api/v1/subscription/payments/{reference}/checkout")
+    db.add(payment)
+    db.commit()
+    return {"reference": reference, "provider": "cime_manual",
+        "amount": amount, "currency": "XOF", "status": "PENDING",
+        "checkout_url": payment.checkout_url}
+
+
 @router.post("/subscription/payment-intents")
 async def start_subscription_payment(payload: PaymentIntentRequest,
                                      profile: CurrentProfile,
@@ -35,6 +158,14 @@ async def start_subscription_payment(payload: PaymentIntentRequest,
     require_workspace_permission(workspace, "subscriptions.manage")
     provider_setting = db.get(PaymentProviderSetting, 1)
     cfg = settings()
+    manual_checkout_enabled, manual_methods = _manual_checkout_settings(db)
+    if manual_checkout_enabled:
+        if not any(value.get("enabled") is True and value.get("number")
+                and value.get("holder_name") and value.get("instructions")
+                for value in manual_methods.values()):
+            raise HTTPException(503, {"code": "manual_checkout_unconfigured",
+                "message": "Aucun opérateur Mobile Money n’est configuré."})
+        return _start_manual_checkout(payload, profile, workspace, db)
     if provider_setting is not None and not provider_setting.enabled:
         raise HTTPException(503, {"code": "payment_provider_disabled",
             "message": "Les nouveaux paiements PayDunya sont temporairement désactivés. Aucune facture n’a été créée."})
@@ -89,7 +220,7 @@ async def start_subscription_payment(payload: PaymentIntentRequest,
             return {"reference": existing.reference,
                 "provider_payment_id": existing.provider_payment_id,
                 "amount": existing.amount, "currency": "XOF", "status": "PENDING",
-                "checkout_url": existing.checkout_url, "reused": True}
+                "checkout_url": f"/api/v1/subscription/payments/{existing.reference}/checkout", "reused": True}
         raise HTTPException(409, {"code": "payment_reconciliation_required",
             "message": "Une demande PayDunya précédente est en cours de rapprochement; ne créez pas une seconde facture.",
             "reference": existing.reference})
@@ -119,7 +250,7 @@ async def start_subscription_payment(payload: PaymentIntentRequest,
     db.commit()
     return {"reference": reference, "provider_payment_id": result["token"],
         "amount": amount, "currency": "XOF", "status": "PENDING",
-        "checkout_url": result["checkout_url"]}
+        "checkout_url": f"/api/v1/subscription/payments/{reference}/checkout"}
 
 
 def _apply_paydunya_confirmation(payment: SubscriptionPayment, confirmation: dict,
@@ -205,14 +336,101 @@ async def verify_subscription_payment(reference: str, profile: CurrentProfile,
                                       db: Session = Depends(get_db)):
     require_workspace_permission(workspace, "subscriptions.manage")
     payment = db.scalar(select(SubscriptionPayment).where(
-        SubscriptionPayment.reference == reference,
         SubscriptionPayment.workspace_id == workspace.id,
-        SubscriptionPayment.payment_method == "paydunya").with_for_update())
+        or_(SubscriptionPayment.reference == reference,
+            SubscriptionPayment.provider_payment_id == reference)).with_for_update())
     if payment is None:
+        raise HTTPException(404, "Demande de paiement introuvable dans cet espace.")
+    manual_methods = set(_MANUAL_METHOD_LABELS) | {"manual_checkout"}
+    if payment.payment_method in manual_methods:
+        if payment.status == PaymentStatus.verified:
+            return {"processed": True, "duplicate": True, "status": "completed"}
+        if payment.status == PaymentStatus.rejected:
+            return {"processed": False, "status": "failed"}
+        return {"processed": False, "status": "pending", "manual_review": True}
+    if payment.payment_method != "paydunya":
         raise HTTPException(404, "Demande de paiement introuvable dans cet espace.")
     if payment.status == PaymentStatus.verified:
         return {"processed": True, "duplicate": True, "status": "completed"}
     return await _verify_paydunya_payment(payment, db)
+
+
+@router.get("/subscription/payments/{reference}/checkout", name="subscription_checkout")
+def subscription_checkout(reference: str, db: Session = Depends(get_db)):
+    payment = db.scalar(select(SubscriptionPayment).where(or_(
+        SubscriptionPayment.reference == reference,
+        SubscriptionPayment.provider_payment_id == reference)))
+    if payment is None:
+        raise HTTPException(404, "Lien de paiement indisponible ou expiré.")
+    if payment.payment_method == "manual_checkout":
+        _, methods = _manual_checkout_settings(db)
+        if payment.status != PaymentStatus.pending:
+            return _manual_checkout_html(payment, reference, {},
+                status=payment.status.value)
+        return _manual_checkout_html(payment, reference, methods)
+    if payment.payment_method in _MANUAL_METHOD_LABELS:
+        return _manual_checkout_html(payment, reference, {},
+            status=payment.status.value)
+    if payment.payment_method != "paydunya" or payment.status != PaymentStatus.pending or not payment.checkout_url:
+        raise HTTPException(404, "Lien de paiement indisponible ou expiré.")
+    parsed = urlparse(payment.checkout_url)
+    valid = (parsed.scheme == "https" and parsed.hostname == "app.paydunya.com"
+             and parsed.port is None and not parsed.username and not parsed.password
+             and not parsed.fragment)
+    if not valid:
+        raise HTTPException(409, "Le lien fournisseur enregistré n’est plus autorisé.")
+    return RedirectResponse(payment.checkout_url, status_code=303)
+
+
+@router.post("/subscription/payments/{reference}/manual-declaration")
+def declare_manual_checkout_payment(reference: str,
+        payment_method: str = Form(min_length=2, max_length=32),
+        transaction_reference: str = Form(min_length=4, max_length=120),
+        db: Session = Depends(get_db)):
+    payment = db.scalar(select(SubscriptionPayment).where(
+        SubscriptionPayment.reference == reference,
+        SubscriptionPayment.payment_method == "manual_checkout",
+        SubscriptionPayment.status == PaymentStatus.pending).with_for_update())
+    if payment is None:
+        existing = db.scalar(select(SubscriptionPayment).where(
+            SubscriptionPayment.provider_payment_id == reference))
+        if existing is None or existing.payment_method not in _MANUAL_METHOD_LABELS:
+            raise HTTPException(404, "Session de paiement indisponible.")
+        return _manual_checkout_html(existing, reference, {},
+            status=existing.status.value)
+    enabled, methods = _manual_checkout_settings(db)
+    method = methods.get(payment_method)
+    if not enabled or payment_method not in _MANUAL_METHOD_LABELS:
+        raise HTTPException(409, "Le parcours de dépôt direct est désactivé.")
+    if not method or method.get("enabled") is not True or not all(
+            str(method.get(key) or "").strip()
+            for key in ("number", "holder_name", "instructions")):
+        raise HTTPException(409, "Cet opérateur n’est plus disponible.")
+    customer_reference = transaction_reference.strip()
+    if len(customer_reference) < 4 or len(customer_reference) > 120:
+        raise HTTPException(422, "La référence de transaction doit contenir de 4 à 120 caractères.")
+    if db.scalar(select(SubscriptionPayment.id).where(
+            SubscriptionPayment.reference == customer_reference)):
+        raise HTTPException(409, {"code": "payment_reference_exists",
+            "message": "Cette référence de paiement a déjà été déclarée."})
+    original_reference = payment.reference
+    payment.provider_payment_id = original_reference
+    payment.reference = customer_reference
+    payment.payment_method = payment_method
+    db.add(AdminAuditLog(actor_id=None, workspace_id=payment.workspace_id,
+        action="subscription.payment_declared", target_id=str(payment.id),
+        justification="Déclaration Mobile Money reçue depuis la page de paiement CIME.",
+        new_value={"payment_method": payment_method,
+            "transaction_reference": customer_reference,
+            "amount": payment.amount, "currency": "XOF"}))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, {"code": "payment_reference_exists",
+            "message": "Cette référence de paiement a déjà été déclarée."})
+    return _manual_checkout_html(payment, original_reference, {},
+        status="pending")
 
 
 @router.post("/webhooks/paydunya")

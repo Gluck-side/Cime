@@ -543,3 +543,108 @@ def test_yengapay_checkout_cannot_bypass_active_plan_change_policy(client, datab
     assert response.status_code == 409
     assert response.json()["detail"]["code"] == "plan_change_policy_unconfigured"
     assert called is False
+
+def test_super_admin_configures_manual_methods_and_public_endpoint_returns_enabled_only(
+        client, database):
+    admin, customer = _customer(client, database)
+    client.app.dependency_overrides[current_profile] = lambda: admin
+    methods = {
+        "orange_money": {"enabled": True, "number": "+22670000001",
+            "holder_name": "CIME STAGING", "instructions": "Add the CIME payment reference.",
+            "account_reference": "Test account"},
+        "moov_money": {"enabled": False, "number": "", "holder_name": "",
+            "instructions": "", "account_reference": None},
+        "telecel_money": {"enabled": False, "number": "", "holder_name": "",
+            "instructions": "", "account_reference": None},
+        "wave": {"enabled": False, "number": "", "holder_name": "",
+            "instructions": "", "account_reference": None},
+    }
+    saved = client.put("/api/v1/admin/manual-payment-methods", json={
+        "methods": methods, "checkout_enabled": True,
+        "justification": "Configure hosted mobile money checkout",
+    })
+    assert saved.status_code == 200
+    assert saved.json()["checkout_enabled"] is True
+    client.app.dependency_overrides[current_profile] = lambda: customer
+    public = client.get("/api/v1/subscription/payment-methods")
+    assert public.status_code == 200
+    assert public.json()["methods"] == [{
+        "code": "orange_money", "name": "Orange Money", **methods["orange_money"],
+    }]
+    disabled = client.post("/api/v1/subscription/payment-requests", json={
+        "plan_code": "basic", "months": 1, "amount": 3000,
+        "payment_method": "wave", "reference": "DISABLED-METHOD-TEST",
+    })
+    assert disabled.status_code == 409
+    assert disabled.json()["detail"]["code"] == "manual_payment_method_disabled"
+    db = database()
+    audit = db.scalar(select(AdminAuditLog).where(
+        AdminAuditLog.action == "payment.manual_methods.updated"))
+    assert audit is not None and audit.actor_id == admin.id
+    db.close()
+
+
+def test_hosted_mobile_money_declaration_stays_pending_and_blocks_duplicate_reference(
+        client, database):
+    admin, customer = _customer(client, database)
+    client.app.dependency_overrides[current_profile] = lambda: admin
+    methods = {
+        "orange_money": {"enabled": True, "number": "+22670000001",
+            "holder_name": "CIME STAGING", "instructions": "Transfer the exact amount.",
+            "account_reference": None},
+        "moov_money": {"enabled": False, "number": "", "holder_name": "",
+            "instructions": "", "account_reference": None},
+        "telecel_money": {"enabled": False, "number": "", "holder_name": "",
+            "instructions": "", "account_reference": None},
+        "wave": {"enabled": False, "number": "", "holder_name": "",
+            "instructions": "", "account_reference": None},
+    }
+    saved = client.put("/api/v1/admin/manual-payment-methods", json={
+        "methods": methods, "checkout_enabled": True,
+        "justification": "Enable isolated hosted checkout test",
+    })
+    assert saved.status_code == 200
+    client.app.dependency_overrides[current_profile] = lambda: customer
+    intent = client.post("/api/v1/subscription/payment-intents",
+        json={"plan_code": "basic", "months": 1})
+    assert intent.status_code == 200
+    assert intent.json()["provider"] == "cime_manual"
+    page = client.get(intent.json()["checkout_url"])
+    assert page.status_code == 200
+    assert "Orange Money" in page.text and "+22670000001" in page.text
+    assert "3 000 FCFA" in page.text
+    declaration = client.post(
+        f"/api/v1/subscription/payments/{intent.json()['reference']}/manual-declaration",
+        data={"payment_method": "orange_money", "transaction_reference": "ORANGE-TEST-REF-1"})
+    assert declaration.status_code == 200
+    assert "vérifie le dépôt" in declaration.text
+    verify = client.post(
+        f"/api/v1/subscription/payments/{intent.json()['reference']}/verify")
+    assert verify.status_code == 200
+    assert verify.json() == {"processed": False, "status": "pending", "manual_review": True}
+    replay = client.post(
+        f"/api/v1/subscription/payments/{intent.json()['reference']}/manual-declaration",
+        data={"payment_method": "orange_money", "transaction_reference": "ORANGE-TEST-REF-1"})
+    assert replay.status_code == 200
+    second = client.post("/api/v1/subscription/payment-intents",
+        json={"plan_code": "basic", "months": 2})
+    assert second.status_code == 200
+    duplicate = client.post(
+        f"/api/v1/subscription/payments/{second.json()['reference']}/manual-declaration",
+        data={"payment_method": "orange_money", "transaction_reference": "ORANGE-TEST-REF-1"})
+    assert duplicate.status_code == 409
+    db = database()
+    payment = db.scalar(select(SubscriptionPayment).where(
+        SubscriptionPayment.reference == "ORANGE-TEST-REF-1"))
+    assert payment is not None
+    assert payment.status is PaymentStatus.pending
+    assert payment.payment_method == "orange_money"
+    assert db.scalar(select(Subscription).where(Subscription.user_id == customer.id)) is None
+    assert db.scalar(select(AdminAuditLog).where(
+        AdminAuditLog.action == "subscription.payment_declared")) is not None
+    db.close()
+
+
+def test_non_super_admin_cannot_read_manual_payment_configuration(client):
+    response = client.get("/api/v1/admin/manual-payment-methods")
+    assert response.status_code == 403

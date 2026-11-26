@@ -278,6 +278,45 @@ class PaymentProviderSettingUpdate(BaseModel):
     enabled: bool
 
 
+class ManualPaymentMethodConfig(BaseModel):
+    enabled: bool = False
+    number: str = Field(default="", max_length=32)
+    holder_name: str = Field(default="", max_length=120)
+    instructions: str = Field(default="", max_length=1000)
+    account_reference: str | None = Field(default=None, max_length=120)
+
+    @field_validator("number", "holder_name", "instructions")
+    @classmethod
+    def trim_manual_payment_text(cls, value: str) -> str:
+        return value.strip()
+
+    @field_validator("account_reference")
+    @classmethod
+    def trim_account_reference(cls, value: str | None) -> str | None:
+        return (value.strip() or None) if value is not None else None
+
+    @model_validator(mode="after")
+    def require_details_when_enabled(self):
+        if self.enabled and not (self.number and self.holder_name and self.instructions):
+            raise ValueError("Un moyen activé exige un numéro, un titulaire et des instructions.")
+        return self
+
+
+class ManualPaymentMethodsUpdate(BaseModel):
+    methods: dict[str, ManualPaymentMethodConfig]
+    checkout_enabled: bool = False
+    justification: str = Field(min_length=5, max_length=500)
+
+    @model_validator(mode="after")
+    def validate_method_set(self):
+        allowed = {"orange_money", "moov_money", "telecel_money", "wave"}
+        if set(self.methods) != allowed:
+            raise ValueError("La configuration doit contenir exactement les quatre opérateurs Mobile Money.")
+        if self.checkout_enabled and not any(method.enabled for method in self.methods.values()):
+            raise ValueError("Activez au moins un opérateur avant de publier le parcours de paiement hébergé.")
+        return self
+
+
 class SupportContactRead(BaseModel):
     configured: bool
     whatsapp_number: str | None

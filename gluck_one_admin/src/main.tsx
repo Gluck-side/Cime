@@ -17,6 +17,8 @@ type AdminProfile = {id:string;full_name:string|null;role:string;must_change_pin
 type AdminPermission = {key:string;label:string;description:string};
 type AdminEntry = {id:string;full_name:string|null;phone_number:string|null;created_at:string;permissions:string[]};
 type Workspace = {id:string;name:string;type:string;owner_user_id:string;owner_name:string|null;owner_phone:string|null;active_members:number;pending_invitations:number;plan_code:string;subscription_status:string;max_members:number|null;owner_counts_toward_member_limit:boolean|null};
+type ManualPaymentMethod = {code:string;name:string;enabled:boolean;number:string;holder_name:string;instructions:string;account_reference:string|null};
+type ManualPaymentMethods = {methods:ManualPaymentMethod[];checkout_enabled:boolean;updated_at:string|null;updated_by:string|null};
 type Payment = {id:string;user_id:string;full_name:string|null;phone_number:string|null;workspace_id:string|null;workspace_name:string|null;amount:number;payment_method:string;reference:string;plan_code:string|null;months:number;status:string;created_at:string};
 type PaymentDetail = {id:string;reference:string;provider_transaction_id:string|null;payment_method:string;status:string;amount:number;currency:string;months:number;plan_code:string|null;plan_snapshot:Record<string,unknown>|null;created_at:string;subscription_id:string|null;verified_by:string|null;customer:{id:string;name:string|null;phone_number:string|null};workspace:{id:string;name:string}|null;audit_events:{action:string;actor_id:string|null;justification:string;created_at:string}[];ipn_event_history_complete:boolean};
 type Feature = {id:string;description:string;technical_status:string;status_message:string;plan_access:Record<string,boolean>};
@@ -77,6 +79,8 @@ function App() {
   const [audit, setAudit] = useState<AuditEntry[]>([]);
   const [integrations, setIntegrations] = useState<Integration[]>([]);
   const [paymentProvider, setPaymentProvider] = useState<PaymentProvider|null>(null);
+  const [manualPaymentMethods, setManualPaymentMethods] = useState<ManualPaymentMethods|null>(null);
+  const [manualPaymentJustification, setManualPaymentJustification] = useState('');
   const [checks, setChecks] = useState<Record<string,CheckResult>>({});
   const [tab, setTab] = useState<Tab>('overview');
   const [notice, setNotice] = useState('');
@@ -170,6 +174,7 @@ function App() {
         break;
       case 'payment_configuration':
         add('Configuration des paiements','/admin/payment-provider',setPaymentProvider);
+        if(access.role==='super_admin') add('Coordonnées Mobile Money','/admin/manual-payment-methods',setManualPaymentMethods);
         break;
       case 'subscriptions':
         add('Abonnements','/admin/subscriptions',setSubscriptions);
@@ -359,6 +364,23 @@ function App() {
       await refresh();
     } catch(error) { setNotice(String(error)); }
   }
+  function updateManualPaymentMethod(code:string, patch:Partial<ManualPaymentMethod>) {
+    setManualPaymentMethods(previous=>previous?({...previous,methods:previous.methods.map(method=>method.code===code?({...method,...patch}):method)}):previous);
+  }
+  async function saveManualPaymentMethods() {
+    if(!manualPaymentMethods || manualPaymentJustification.trim().length<5) {
+      setNotice('Ajoutez une justification d’au moins 5 caractères.'); return;
+    }
+    try {
+      const methods=Object.fromEntries(manualPaymentMethods.methods.map(({code,name,...config})=>[code,config]));
+      const result=await request<ManualPaymentMethods>('/admin/manual-payment-methods',{
+        method:'PUT',body:JSON.stringify({methods,checkout_enabled:manualPaymentMethods.checkout_enabled,justification:manualPaymentJustification.trim()}),
+      });
+      setManualPaymentMethods(result);
+      setManualPaymentJustification('');
+      setNotice('Coordonnées Mobile Money enregistrées et action journalisée.');
+    } catch(error) { setNotice(String(error)); }
+  }
   async function searchPayments(event?:React.FormEvent) {
     event?.preventDefault();
     await fetchPaymentPage(paymentFilters);
@@ -519,6 +541,22 @@ function App() {
             {paymentProvider.updated_at&&<p className="muted">Dernière modification du réglage : {formatDate(paymentProvider.updated_at)} · {paymentProvider.updated_by||'administrateur'}</p>}
             {adminProfile?.role==='super_admin'?<button disabled={!paymentProvider.enabled_for_new_payments&&!paymentProvider.credentials_configured} title={!paymentProvider.enabled_for_new_payments&&!paymentProvider.credentials_configured?'Configurez les identifiants PayDunya côté serveur avant activation.':''} onClick={()=>void savePaydunyaStatus(!paymentProvider.enabled_for_new_payments)}>{paymentProvider.enabled_for_new_payments?'Désactiver PayDunya pour les nouveaux paiements':'Activer PayDunya pour les nouveaux paiements'}</button>:<p className="muted">La modification est réservée au Super Administrateur.</p>}
           </>}
+        </section>
+        <section className="panel">
+          <div className="section-heading"><div><span className="eyebrow">DÉPÔT DIRECT</span><h2>Coordonnées Mobile Money</h2></div></div>
+          <p className="muted">Ces coordonnées sont conservées côté backend. Chaque déclaration reste en attente jusqu’à vérification de la réception réelle du dépôt.</p>
+          {manualPaymentMethods&&<label className="checkbox-label"><input type="checkbox" checked={manualPaymentMethods.checkout_enabled} onChange={event=>setManualPaymentMethods(previous=>previous?({...previous,checkout_enabled:event.target.checked}):previous)}/><strong>Ouvrir cette page depuis « Payer maintenant »</strong></label>}
+          {manualPaymentMethods?.methods.map(method=><div className="integration-card" key={method.code}>
+            <label className="checkbox-label"><input type="checkbox" checked={method.enabled} onChange={event=>updateManualPaymentMethod(method.code,{enabled:event.target.checked})}/><strong>{method.name}</strong></label>
+            <div className="form-grid">
+              <label>Numéro de réception<input value={method.number} onChange={event=>updateManualPaymentMethod(method.code,{number:event.target.value})} placeholder="+226…"/></label>
+              <label>Nom du titulaire<input value={method.holder_name} onChange={event=>updateManualPaymentMethod(method.code,{holder_name:event.target.value})}/></label>
+              <label>Référence ou identifiant du compte<input value={method.account_reference||''} onChange={event=>updateManualPaymentMethod(method.code,{account_reference:event.target.value||null})}/></label>
+              <label>Instructions<textarea value={method.instructions} onChange={event=>updateManualPaymentMethod(method.code,{instructions:event.target.value})} rows={3}/></label>
+            </div>
+          </div>)}
+          {manualPaymentMethods?.updated_at&&<p className="muted">Dernière modification : {formatDate(manualPaymentMethods.updated_at)}</p>}
+          {adminProfile?.role==='super_admin'?<><label>Justification du changement<input value={manualPaymentJustification} onChange={event=>setManualPaymentJustification(event.target.value)} minLength={5} maxLength={500}/></label><button disabled={!manualPaymentMethods} onClick={()=>void saveManualPaymentMethods()}>Enregistrer les coordonnées</button></>:<p className="muted">La configuration des numéros est réservée au Super Administrateur.</p>}
         </section>
         <section className="panel"><h2>Clés et état du compte marchand</h2><p>Les clés ne sont ni reçues ni affichées dans le navigateur. Leur configuration ou rotation nécessite l’accès sécurisé à l’hébergement du backend. Aucun contrôle de connexion PayDunya ne crée automatiquement de facture.</p><p>Les moyens de paiement proposés par PayDunya dépendent du compte marchand et doivent être confirmés dans le tableau de bord fournisseur. YengaPay est conservé pour l’historique et reste désactivé pour les nouveaux paiements.</p></section>
       </>}

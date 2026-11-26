@@ -1,4 +1,5 @@
 import calendar
+import json
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -28,6 +29,7 @@ from app.plans import (DEFAULT_PLANS, FEATURE_REGISTRY, effective_plan,
 from app.schemas import (AdminAccessUpdate, AdminActionJustification, AdminActivation, AdminPaymentDecision,
                          CancellationWindowUpdate, PlanRead,
                          PlanCreate, PlanUpsert, PaymentProviderSettingUpdate,
+                         ManualPaymentMethodsUpdate,
                          LegalDocumentUpdate, SupportContactUpdate, SubscriptionMe,
                          SubscriptionPaymentRequest)
 from app.workspace_routes import (ActiveWorkspace, ensure_personal_workspace,
@@ -127,6 +129,103 @@ def require_super_admin(profile: CurrentProfile) -> Profile:
 
 
 SuperAdminProfile = Annotated[Profile, Depends(require_super_admin)]
+
+
+MANUAL_PAYMENT_METHODS_KEY = "manual_payment_methods"
+MANUAL_PAYMENT_CHECKOUT_KEY = "manual_payment_checkout_enabled"
+MANUAL_PAYMENT_METHOD_NAMES = {
+    "orange_money": "Orange Money",
+    "moov_money": "Moov Money",
+    "telecel_money": "Telecel Money",
+    "wave": "Wave",
+}
+
+
+def _manual_payment_methods(db: Session) -> dict:
+    methods = {key: {"enabled": False, "number": "", "holder_name": "",
+        "instructions": "", "account_reference": None}
+        for key in MANUAL_PAYMENT_METHOD_NAMES}
+    setting = db.get(PlatformSetting, MANUAL_PAYMENT_METHODS_KEY)
+    if setting is None:
+        return methods
+    try:
+        saved = json.loads(setting.value)
+    except (TypeError, ValueError):
+        return methods
+    if not isinstance(saved, dict):
+        return methods
+    for key, value in saved.items():
+        if key in methods and isinstance(value, dict):
+            methods[key] = {**methods[key], **value}
+    return methods
+
+
+def _manual_payment_methods_read(methods: dict) -> dict:
+    return {"methods": [{"code": key, "name": MANUAL_PAYMENT_METHOD_NAMES[key],
+        **methods[key]} for key in MANUAL_PAYMENT_METHOD_NAMES]}
+
+
+def manual_payment_checkout_enabled(db: Session) -> bool:
+    setting = db.get(PlatformSetting, MANUAL_PAYMENT_CHECKOUT_KEY)
+    return bool(setting and setting.value.strip().lower() == "true")
+
+
+@router.get("/subscription/payment-methods")
+def subscription_payment_methods(profile: CurrentProfile, db: Session = Depends(get_db)):
+    methods = _manual_payment_methods(db)
+    return {"methods": [{"code": key, "name": MANUAL_PAYMENT_METHOD_NAMES[key],
+        **value} for key, value in methods.items() if value.get("enabled") is True]}
+
+
+@router.get("/admin/manual-payment-methods")
+def admin_manual_payment_methods(admin: SuperAdminProfile, db: Session = Depends(get_db)):
+    setting = db.get(PlatformSetting, MANUAL_PAYMENT_METHODS_KEY)
+    return {**_manual_payment_methods_read(_manual_payment_methods(db)),
+        "checkout_enabled": manual_payment_checkout_enabled(db),
+        "updated_at": setting.updated_at if setting else None,
+        "updated_by": str(setting.updated_by) if setting and setting.updated_by else None}
+
+
+@router.put("/admin/manual-payment-methods")
+def update_admin_manual_payment_methods(payload: ManualPaymentMethodsUpdate,
+        admin: SuperAdminProfile, db: Session = Depends(get_db)):
+    setting = db.scalar(select(PlatformSetting).where(
+        PlatformSetting.key == MANUAL_PAYMENT_METHODS_KEY).with_for_update())
+    checkout_setting = db.scalar(select(PlatformSetting).where(
+        PlatformSetting.key == MANUAL_PAYMENT_CHECKOUT_KEY).with_for_update())
+    old_methods = _manual_payment_methods(db)
+    old_checkout_enabled = manual_payment_checkout_enabled(db)
+    new_methods = {key: value.model_dump() for key, value in payload.methods.items()}
+    now = datetime.now(timezone.utc)
+    encoded = json.dumps(new_methods, ensure_ascii=False, sort_keys=True)
+    if setting is None:
+        setting = PlatformSetting(key=MANUAL_PAYMENT_METHODS_KEY, value=encoded,
+            updated_by=admin.id, updated_at=now)
+        db.add(setting)
+    else:
+        setting.value = encoded
+        setting.updated_by = admin.id
+        setting.updated_at = now
+    if checkout_setting is None:
+        checkout_setting = PlatformSetting(key=MANUAL_PAYMENT_CHECKOUT_KEY,
+            value=str(payload.checkout_enabled).lower(), updated_by=admin.id,
+            updated_at=now)
+        db.add(checkout_setting)
+    else:
+        checkout_setting.value = str(payload.checkout_enabled).lower()
+        checkout_setting.updated_by = admin.id
+        checkout_setting.updated_at = now
+    if old_methods != new_methods or old_checkout_enabled != payload.checkout_enabled:
+        db.add(AdminAuditLog(actor_id=admin.id,
+            action="payment.manual_methods.updated",
+            target_id=MANUAL_PAYMENT_METHODS_KEY,
+            justification=payload.justification.strip(),
+            old_value={"methods": old_methods, "checkout_enabled": old_checkout_enabled},
+            new_value={"methods": new_methods, "checkout_enabled": payload.checkout_enabled}))
+    db.commit()
+    return {**_manual_payment_methods_read(new_methods),
+        "checkout_enabled": payload.checkout_enabled,
+        "updated_at": setting.updated_at, "updated_by": str(admin.id)}
 
 
 def _secret_is_set(value) -> bool:
@@ -831,6 +930,11 @@ def create_subscription_payment_request(payload: SubscriptionPaymentRequest,
     if not workspace.is_owner:
         raise HTTPException(403, {"code": "workspace_owner_required",
             "message": "Seul le propriétaire peut gérer l’abonnement de cet espace."})
+    methods_setting = db.get(PlatformSetting, MANUAL_PAYMENT_METHODS_KEY)
+    if methods_setting is not None and not _manual_payment_methods(db).get(
+            payload.payment_method, {}).get("enabled"):
+        raise HTTPException(409, {"code": "manual_payment_method_disabled",
+            "message": "Ce moyen de dépôt n’est pas disponible actuellement."})
     locked_profile_id = db.scalar(select(Profile.id).where(Profile.id == profile.id).with_for_update())
     locked_workspace_id = db.scalar(select(Workspace.id).where(Workspace.id == workspace.id).with_for_update())
     if locked_profile_id is None or locked_workspace_id is None:

@@ -129,14 +129,19 @@ class SitePrelaunchTests(unittest.TestCase):
         self.assertNotIn("/legal/", sitemap)
         self.assertNotIn("telechargements.html", sitemap)
 
-    def test_faq_is_linked_and_discloses_prelaunch_limits(self):
+    def test_public_pages_use_current_product_copy(self):
         faq = (ROOT / "faq.html").read_text(encoding="utf-8")
         homepage = (ROOT / "index.html").read_text(encoding="utf-8")
         self.assertIn('href="faq.html"', homepage)
         self.assertIn('content="index,follow"', faq)
-        self.assertIn("les paiements réels ne sont pas activés", faq.lower())
-        self.assertIn("paiement de démonstration", faq.lower())
-        self.assertIn("ne sont pas approuvées", faq)
+        for page in (homepage, faq):
+            lowered = page.lower()
+            self.assertNotIn("phase de test", lowered)
+            self.assertNotIn("préversion", lowered)
+            self.assertNotIn("en cours de vérification", lowered)
+            self.assertNotIn("version de démonstration", lowered)
+        self.assertIn("Android est disponible", faq)
+        self.assertIn("Windows n’est pas encore téléchargeable.", faq)
 
     def test_public_pages_have_search_and_social_metadata(self):
         for relative in ("index.html", "faq.html", "assistance.html"):
@@ -190,12 +195,18 @@ class SitePrelaunchTests(unittest.TestCase):
         self.assertGreaterEqual(contrast(lime, "#ffffff"), 4.5)
         self.assertGreaterEqual(contrast(orange, "#ffffff"), 3.0)
 
-    def test_legal_pages_are_explicitly_drafts(self):
+    def test_legal_pages_keep_legal_warning_without_draft_labels(self):
         for relative in ("legal/conditions.html", "legal/confidentialite.html",
                          "legal/mentions.html"):
-            page = (ROOT / relative).read_text(encoding="utf-8")
-            self.assertIn("BROUILLON", page)
+            page = (ROOT / relative).read_text(encoding="utf-8").lower()
+            self.assertNotIn("brouillon", page)
+            self.assertNotIn("ne pas publier", page)
             self.assertIn("noindex,nofollow", page)
+        for relative in ("legal/CONDITIONS_UTILISATION_DRAFT.md",
+                         "legal/POLITIQUE_CONFIDENTIALITE_DRAFT.md"):
+            page = (ROOT / relative).read_text(encoding="utf-8").lower()
+            self.assertNotIn("brouillon", page)
+            self.assertNotIn("ne pas publier", page)
 
     def test_mobile_navigation_and_security_headers_are_prepared(self):
         styles = (ROOT / "styles.css").read_text(encoding="utf-8")

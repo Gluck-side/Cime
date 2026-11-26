@@ -1,6 +1,6 @@
 # Politique de confidentialité CIME — projet de travail
 
-> **BROUILLON — version 2026-11-12-draft-0.2 — NON VALIDÉ JURIDIQUEMENT — NE PAS PUBLIER**
+> **Version 2026-11-12-0.2 — NON VALIDÉ JURIDIQUEMENT**
 > Cette note décrit l’architecture visible dans le dépôt; elle ne constitue pas une déclaration de conformité. L’identité du responsable, les prestataires d’hébergement, les durées de conservation, les pays de traitement et les formalités applicables doivent être confirmés avant toute commercialisation.
 
 ## 1. Responsable et contact
@@ -39,7 +39,7 @@ Les durées exactes par catégorie (compte, historique commercial, facturation, 
 
 Le code prévoit des contrôles d’authentification backend et des permissions d’espace; leur efficacité en production doit être validée sur l’environnement de lancement. Aucun système de sauvegarde/restauration CIME n’est déclaré opérationnel sans exercice concluant. Les mécanismes du fournisseur d’hébergement ne constituent pas automatiquement une sauvegarde exploitable par l’éditeur. L’application peut contenir des copies locales; les utilisateurs doivent protéger leur appareil et définir leur propre conservation jusqu’à mise en place d’une procédure vérifiée.
 
-En cas d’incident, les rôles, délais d’escalade, notification aux personnes et notification à l’autorité doivent être formalisés selon la loi applicable. Aucun délai réglementaire n’est affirmé dans ce brouillon.
+En cas d’incident, les rôles, délais d’escalade, notification aux personnes et notification à l’autorité doivent être formalisés selon la loi applicable. Aucun délai réglementaire n’est affirmé dans cette version.
 
 ## 8. Droits et demandes
 

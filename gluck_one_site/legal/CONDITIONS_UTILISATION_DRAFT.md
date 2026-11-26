@@ -1,6 +1,6 @@
 # Conditions d’utilisation CIME — projet de travail
 
-> **BROUILLON — version 2026-11-12-draft-0.2 — NON VALIDÉ JURIDIQUEMENT — NE PAS PUBLIER**
+> **Version 2026-11-12-0.2 — NON VALIDÉ JURIDIQUEMENT**
 > Ce texte a été préparé à partir de l’architecture et des fonctions vérifiées du dépôt. Il ne remplace pas un avis juridique au Burkina Faso et dans les pays effectivement servis. Les informations entre crochets doivent être renseignées depuis la configuration juridique de CIME et revues par un professionnel avant toute ouverture commerciale.
 
 ## 1. Éditeur et service

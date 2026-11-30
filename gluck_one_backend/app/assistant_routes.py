@@ -5,7 +5,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.assistant_provider import VigieProvider, get_vigie_provider
+from app.assistant_provider import (CloudflareProviderError, LocalRulesProvider,
+                                   VigieProvider, get_vigie_provider)
 from app.auth import CurrentProfile
 from app.assistant import extract_numbers, normalize
 from app.db import get_db
@@ -132,7 +133,32 @@ def parse_text(payload: AssistantParseRequest, profile: CurrentProfile, workspac
             "assistant": {"name": "VIGIE", "provider": "local_rules", "external": False}}
     products = list(db.scalars(select(Product).where(Product.workspace_id == workspace.id,
         Product.archived.is_(False))).all())
-    proposal = provider.propose(payload.text, products)
+    provider_message = "Vérifiez la proposition. Rien n’a été enregistré."
+    provider_text = payload.text
+    if provider.external:
+        # Keep known customer names and e-mail addresses out of the third-party request.
+        # The payment/debt flow above is always handled locally.
+        customer_names = db.scalars(select(Sale.customer_name).where(
+            Sale.workspace_id == workspace.id,
+            Sale.customer_name.is_not(None),
+        ).distinct()).all()
+        for customer_name in sorted((name for name in customer_names if name),
+                                    key=len, reverse=True):
+            provider_text = re.sub(
+                rf"(?<!\w){re.escape(customer_name)}(?!\w)", "[client]",
+                provider_text, flags=re.IGNORECASE)
+        provider_text = re.sub(r"\b[^\s@]+@[^\s@]+\.[^\s@]+\b", "[contact]", provider_text)
+    try:
+        proposal = provider.propose(provider_text, products)
+    except CloudflareProviderError:
+        # Preserve VIGIE availability without hiding that the cloud provider
+        # could not be used. No prompt or provider response is written to logs.
+        provider = LocalRulesProvider()
+        proposal = provider.propose(payload.text, products)
+        provider_message = (
+            "Cloudflare IA est indisponible; VIGIE a préparé une proposition avec "
+            "les règles locales. Rien n’a été enregistré. Vérifiez-la avant confirmation."
+        )
     product_ids = {str(product.id) for product in products}
     if proposal.product_id is not None and proposal.product_id not in product_ids:
         proposal = proposal.model_copy(update={
@@ -141,7 +167,7 @@ def parse_text(payload: AssistantParseRequest, profile: CurrentProfile, workspac
                             "Le produit proposé doit être choisi dans votre catalogue."],
         })
     return {"proposal": proposal, "saved": False,
-            "message": "Vérifiez la proposition. Rien n’a été enregistré.",
+            "message": provider_message,
             "assistant": {"name": "VIGIE", "provider": provider.provider_id,
                           "external": provider.external}}
 

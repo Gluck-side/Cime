@@ -1,10 +1,10 @@
 {
   "channel": "current",
   "schemaVersion": 2,
-  "version": "0.1.0+3",
-  "releasedAt": "2026-11-26T16:14:52Z",
-  "releaseNotesUrl": "https://cime-vitrine.onrender.com/notes-android-0.1.0-build3.html",
-  "deliveryHost": "https://cime-vitrine-public.onrender.com",
+  "version": "0.1.0+5",
+  "releasedAt": "2026-12-01T23:56:01Z",
+  "releaseNotesUrl": "https://github.com/Gluck-side/Cime/releases/tag/v0.1.0-build5",
+  "deliveryHost": "https://github.com/Gluck-side/Cime/releases/download/v0.1.0-build5",
   "history": [
     {
       "label": "CIME Android",
@@ -22,14 +22,17 @@
       "platform": "android",
       "label": "Android",
       "status": "published",
-      "version": "0.1.0+3",
-      "fileName": "CIME-Android-v0.1.0-build3-Android11-16.apk",
-      "url": "https://cime-vitrine-public.onrender.com/releases/CIME-Android-v0.1.0-build3-Android11-16.apk",
-      "sizeBytes": 75118115,
-      "releasedAt": "2026-11-26T16:14:52Z",
-      "releaseNotesUrl": "https://cime-vitrine.onrender.com/notes-android-0.1.0-build3.html",
-      "sha256": "F91D12C4D9149ABDFF0AA587FDF2EE25823F312F7D260F3A20017E6FA3C87C79",
-      "signature": {"status": "verified", "schemes": ["APK Signature Scheme v2", "APK Signature Scheme v3"]},
+      "version": "0.1.0+5",
+      "fileName": "CIME-Android-STAGING-v5-Android11-16.apk",
+      "url": "https://github.com/Gluck-side/Cime/releases/download/v0.1.0-build5/CIME-Android-STAGING-v5-Android11-16.apk",
+      "sizeBytes": 75200035,
+      "releasedAt": "2026-12-01T23:56:01Z",
+      "releaseNotesUrl": "https://github.com/Gluck-side/Cime/releases/tag/v0.1.0-build5",
+      "sha256": "824439C438113845A1A31A1B33AABAE62FB94914DEB807452478B2F2D627ACE7",
+      "signature": {
+        "status": "verified",
+        "schemes": ["APK Signature Scheme v2", "APK Signature Scheme v3"]
+      },
       "minimumVersion": "Android 7.0 (API 24)",
       "architectures": ["ARMv7", "ARM64", "x86_64"]
     },

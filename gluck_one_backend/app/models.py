@@ -7,6 +7,7 @@ from sqlalchemy import Boolean, CheckConstraint, DateTime, Enum, ForeignKey, For
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
+from app.vigie_models import DEFAULT_VIGIE_MODEL
 
 
 def new_id() -> uuid.UUID:
@@ -409,8 +410,50 @@ class SubscriptionPlan(Base):
     max_members: Mapped[int | None] = mapped_column(Integer)
     owner_counts_toward_member_limit: Mapped[bool | None] = mapped_column(Boolean)
     features: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    # External VIGIE use is blocked until explicit plan limits are configured.
+    vigie_quotas: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class VigieRuntimeConfig(Base):
+    """Non-secret runtime controls for VIGIE; provider credentials remain env-only."""
+    __tablename__ = "vigie_runtime_config"
+    __table_args__ = (
+        CheckConstraint("id = 1", name="vigie_runtime_config_singleton_check"),
+        CheckConstraint("provider IN ('local_rules', 'cloudflare_workers_ai')",
+                        name="vigie_runtime_config_provider_check"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    provider: Mapped[str] = mapped_column(String(40), nullable=False, default="local_rules")
+    model: Mapped[str] = mapped_column(String(120), nullable=False,
+                                       default=DEFAULT_VIGIE_MODEL)
+    global_text_daily: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    global_text_monthly: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("profiles.id"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
+                                                  onupdate=func.now(), nullable=False)
+
+
+class VigieUsageEvent(Base):
+    """Privacy-minimal ledger: counts attempts without retaining prompts or answers."""
+    __tablename__ = "vigie_usage_events"
+    __table_args__ = (
+        CheckConstraint("modality = 'text'", name="vigie_usage_events_modality_check"),
+        CheckConstraint("status IN ('started', 'succeeded', 'failed')",
+                        name="vigie_usage_events_status_check"),
+        Index("ix_vigie_usage_workspace_created", "workspace_id", "created_at"),
+        Index("ix_vigie_usage_global_created", "created_at"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=new_id)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    modality: Mapped[str] = mapped_column(String(12), nullable=False, default="text")
+    provider: Mapped[str] = mapped_column(String(40), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="started")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
+                                                  nullable=False)
 
 
 class PlatformSetting(Base):

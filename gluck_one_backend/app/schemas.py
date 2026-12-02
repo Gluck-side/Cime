@@ -193,6 +193,7 @@ class PlanRead(BaseModel):
     max_members: int | None = None
     owner_counts_toward_member_limit: bool | None = None
     features: dict[str, bool]
+    vigie_quotas: dict[str, int] = Field(default_factory=dict)
     active: bool = True
 
 
@@ -221,10 +222,26 @@ class PlanUpsert(BaseModel):
     max_members: int | None = Field(default=None, ge=1)
     owner_counts_toward_member_limit: bool | None = None
     features: dict[str, bool]
+    vigie_quotas: dict[str, int] = Field(default_factory=dict)
     active: bool = True
+
+    @field_validator("vigie_quotas")
+    @classmethod
+    def validate_vigie_quotas(cls, value: dict[str, int]) -> dict[str, int]:
+        allowed = {"ai_text_daily", "ai_text_monthly"}
+        if set(value) - allowed:
+            raise ValueError("Une clé de quota VIGIE inconnue a été fournie.")
+        if any(type(limit) is not int or limit < 0 or limit > 1_000_000
+               for limit in value.values()):
+            raise ValueError("Les quotas VIGIE doivent être des entiers entre 0 et 1 000 000.")
+        return value
 
     @model_validator(mode="after")
     def validate_commercial_terms(self):
+        ai_daily = self.vigie_quotas.get("ai_text_daily", 0)
+        ai_monthly = self.vigie_quotas.get("ai_text_monthly", 0)
+        if bool(ai_daily) != bool(ai_monthly) or (ai_daily and ai_monthly < ai_daily):
+            raise ValueError("Définissez les deux plafonds VIGIE et gardez le plafond mensuel au moins égal au quotidien.")
         expected_months = 12 if self.billing_period == "annual" else 1
         if self.period_months != expected_months:
             raise ValueError("La période mensuelle vaut 1 mois et la période annuelle 12 mois.")
@@ -243,6 +260,23 @@ class PlanUpsert(BaseModel):
 
 class PlanCreate(PlanUpsert):
     code: str = Field(pattern="^[a-z0-9][a-z0-9_-]{1,23}$")
+
+
+class VigieRuntimeConfigUpdate(BaseModel):
+    enabled: bool = False
+    provider: Literal["local_rules", "cloudflare_workers_ai"] = "local_rules"
+    model: str = Field(min_length=1, max_length=120)
+    global_text_daily: int = Field(ge=0, le=1_000_000)
+    global_text_monthly: int = Field(ge=0, le=1_000_000)
+    justification: str = Field(min_length=5, max_length=500)
+
+    @model_validator(mode="after")
+    def validate_vigie_limits(self):
+        if bool(self.global_text_daily) != bool(self.global_text_monthly):
+            raise ValueError("Définissez les plafonds quotidien et mensuel ensemble, ou laissez les deux à zéro.")
+        if self.global_text_daily and self.global_text_monthly < self.global_text_daily:
+            raise ValueError("Le plafond mensuel doit être au moins égal au plafond quotidien.")
+        return self
 
 
 class SupportContactUpdate(BaseModel):

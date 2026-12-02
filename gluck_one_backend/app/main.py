@@ -59,6 +59,8 @@ REQUIRED_READINESS_TABLES = {
     "workspace_role_permissions",
     "workspace_settings",
     "workspace_types",
+    "vigie_runtime_config",
+    "vigie_usage_events",
     "marketplace_listings",
     "marketplace_conversations",
     "marketplace_messages",

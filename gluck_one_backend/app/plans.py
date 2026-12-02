@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from contextvars import ContextVar
 from contextlib import contextmanager
@@ -44,6 +44,7 @@ class Plan:
     promo_starts_at: datetime | None = None
     promo_ends_at: datetime | None = None
     archived: bool = False
+    vigie_quotas: dict[str, int] = field(default_factory=dict)
 
 
 DEFAULT_PLANS = {
@@ -166,7 +167,8 @@ def _as_plan(row: SubscriptionPlan) -> Plan:
         row.voice_minutes, feature_rights, row.max_members,
         row.owner_counts_toward_member_limit, row.description or "",
         row.billing_period, row.period_months, row.sort_order, row.promo_price,
-        row.promo_starts_at, row.promo_ends_at, row.archived_at is not None)
+        row.promo_starts_at, row.promo_ends_at, row.archived_at is not None,
+        dict(row.vigie_quotas or {}))
 
 
 def plan_snapshot(plan: Plan) -> dict:

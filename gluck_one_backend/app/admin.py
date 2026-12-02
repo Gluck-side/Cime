@@ -1,5 +1,6 @@
 import calendar
 import json
+import os
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -19,6 +20,7 @@ from app.db import get_db
 from app.legal_defaults import DEFAULT_LEGAL_DOCUMENTS
 from app.models import (AdminAuditLog, AdminPermissionGrant, PaymentStatus, Profile, Role, Subscription,
                         PaymentProviderSetting, PlatformSetting, SubscriptionPayment, SubscriptionPlan, SubscriptionStatus,
+                        VigieRuntimeConfig, VigieUsageEvent,
                         Workspace, WorkspaceInvitation, WorkspaceMember)
 from app.plans import (DEFAULT_PLANS, FEATURE_REGISTRY, effective_plan,
                        effective_price, feature_catalog, plan_catalog,
@@ -31,10 +33,12 @@ from app.schemas import (AdminAccessUpdate, AdminActionJustification, AdminActiv
                          PlanCreate, PlanUpsert, PaymentProviderSettingUpdate,
                          ManualPaymentMethodsUpdate,
                          LegalDocumentUpdate, SupportContactUpdate, SubscriptionMe,
+                         VigieRuntimeConfigUpdate,
                          SubscriptionPaymentRequest)
 from app.workspace_routes import (ActiveWorkspace, ensure_personal_workspace,
                                   require_workspace_permission)
 from app.twilio_whatsapp import configured as twilio_whatsapp_configured
+from app.vigie_models import DEFAULT_VIGIE_MODEL, effective_vigie_model
 from sqlalchemy.exc import IntegrityError
 
 router = APIRouter(prefix="/api/v1", tags=["abonnements et administration"])
@@ -1266,7 +1270,7 @@ def update_plan(code: str, payload: PlanUpsert, admin: AdminPlansManage, db: Ses
     if existing is not None:
         # Preserve seat policy when an older console posts a plan payload that
         # predates these optional fields. Explicit nulls still clear it.
-        for key in ("max_members", "owner_counts_toward_member_limit"):
+        for key in ("max_members", "owner_counts_toward_member_limit", "vigie_quotas"):
             if key not in payload.model_fields_set:
                 normalized_payload.pop(key, None)
     normalized_payload["features"] = configured_features
@@ -1289,6 +1293,86 @@ def update_plan(code: str, payload: PlanUpsert, admin: AdminPlansManage, db: Ses
     db.refresh(row)
     return next(item for item in plan_catalog(db, include_archived=True)
         if item["code"] == code)
+
+
+def _vigie_runtime_public(row: VigieRuntimeConfig | None) -> dict:
+    if row is None:
+        provider = "local_rules"
+        enabled = False
+        model = DEFAULT_VIGIE_MODEL
+        daily = monthly = 0
+        updated_at = updated_by = None
+    else:
+        provider = row.provider
+        enabled = row.enabled
+        model = effective_vigie_model(row.model)
+        daily, monthly = row.global_text_daily, row.global_text_monthly
+        updated_at, updated_by = row.updated_at, row.updated_by
+    credentials_ready = bool(os.getenv("CLOUDFLARE_ACCOUNT_ID")
+                             and os.getenv("CLOUDFLARE_API_TOKEN"))
+    provider_ready = provider == "local_rules" or credentials_ready
+    return {
+        "enabled": enabled,
+        "provider": provider,
+        "model": model,
+        "global_text_daily": daily,
+        "global_text_monthly": monthly,
+        "credentials_configured": credentials_ready if provider == "cloudflare_workers_ai" else False,
+        "status": "disabled" if not enabled else "ready" if provider_ready else "provider_not_configured",
+        "updated_at": updated_at,
+        "updated_by": str(updated_by) if updated_by else None,
+    }
+
+
+@router.get("/admin/vigie/config")
+def admin_vigie_config(admin: SuperAdminProfile, db: Session = Depends(get_db)):
+    """Return only non-secret runtime provider and quota settings."""
+    return _vigie_runtime_public(db.get(VigieRuntimeConfig, 1))
+
+
+@router.put("/admin/vigie/config")
+def update_admin_vigie_config(payload: VigieRuntimeConfigUpdate,
+                              admin: SuperAdminProfile, db: Session = Depends(get_db)):
+    if payload.enabled and payload.provider == "cloudflare_workers_ai" and not (
+            os.getenv("CLOUDFLARE_ACCOUNT_ID") and os.getenv("CLOUDFLARE_API_TOKEN")):
+        raise HTTPException(409, {"code": "vigie_provider_not_configured",
+            "message": "Le fournisseur est choisi, mais ses identifiants serveur ne sont pas configurés."})
+    row = db.scalar(select(VigieRuntimeConfig).where(
+        VigieRuntimeConfig.id == 1).with_for_update())
+    old_value = _vigie_runtime_public(row)
+    if row is None:
+        row = VigieRuntimeConfig(id=1)
+        db.add(row)
+    row.enabled = payload.enabled
+    row.provider = payload.provider
+    row.model = effective_vigie_model(payload.model)
+    row.global_text_daily = payload.global_text_daily
+    row.global_text_monthly = payload.global_text_monthly
+    row.updated_by = admin.id
+    db.add(AdminAuditLog(actor_id=admin.id, action="vigie.runtime_config.updated",
+        target_id="vigie", justification=payload.justification,
+        old_value=old_value,
+        new_value=payload.model_dump(mode="json", exclude={"justification"})))
+    db.commit()
+    db.refresh(row)
+    return _vigie_runtime_public(row)
+
+
+@router.get("/admin/vigie/usage")
+def admin_vigie_usage(admin: SuperAdminProfile, db: Session = Depends(get_db)):
+    """Aggregate request counts only; no prompts or answers are retained."""
+    now = datetime.now(timezone.utc)
+    day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    day_count = db.scalar(select(func.count()).select_from(VigieUsageEvent).where(
+        VigieUsageEvent.created_at >= day_start)) or 0
+    month_count = db.scalar(select(func.count()).select_from(VigieUsageEvent).where(
+        VigieUsageEvent.created_at >= month_start)) or 0
+    outcomes = {status: count for status, count in db.execute(
+        select(VigieUsageEvent.status, func.count()).where(
+            VigieUsageEvent.created_at >= month_start).group_by(VigieUsageEvent.status)).all()}
+    return {"text_requests_today": day_count, "text_requests_this_month": month_count,
+            "outcomes_this_month": outcomes, "checked_at": now}
 
 
 def add_months(value: datetime, months: int) -> datetime:

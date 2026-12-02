@@ -382,8 +382,14 @@ class SubscriptionMe(BaseModel):
     quota_usage: dict[str, dict]
 
 
+class AssistantChatMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=1000)
+
+
 class AssistantParseRequest(BaseModel):
     text: str = Field(min_length=2, max_length=1000)
+    history: list[AssistantChatMessage] = Field(default_factory=list, max_length=8)
 
 
 class AssistantProposal(BaseModel):
@@ -411,9 +417,12 @@ class AssistantProviderInfo(BaseModel):
 
 
 class AssistantParseResponse(BaseModel):
+    response_kind: Literal["action_proposal", "conversation"] = "action_proposal"
+    requires_confirmation: bool = True
     proposal: AssistantProposal
     saved: Literal[False] = False
     message: str
+    reply: str | None = Field(default=None, max_length=1800)
     assistant: AssistantProviderInfo
 
 

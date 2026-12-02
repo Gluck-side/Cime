@@ -7,7 +7,7 @@ import pytest
 
 from app.assistant import extract_numbers, parse_operation
 from app.assistant_routes import confirm_operation, parse_text
-from app.assistant_provider import LocalRulesProvider
+from app.assistant_provider import CloudflareWorkersAIProvider, LocalRulesProvider
 from app.models import (
     PaymentMethod,
     Profile,
@@ -24,12 +24,73 @@ from app.models import (
     WorkspaceType,
 )
 from app.routers import create_product
-from app.schemas import AssistantConfirmRequest, AssistantParseRequest, ProductCreate
+from app.schemas import (AssistantConfirmRequest, AssistantParseRequest,
+                         AssistantParseResponse, ProductCreate)
 from app.workspace_routes import WorkspaceContext
 
 
 RICE = SimpleNamespace(id=uuid.uuid4(), name="riz", unit="sac")
 SOAP = SimpleNamespace(id=uuid.uuid4(), name="savon", unit="carton")
+
+
+def test_vigie_qwen_default_model_and_greeting_chat(monkeypatch):
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "a" * 32)
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "test-token")
+    monkeypatch.delenv("CLOUDFLARE_AI_MODEL", raising=False)
+
+    class Response:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"success": True, "result": {"response": "Bonjour, comment puis-je vous aider ?"}}
+
+    captured = {}
+
+    def fake_post(endpoint, **kwargs):
+        captured["endpoint"] = endpoint
+        captured.update(kwargs)
+        return Response()
+
+    monkeypatch.setattr("app.assistant_provider.httpx.post", fake_post)
+    provider = CloudflareWorkersAIProvider()
+    assert provider.model == "@cf/qwen/qwen3.8-27b"
+    assert provider.chat("Salut VIGIE", [{"role": "user", "content": "Bonjour"}]) == (
+        "Bonjour, comment puis-je vous aider ?")
+    assert "/@cf/qwen/qwen3.8-27b" in captured["endpoint"]
+    assert [m["role"] for m in captured["json"]["messages"]] == ["system", "user", "user"]
+
+
+def test_vigie_parse_endpoint_returns_conversation_without_confirmation(database, monkeypatch):
+    db = database()
+    user = Profile(id=uuid.uuid4(), role=Role.merchant)
+    workspace_type = WorkspaceType(code="business", label="Commerce", enabled=True)
+    workspace = Workspace(id=uuid.uuid4(), workspace_type="business", name="Épicerie",
+        owner_user_id=user.id, created_by=user.id)
+    db.add_all([user, workspace_type, workspace]); db.commit()
+    context = WorkspaceContext(id=workspace.id, owner_user_id=user.id, role="owner",
+        is_owner=True, permissions=frozenset())
+    monkeypatch.setattr("app.assistant_routes.require_feature", lambda *args, **kwargs: None)
+    monkeypatch.setattr("app.assistant_routes.require_workspace_permission", lambda *args, **kwargs: None)
+
+    class ChatProvider:
+        provider_id = "cloudflare_workers_ai"
+        external = True
+
+        def chat(self, text, history=()):
+            assert text == "Salut VIGIE"
+            assert history == [{"role": "user", "content": "Bonjour"}]
+            return "Bonjour ! Comment puis-je vous aider ?"
+
+    result = parse_text(AssistantParseRequest(text="Salut VIGIE", history=[
+        {"role": "user", "content": "Bonjour"}]), user, context, db, ChatProvider())
+    parsed = AssistantParseResponse.model_validate(result)
+    assert parsed.response_kind == "conversation"
+    assert parsed.requires_confirmation is False
+    assert parsed.saved is False
+    assert parsed.proposal.type == "unknown"
+    assert parsed.assistant.external is True
+    db.close()
 
 
 @pytest.mark.parametrize("phrase,expected", [

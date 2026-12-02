@@ -133,6 +133,44 @@ def parse_text(payload: AssistantParseRequest, profile: CurrentProfile, workspac
             "assistant": {"name": "VIGIE", "provider": "local_rules", "external": False}}
     products = list(db.scalars(select(Product).where(Product.workspace_id == workspace.id,
         Product.archived.is_(False))).all())
+    local_provider = LocalRulesProvider()
+    local_proposal = local_provider.propose(payload.text, products)
+    has_multi_operation_warning = any(
+        "vente et un achat" in item or "entrée et une sortie" in item
+        for item in local_proposal.ambiguities
+    )
+    if local_proposal.type == "unknown" and not has_multi_operation_warning:
+        chat_text = payload.text
+        chat_history = [turn.model_dump() for turn in payload.history]
+        if provider.external:
+            customer_names = db.scalars(select(Sale.customer_name).where(
+                Sale.workspace_id == workspace.id,
+                Sale.customer_name.is_not(None),
+            ).distinct()).all()
+            for customer_name in sorted((name for name in customer_names if name),
+                                        key=len, reverse=True):
+                chat_text = re.sub(rf"(?<!\w){re.escape(customer_name)}(?!\w)",
+                    "[client]", chat_text, flags=re.IGNORECASE)
+                for turn in chat_history:
+                    turn["content"] = re.sub(
+                        rf"(?<!\w){re.escape(customer_name)}(?!\w)", "[client]",
+                        turn["content"], flags=re.IGNORECASE)
+            chat_text = re.sub(r"\b[^\s@]+@[^\s@]+\.[^\s@]+\b", "[contact]", chat_text)
+            for turn in chat_history:
+                turn["content"] = re.sub(
+                    r"\b[^\s@]+@[^\s@]+\.[^\s@]+\b", "[contact]", turn["content"])
+        try:
+            reply = provider.chat(chat_text, chat_history)
+            response_provider = provider
+        except CloudflareProviderError:
+            response_provider = local_provider
+            reply = ("Le moteur IA est indisponible. " +
+                     response_provider.chat(payload.text, payload.history))
+        return {"response_kind": "conversation", "requires_confirmation": False,
+            "proposal": local_proposal, "saved": False, "message": reply, "reply": reply,
+            "assistant": {"name": "VIGIE", "provider": response_provider.provider_id,
+                          "external": response_provider.external}}
+
     provider_message = "Vérifiez la proposition. Rien n’a été enregistré."
     provider_text = payload.text
     if provider.external:
@@ -166,7 +204,8 @@ def parse_text(payload: AssistantParseRequest, profile: CurrentProfile, workspac
             "ambiguities": [*proposal.ambiguities,
                             "Le produit proposé doit être choisi dans votre catalogue."],
         })
-    return {"proposal": proposal, "saved": False,
+    return {"response_kind": "action_proposal", "requires_confirmation": True,
+            "proposal": proposal, "saved": False,
             "message": provider_message,
             "assistant": {"name": "VIGIE", "provider": provider.provider_id,
                           "external": provider.external}}

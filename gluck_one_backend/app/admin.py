@@ -1319,7 +1319,8 @@ def _vigie_runtime_public(row: VigieRuntimeConfig | None) -> dict:
         "global_text_monthly": monthly,
         "credentials_configured": credentials_ready if provider == "cloudflare_workers_ai" else False,
         "status": "disabled" if not enabled else "ready" if provider_ready else "provider_not_configured",
-        "updated_at": updated_at,
+        # This value is also stored in AdminAuditLog JSONB; serialize it before commit.
+        "updated_at": updated_at.isoformat() if updated_at else None,
         "updated_by": str(updated_by) if updated_by else None,
     }
 

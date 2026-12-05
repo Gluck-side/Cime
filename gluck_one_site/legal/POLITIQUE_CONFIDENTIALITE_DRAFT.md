@@ -1,59 +1,95 @@
-# Politique de confidentialité CIME — projet de travail
+# Politique de confidentialité CIME
 
-> **Version 2026-11-12-0.2 — NON VALIDÉ JURIDIQUEMENT**
-> Cette note décrit l’architecture visible dans le dépôt; elle ne constitue pas une déclaration de conformité. L’identité du responsable, les prestataires d’hébergement, les durées de conservation, les pays de traitement et les formalités applicables doivent être confirmés avant toute commercialisation.
+> Version mise à jour le 4 décembre 2026
+
+> Ce texte décrit les traitements identifiés dans le code et les réglages communiqués pour CIME. Les régions exactes, les durées de conservation, les formalités applicables et certains parcours doivent être confirmés avant sa mise en ligne.
 
 ## 1. Responsable et contact
 
-Responsable de traitement envisagé : **[[publisherName]] ([[publisherCapacity]])**, **[[publisherAddress]]**. Contact pour les données personnelles et les demandes de droits : **[[publisherEmail]]**. Ces valeurs sont modifiables dans la configuration juridique de CIME. Le rôle exact de l’éditeur et de chaque entreprise cliente doit être analysé pour chaque traitement.
+CIME est éditée à titre individuel par **Emmanuel Bénaja Yempabou TINDANO**, personne physique.
 
-## 2. Données traitées selon les fonctions utilisées
+Pour toute question relative à vos données ou pour exercer vos droits, contactez l’éditeur à **emmanuelbenajayempaboutindano@gmail.com** ou au **+226 53 51 85 65**. Ne transmettez jamais votre mot de passe, votre code PIN Mobile Money ni un jeton de connexion par ces moyens. L’adresse postale professionnelle reste à compléter si elle est requise pour le canal de contact retenu.
 
-CIME peut traiter :
+## 2. Données traitées
 
-- des informations de compte et d’authentification traitées par Supabase Auth (par exemple numéro utilisé comme identifiant, identifiant de compte et jetons de session conservés par les composants techniques) ;
-- des données commerciales saisies par l’utilisateur, notamment produits, prix, ventes, achats, dépenses, inventaire, clients, fournisseurs, dettes et créances ;
-- des informations d’espace de travail, membres, rôles, invitations et abonnements ;
-- des références et statuts de transactions nécessaires à leur suivi, sans stocker de données complètes de carte bancaire ;
-- des informations techniques minimales nécessaires à la sécurité, au diagnostic et à la synchronisation, selon les journaux effectivement activés.
+Selon les fonctions que vous utilisez, CIME peut traiter :
 
-La base SQLite de l’application peut conserver des données sur l’appareil. Les données synchronisées sont traitées par le backend et la base PostgreSQL/Supabase selon la configuration de l’environnement. Cette description doit être rapprochée des réglages réels et des journaux de production avant publication.
+- les données de compte et d’authentification, dont votre adresse e-mail ou votre numéro de téléphone, l’identifiant de compte, les informations de profil et les données de session nécessaires à la connexion ;
+- les données de gestion que vous saisissez : produits, prix, stocks, ventes, achats, dépenses, clients, fournisseurs, dettes, créances et rapports ;
+- les données d’espaces de travail : membres, rôles, invitations et éléments partagés ;
+- les données liées aux abonnements et paiements : formule, montant, référence de transaction et état du paiement ;
+- les annonces, profils et messages que vous choisissez d’utiliser dans les fonctions de mise en relation ;
+- les demandes adressées à l’assistance et les données techniques nécessaires au fonctionnement, à la synchronisation, à la sécurité et au diagnostic.
 
-## 3. Finalités et bases à confirmer
+Évitez de saisir des informations personnelles sur vos clients ou fournisseurs qui ne sont pas nécessaires à votre activité.
 
-Les finalités envisagées comprennent la création et la sécurisation du compte, l’exécution des fonctions de gestion demandées, le partage autorisé dans les espaces, la synchronisation, la gestion des abonnements/paiements, l’assistance et la prévention des abus. La base juridique applicable à chaque finalité (exécution du service, obligation légale, consentement ou autre fondement admis) doit être documentée par le responsable et validée pour les pays concernés. L’acceptation des conditions d’utilisation ne vaut pas consentement universel à tout traitement.
+## 3. Pourquoi ces données sont utilisées
 
-## 4. Destinataires et prestataires
+CIME utilise ces données pour créer et sécuriser les comptes, fournir les fonctions de gestion, enregistrer et synchroniser les opérations, permettre le travail en équipe, gérer les abonnements et les paiements, répondre aux demandes d’assistance, prévenir les abus et maintenir le service.
 
-Les données peuvent être accessibles, selon la fonction et les habilitations, à l’utilisateur, aux membres autorisés de son espace, à l’éditeur pour l’assistance et l’exploitation, à l’hébergeur/backend et à Supabase pour les fonctions configurées, et à PayDunya pour les opérations de paiement effectivement initiées. Les noms des hébergeurs, régions, sous-traitants, contrats, durées et mesures applicables doivent être renseignés après vérification de l’environnement utilisé. Aucune clé secrète ne doit être stockée dans le client mobile, le frontend web ou le dépôt.
+Le fondement juridique applicable dépend de la fonction et du contexte. Il doit être déterminé pour chaque finalité et présenté au moment de la collecte lorsqu’un choix ou un consentement est requis. L’acceptation des conditions d’utilisation ne constitue pas un consentement général à tout traitement.
 
-## 5. Transferts et hébergement
+## 4. Données locales, mode hors connexion et synchronisation
 
-La localisation des serveurs et les transferts hors du Burkina Faso ne sont pas confirmés par ce dépôt. Avant lancement, cartographier les lieux de traitement, vérifier les garanties contractuelles et les formalités requises auprès de l’autorité compétente. La Commission de l’Informatique et des Libertés (CIL) a publié en septembre 2026 la loi burkinabè n°037-2026/ALP relative aux données personnelles ainsi qu’une loi organique sur le nouvel organe de régulation; les anciennes pages de la CIL citant la loi de 2021 ne suffisent donc pas à conclure sur les règles actuellement applicables. Une revue juridique et une vérification directe des textes et procédures en vigueur sont obligatoires.
+Certaines données de gestion peuvent être enregistrées dans la base locale de l’application et rester consultables hors connexion. Lorsque le réseau et le service sont disponibles, l’application peut transmettre les changements au backend pour les synchroniser. Une opération en attente peut donc ne pas encore apparaître dans le compte en ligne; l’application doit signaler son état de synchronisation.
 
-## 6. Durées de conservation
+La copie locale est stockée sur l’appareil. Protégez celui-ci par un verrouillage et gardez vos identifiants confidentiels. La suppression de l’application ou l’effacement de ses données peut supprimer la copie locale selon le système utilisé, mais ne garantit pas à elle seule l’effacement des données déjà synchronisées ou de sauvegardes du service.
 
-Les durées exactes par catégorie (compte, historique commercial, facturation, acceptations juridiques, sécurité et réclamations) ne sont pas encore définies dans une politique validée. Elles doivent être fixées en fonction des finalités, obligations légales applicables et droits des personnes. L’historique d’acceptation doit conserver les versions et dates nécessaires à la preuve, sans collecte superflue comme une adresse IP, sauf justification juridique et technique approuvée.
+## 5. VIGIE, intelligence artificielle et pièces jointes
 
-## 7. Sécurité, disponibilité et sauvegardes
+VIGIE peut fonctionner avec des règles locales. Lorsque le mode d’IA externe est activé et disponible, les éléments nécessaires à la réponse peuvent être transmis à **Cloudflare Workers AI** : le texte de votre demande, un extrait récent de la conversation et les informations de catalogue nécessaires. Si l’analyse de pièces jointes est activée pour votre compte et votre version de l’application, les images ou autres fichiers que vous choisissez d’envoyer peuvent également être transmis pour analyse.
 
-Le code prévoit des contrôles d’authentification backend et des permissions d’espace; leur efficacité en production doit être validée sur l’environnement de lancement. Aucun système de sauvegarde/restauration CIME n’est déclaré opérationnel sans exercice concluant. Les mécanismes du fournisseur d’hébergement ne constituent pas automatiquement une sauvegarde exploitable par l’éditeur. L’application peut contenir des copies locales; les utilisateurs doivent protéger leur appareil et définir leur propre conservation jusqu’à mise en place d’une procédure vérifiée.
+VIGIE peut proposer une réponse ou préparer une opération; ses résultats peuvent être incomplets ou erronés. Vérifiez-les. Une opération commerciale n’est enregistrée qu’après la confirmation demandée dans l’application. Si l’IA externe est indisponible ou désactivée, certaines réponses peuvent être traitées par les règles locales et les fonctions d’IA externe ne sont alors pas fournies.
 
-En cas d’incident, les rôles, délais d’escalade, notification aux personnes et notification à l’autorité doivent être formalisés selon la loi applicable. Aucun délai réglementaire n’est affirmé dans cette version.
+Cloudflare est un prestataire externe. Le modèle, la région de traitement, les conditions de conservation des requêtes et les réglages applicables doivent être vérifiés dans la configuration active et les conditions du fournisseur. N’envoyez pas à VIGIE de données sensibles ou de pièces jointes que vous n’êtes pas autorisé à partager.
 
-## 8. Droits et demandes
+## 6. Saisie vocale
 
-Les personnes pourront demander l’accès, la rectification, l’opposition, l’effacement ou exercer les autres droits applicables auprès de **[contact officiel à compléter]**, sous réserve des conditions et exceptions prévues par la loi. La procédure de vérification d’identité, les délais, les réponses et l’escalade auprès de l’autorité compétente doivent être définis avant publication. Une demande ne doit pas être envoyée avec un mot de passe, PIN ou jeton.
+La saisie vocale utilise le service de reconnaissance vocale fourni par le système ou la plateforme de votre appareil. Le texte reconnu peut être envoyé au backend lorsque vous l’utilisez dans VIGIE. Le traitement éventuel de l’audio par le fournisseur du système dépend de la plateforme et de ses réglages; CIME ne peut pas garantir que la reconnaissance est toujours effectuée uniquement sur l’appareil. Vérifiez et corrigez le texte avant de confirmer une opération.
 
-## 9. Enfants, données sensibles et données client
+## 7. Personnes ayant accès aux données et prestataires
 
-CIME est conçu pour la gestion d’activité; aucune finalité visant les enfants ni aucun traitement de données sensibles n’est annoncé. Les utilisateurs doivent éviter de saisir des données personnelles non nécessaires concernant des clients ou fournisseurs et les informer de leurs propres pratiques lorsqu’ils déterminent les finalités du traitement. Toute fonction nouvelle impliquant des données sensibles doit faire l’objet d’une analyse juridique et de sécurité préalable.
+Vos données peuvent être accessibles :
 
-## 10. Réclamations et mise à jour
+- à vous-même et aux membres que vous autorisez dans votre espace de travail ;
+- à l’éditeur et aux personnes habilitées, dans la mesure nécessaire à l’assistance, à la sécurité et à l’exploitation du service ;
+- aux prestataires techniques utilisés pour l’authentification, l’hébergement du backend et de la base de données, la synchronisation, l’IA externe et les paiements.
 
-Contact : **[coordonnées de réclamation à compléter]**. Le droit de contacter directement l’autorité de protection des données compétente doit rester préservé. La version, date d’entrée en vigueur et changements substantiels seront affichés dans l’application. La politique sera révisée après validation de l’identité du responsable, du schéma réel d’hébergement et des textes en vigueur.
+CIME utilise Supabase pour l’authentification et les fonctions de base de données, Render pour le backend et, lorsque l’IA externe est activée, Cloudflare Workers AI. Les régions communiquées pour Supabase et Render sont respectivement Francfort (Allemagne) et Oregon (États-Unis); elles doivent être contrôlées dans les comptes fournisseurs avant publication. La région de traitement de Cloudflare et les sous-traitants effectivement sollicités doivent aussi être confirmés.
 
-### Références officielles consultées
+## 8. Place de marché et rapports
 
-- CIL Burkina Faso, liste des lois et décrets : https://cil.bf/?page_id=1017
-- Assemblée législative du peuple, annonce de l’adoption de la loi sur les données personnelles le 3 août 2026 : https://www.assembleenationale.bf/pleniere
+Les profils et annonces sont visibles conformément aux fonctions et aux autorisations de CIME. Les messages sont accessibles aux participants de la conversation et aux personnes habilitées pour l’espace concerné. Les rapports sont générés à votre demande et peuvent être enregistrés ou partagés depuis votre appareil; vous choisissez alors leurs destinataires.
+
+## 9. Paiements
+
+Le prestataire de paiement est celui indiqué dans le parcours de paiement au moment où vous l’ouvrez. Selon la configuration active, il peut s’agir de PayDunya ou de Capay Global. Le prestataire traite les informations nécessaires au paiement selon ses propres conditions et sa politique de confidentialité. CIME reçoit les références, montants et états nécessaires au suivi et à l’activation de l’abonnement. CIME ne vous demande pas votre code secret Mobile Money.
+
+Le mode actuellement actif (essai ou réel) et le prestataire sélectionné doivent être vérifiés dans la configuration de production avant toute annonce aux utilisateurs. N’effectuez un paiement que si le montant, la formule et le prestataire affichés sont corrects.
+
+## 10. Conservation, clôture et suppression
+
+Les données sont conservées pendant la durée nécessaire aux finalités décrites, à la fourniture du compte, à la sécurité et au respect des obligations applicables. Certaines données peuvent être conservées plus longtemps lorsque la loi l’exige ou lorsqu’elles sont nécessaires au traitement d’un litige.
+
+Les durées précises par catégorie, les délais d’effacement des sauvegardes, ainsi que le parcours de clôture et d’effacement du compte doivent être fixés et vérifiés avant la mise en ligne de cette notice. La suppression d’une copie locale ne supprime pas automatiquement les données synchronisées sur les serveurs.
+
+## 11. Vos droits
+
+Sous réserve des conditions et exceptions prévues par les règles applicables, vous pouvez demander l’accès à vos données, leur rectification ou mise à jour, leur verrouillage ou leur effacement, vous opposer à certains traitements et demander leur portabilité lorsque ce droit s’applique.
+
+Écrivez à l’adresse indiquée à la section 1 en précisant le compte concerné et la demande. Ne joignez pas de mot de passe ni de code secret. Une vérification raisonnable de votre identité peut être nécessaire. Vous pouvez également saisir l’autorité de protection des données compétente; ses coordonnées officielles doivent être ajoutées à cette notice après confirmation.
+
+## 12. Sécurité et incidents
+
+CIME met en œuvre des contrôles d’accès et utilise HTTPS pour les échanges réseau pris en charge. Ces mesures réduisent les risques sans pouvoir garantir une sécurité absolue. Signalez rapidement à l’assistance la perte d’un appareil ou une activité suspecte.
+
+L’éditeur doit appliquer une procédure de réponse aux incidents, y compris les notifications à l’autorité et aux personnes concernées lorsque les textes en vigueur l’exigent. La loi burkinabè n°037-2026/ALP relative à la protection des données personnelles prévoit notamment des obligations de notification des violations et encadre les transferts internationaux. La présente notice ne remplace pas les autorisations, formalités, contrats ou analyses exigés par cette loi.
+
+## 13. Changements de cette notice
+
+La notice sera mise à jour si les fonctions de CIME, les prestataires, les lieux de traitement ou les règles applicables changent. La version et sa date d’entrée en vigueur seront indiquées lors de sa publication.
+
+### Références officielles
+
+- [Loi n°037-2026/ALP relative à la protection des données à caractère personnel — Commission de l’Informatique et des Libertés](https://cil.bf/wp-content/uploads/2026/10/DECRET-N%C2%B02026-1034-PF.pdf)
+- [Textes officiels de la CIL Burkina Faso](https://cil.bf/?page_id=1017)

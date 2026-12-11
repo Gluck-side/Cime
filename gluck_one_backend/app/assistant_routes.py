@@ -9,14 +9,17 @@ from app.models import Product
 from app.plans import require_feature
 from app.routers import create_expense, create_purchase, create_sale
 from app.schemas import AssistantConfirmRequest, AssistantParseRequest
+from app.workspace_routes import ActiveWorkspace, require_workspace_permission
 
 router = APIRouter(prefix="/api/v1/assistant", tags=["assistant GLUCK AI"])
 
 
 @router.post("/parse")
-def parse_text(payload: AssistantParseRequest, profile: CurrentProfile, db: Session = Depends(get_db)):
-    require_feature(profile, db, "voice_input")
-    products = list(db.scalars(select(Product).where(Product.user_id == profile.id,
+def parse_text(payload: AssistantParseRequest, profile: CurrentProfile, workspace: ActiveWorkspace,
+               db: Session = Depends(get_db)):
+    require_workspace_permission(workspace, "products.read")
+    require_feature(profile, db, "voice_input", workspace.id)
+    products = list(db.scalars(select(Product).where(Product.workspace_id == workspace.id,
         Product.archived.is_(False))).all())
     return {"proposal": parse_operation(payload.text, products), "saved": False,
             "message": "Vérifiez la proposition. Rien n’a été enregistré."}
@@ -24,12 +27,12 @@ def parse_text(payload: AssistantParseRequest, profile: CurrentProfile, db: Sess
 
 @router.post("/confirm")
 def confirm_operation(payload: AssistantConfirmRequest, profile: CurrentProfile,
-                      db: Session = Depends(get_db)):
-    require_feature(profile, db, "voice_input")
+                      workspace: ActiveWorkspace, db: Session = Depends(get_db)):
+    require_feature(profile, db, "voice_input", workspace.id)
     if payload.sale:
-        return {"type": "sale", "result": create_sale(payload.sale, profile, db)}
+        return {"type": "sale", "result": create_sale(payload.sale, profile, workspace, db)}
     if payload.purchase:
-        return {"type": "purchase", "result": create_purchase(payload.purchase, profile, db)}
+        return {"type": "purchase", "result": create_purchase(payload.purchase, profile, workspace, db)}
     if payload.expense:
-        return {"type": "expense", "result": create_expense(payload.expense, profile, db)}
+        return {"type": "expense", "result": create_expense(payload.expense, profile, workspace, db)}
     raise HTTPException(422, "Aucune opération à confirmer.")

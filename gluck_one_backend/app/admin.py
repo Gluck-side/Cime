@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from typing import Annotated
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import ValidationError
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import SQLAlchemyError
@@ -17,11 +17,19 @@ from app.auth import CurrentProfile
 from app.config import settings
 from app.db import get_db
 from app.models import (AdminAuditLog, PaymentStatus, Profile, Role, Subscription,
-                        SubscriptionPayment, SubscriptionPlan, SubscriptionStatus)
-from app.plans import (DEFAULT_PLANS, FEATURE_REGISTRY, feature_catalog,
-                       effective_plan, plan_catalog, quota_usage, state_for_user)
+                        PaymentProviderSetting, PlatformSetting, SubscriptionPayment, SubscriptionPlan, SubscriptionStatus,
+                        Workspace, WorkspaceInvitation, WorkspaceMember)
+from app.plans import (DEFAULT_PLANS, FEATURE_REGISTRY, effective_plan,
+                       effective_price, feature_catalog, plan_catalog,
+                       plan_is_purchasable,
+                       plan_snapshot, price_for_duration, quota_usage,
+                       state_for_user, state_for_workspace)
 from app.schemas import (AdminActivation, AdminPaymentDecision, PlanRead,
-                         PlanUpsert, SubscriptionMe, SubscriptionPaymentRequest)
+                         PlanCreate, PlanUpsert, PaymentProviderSettingUpdate,
+                         SupportContactUpdate, SubscriptionMe,
+                         SubscriptionPaymentRequest)
+from app.workspace_routes import (ActiveWorkspace, ensure_personal_workspace,
+                                  require_workspace_permission)
 from sqlalchemy.exc import IntegrityError
 
 router = APIRouter(prefix="/api/v1", tags=["abonnements et administration"])
@@ -36,8 +44,27 @@ def require_admin(profile: CurrentProfile) -> Profile:
 AdminProfile = Annotated[Profile, Depends(require_admin)]
 
 
+def require_super_admin(profile: CurrentProfile) -> Profile:
+    if profile.role is not Role.super_admin:
+        raise HTTPException(403, {"code": "super_admin_required",
+            "message": "Cette modification est réservée au Super Administrateur."})
+    return profile
+
+
+SuperAdminProfile = Annotated[Profile, Depends(require_super_admin)]
+
+
 def _secret_is_set(value) -> bool:
     return value is not None and bool(value.get_secret_value().strip())
+
+
+def _https_url_is_configured(value: str | None) -> bool:
+    """Check URL shape only; this does not establish public reachability."""
+    if not value:
+        return False
+    parsed = urlparse(value)
+    return (parsed.scheme == "https" and bool(parsed.hostname)
+            and parsed.username is None and parsed.password is None)
 
 
 @router.get("/admin/health")
@@ -73,18 +100,28 @@ def admin_integrations(admin: AdminProfile):
                             not yenga_url.username, not yenga_url.password,
                             not yenga_url.query, not yenga_url.fragment))
     yenga_sandbox = bool(yenga_host and yenga_host.startswith("api.sandbox."))
+    paydunya_configured = all((_secret_is_set(cfg.paydunya_master_key),
+                               _secret_is_set(cfg.paydunya_private_key),
+                               _secret_is_set(cfg.paydunya_token),
+                               cfg.paydunya_currency == "XOF",
+                               cfg.paydunya_mode == "test"))
     return {"checked_at": datetime.now(timezone.utc).isoformat(), "services": [
         {"id": "supabase", "name": "Supabase Auth", "configured": supabase_configured,
          "status": "configured_not_checked" if supabase_configured else "missing_configuration",
          "configuration_source": "variables d’environnement du backend",
          "test_available": supabase_configured,
          "details": "Test public JWKS sans clé privée; ne vérifie pas la base ni les règles RLS."},
-        {"id": "yengapay", "name": "YengaPay", "configured": bool(yenga_configured),
+        {"id": "paydunya", "name": "PayDunya", "configured": bool(paydunya_configured),
+         "status": "configured_not_checked" if paydunya_configured else "missing_configuration",
+         "environment": "sandbox", "configuration_source": "variables d’environnement du backend",
+         "test_available": False,
+         "details": "Passerelle des nouveaux paiements. Le compte doit être confirmé en XOF; la vérification nécessite une facture Sandbox, aucun test de connexion sans transaction documenté n’est appelé automatiquement."},
+        {"id": "yengapay", "name": "YengaPay (historique)", "configured": bool(yenga_configured),
          "status": "configured_not_checked" if yenga_configured else "missing_configuration",
          "environment": "sandbox" if yenga_sandbox else "production_or_custom",
          "configuration_source": "variables d’environnement du backend",
          "test_available": bool(yenga_configured),
-         "details": "Le test appelle uniquement l’endpoint documenté de lecture du projet; aucun paiement n’est créé."},
+         "details": "Compatibilité de rapprochement des transactions YengaPay historiques uniquement; les nouvelles demandes utilisent PayDunya."},
         {"id": "notifications", "name": "Notifications", "configured": False,
          "status": "not_implemented", "configuration_source": None,
          "test_available": False, "details": "Aucun fournisseur ni service de notification n’est intégré."},
@@ -171,6 +208,7 @@ def list_subscriptions(admin: AdminProfile, db: Session = Depends(get_db), limit
         .order_by(Subscription.created_at.desc()).limit(limit)).all()
     return [{"id": str(sub.id), "user_id": str(user.id), "full_name": user.full_name,
         "phone_number": user.phone_number, "plan_code": sub.plan_code,
+        "workspace_id": str(sub.workspace_id) if sub.workspace_id else None,
         "status": sub.status.value, "started_at": sub.started_at,
         "expires_at": sub.expires_at, "grace_days": sub.grace_days,
         "created_at": sub.created_at} for sub, user in rows]
@@ -184,8 +222,140 @@ def list_admin_audit_log(admin: AdminProfile, db: Session = Depends(get_db), lim
         .order_by(AdminAuditLog.created_at.desc()).limit(limit)).all()
     return [{"id": str(log.id), "actor_id": str(log.actor_id) if log.actor_id else None,
         "actor_name": actor_name, "action": log.action, "target_id": log.target_id,
-        "justification": log.justification, "created_at": log.created_at}
+        "justification": log.justification, "old_value": log.old_value,
+        "new_value": log.new_value, "created_at": log.created_at}
         for log, actor_name in rows]
+
+
+@router.get("/admin/support/contact")
+def admin_support_contact(admin: AdminProfile, db: Session = Depends(get_db)):
+    setting = db.get(PlatformSetting, "support_whatsapp_number")
+    number = setting.value if setting and setting.value else None
+    return {"configured": number is not None, "whatsapp_number": number}
+
+
+@router.put("/admin/support/contact")
+def update_admin_support_contact(payload: SupportContactUpdate,
+        admin: SuperAdminProfile, db: Session = Depends(get_db)):
+    setting = db.scalar(select(PlatformSetting).where(
+        PlatformSetting.key == "support_whatsapp_number").with_for_update())
+    old_number = setting.value if setting else None
+    if payload.whatsapp_number is None:
+        if setting is not None:
+            db.delete(setting)
+    elif setting is None:
+        db.add(PlatformSetting(key="support_whatsapp_number",
+            value=payload.whatsapp_number, updated_by=admin.id))
+    else:
+        setting.value = payload.whatsapp_number
+        setting.updated_by = admin.id
+        setting.updated_at = datetime.now(timezone.utc)
+    db.add(AdminAuditLog(actor_id=admin.id, action="platform.support_whatsapp.updated",
+        target_id="support_whatsapp_number",
+        justification="Configuration du contact d’assistance WhatsApp.",
+        old_value={"whatsapp_number": old_number} if old_number else None,
+        new_value={"whatsapp_number": payload.whatsapp_number} if payload.whatsapp_number else None))
+    db.commit()
+    return {"configured": payload.whatsapp_number is not None,
+        "whatsapp_number": payload.whatsapp_number}
+
+
+def _paydunya_credentials_configured(cfg) -> bool:
+    return all((_secret_is_set(cfg.paydunya_master_key),
+                _secret_is_set(cfg.paydunya_private_key),
+                _secret_is_set(cfg.paydunya_token),
+                cfg.paydunya_mode == "test", cfg.paydunya_currency == "XOF"))
+
+
+@router.get("/admin/payment-provider")
+def admin_payment_provider(admin: AdminProfile, db: Session = Depends(get_db)):
+    """Expose safe operational status only; provider secrets never leave the backend."""
+    row = db.get(PaymentProviderSetting, 1)
+    enabled = row.enabled if row is not None else True
+    provider = row.provider if row is not None else "paydunya"
+    try:
+        cfg = settings()
+        configured = _paydunya_credentials_configured(cfg)
+    except ValidationError:
+        cfg = None
+        configured = False
+    payment_counts = {status.value: 0 for status in PaymentStatus}
+    for status, count in db.execute(select(
+            SubscriptionPayment.status, func.count(SubscriptionPayment.id))
+            .where(SubscriptionPayment.payment_method == "paydunya")
+            .group_by(SubscriptionPayment.status)).all():
+        payment_counts[status.value] = count
+    last_verified_at = db.scalar(select(func.max(AdminAuditLog.created_at)).where(
+        AdminAuditLog.action == "payment.paydunya_verified"))
+    last_authenticated_ipn_at = db.scalar(select(func.max(AdminAuditLog.created_at)).where(
+        AdminAuditLog.action == "payment.paydunya_ipn_received"))
+    return {
+        "provider": provider,
+        "active_provider": provider if enabled else None,
+        "enabled_for_new_payments": enabled,
+        "environment": "sandbox",
+        "currency": "XOF",
+        "credentials_configured": configured,
+        "live_mode_supported": False,
+        "live_mode_enabled": False,
+        "live_credentials_configured": False,
+        "live_mode_block_reason": "Le backend ne prend en charge que le Sandbox dans cette version.",
+        "callback_configuration": {
+            "ipn_https_configured": _https_url_is_configured(
+                cfg.paydunya_callback_url if cfg else None),
+            "return_https_configured": _https_url_is_configured(
+                cfg.paydunya_return_url if cfg else None),
+            "cancel_https_configured": _https_url_is_configured(
+                cfg.paydunya_cancel_url if cfg else None),
+            "public_reachability_verified": False,
+        },
+        "payment_counts": {"total": sum(payment_counts.values()), **payment_counts},
+        "last_verified_payment_at": last_verified_at,
+        "last_authenticated_ipn_at": last_authenticated_ipn_at,
+        "connection_status": "not_checked" if configured else "configuration_missing_or_invalid",
+        "last_checked_at": None,
+        "configuration_source": "secrets de l’environnement serveur; modification hors interface admin",
+        "payment_methods_status": "provider_managed_unverified",
+        "payment_methods_message": "Les moyens de paiement réellement disponibles dépendent du compte marchand et s’affichent dans le checkout PayDunya; aucune méthode n’a été vérifiée auprès du fournisseur dans cette console.",
+        "legacy_providers": [{"provider": "yengapay", "new_payments_enabled": False,
+                              "purpose": "historique et rapprochement uniquement"}],
+        "updated_at": row.updated_at if row is not None else None,
+        "updated_by": str(row.updated_by) if row and row.updated_by else None,
+    }
+
+
+@router.put("/admin/payment-provider")
+def update_admin_payment_provider(payload: PaymentProviderSettingUpdate,
+        admin: SuperAdminProfile, db: Session = Depends(get_db)):
+    if payload.enabled:
+        try:
+            cfg = settings()
+        except ValidationError as exc:
+            raise HTTPException(409, {"code": "payment_provider_not_configured",
+                "message": "PayDunya Sandbox n’est pas configuré côté serveur; aucune activation n’a été enregistrée."}) from exc
+        if not _paydunya_credentials_configured(cfg):
+            raise HTTPException(409, {"code": "payment_provider_not_configured",
+                "message": "PayDunya Sandbox ou la devise XOF n’est pas configuré côté serveur; aucune activation n’a été enregistrée."})
+    row = db.scalar(select(PaymentProviderSetting).where(
+        PaymentProviderSetting.id == 1).with_for_update())
+    old_enabled = row.enabled if row is not None else True
+    if row is None:
+        row = PaymentProviderSetting(id=1, provider="paydunya", enabled=payload.enabled,
+                                     updated_by=admin.id)
+        db.add(row)
+    else:
+        row.enabled = payload.enabled
+        row.updated_by = admin.id
+        row.updated_at = datetime.now(timezone.utc)
+    db.add(AdminAuditLog(actor_id=admin.id,
+        action="payment_provider.new_payments_toggled", target_id="paydunya",
+        justification="Activation/désactivation du prestataire pour les nouvelles demandes uniquement.",
+        old_value={"enabled_for_new_payments": old_enabled},
+        new_value={"enabled_for_new_payments": payload.enabled,
+                   "environment": "sandbox"}))
+    db.commit()
+    db.refresh(row)
+    return admin_payment_provider(admin, db)
 
 
 @router.get("/subscription/plans")
@@ -194,8 +364,9 @@ def subscription_plans(db: Session = Depends(get_db)):
 
 
 @router.get("/subscription/me", response_model=SubscriptionMe)
-def subscription_me(profile: CurrentProfile, db: Session = Depends(get_db)):
-    state = state_for_user(profile.id, db)
+def subscription_me(profile: CurrentProfile, workspace: ActiveWorkspace, db: Session = Depends(get_db)):
+    require_workspace_permission(workspace, "subscriptions.read")
+    state = state_for_workspace(workspace.id, db)
     feature_access = [{"id": feature_id, **details,
         "plan_entitled": bool(state.plan.features.get(feature_id, False))}
         for feature_id, details in FEATURE_REGISTRY.items()]
@@ -204,24 +375,32 @@ def subscription_me(profile: CurrentProfile, db: Session = Depends(get_db)):
             "grace_days": state.grace_days,
             "available_features": state.available_features,
             "feature_access": feature_access,
-            "quota_usage": quota_usage(profile, db, state)}
+            "quota_usage": quota_usage(profile, db, state, workspace.id)}
 
 
 @router.post("/subscription/payment-requests", status_code=201)
 def create_subscription_payment_request(payload: SubscriptionPaymentRequest,
-        profile: CurrentProfile, db: Session = Depends(get_db)):
-    locked_id = db.scalar(select(Profile.id).where(Profile.id == profile.id).with_for_update())
-    if locked_id is None:
+        profile: CurrentProfile, workspace: ActiveWorkspace, db: Session = Depends(get_db)):
+    if not workspace.is_owner:
+        raise HTTPException(403, {"code": "workspace_owner_required",
+            "message": "Seul le propriétaire peut gérer l’abonnement de cet espace."})
+    locked_profile_id = db.scalar(select(Profile.id).where(Profile.id == profile.id).with_for_update())
+    locked_workspace_id = db.scalar(select(Workspace.id).where(Workspace.id == workspace.id).with_for_update())
+    if locked_profile_id is None or locked_workspace_id is None:
         raise HTTPException(404, "Compte introuvable.")
+    row = db.scalar(select(SubscriptionPlan).where(
+        SubscriptionPlan.code == payload.plan_code).with_for_update())
     plan = effective_plan(payload.plan_code, db)
-    row = db.get(SubscriptionPlan, payload.plan_code)
-    if plan is None or (row is not None and not row.active):
+    if plan is None or not plan_is_purchasable(row):
         raise HTTPException(404, "Formule indisponible.")
-    state = state_for_user(profile.id, db)
+    state = state_for_workspace(workspace.id, db)
     if state.status in ("active", "grace_period") and state.plan.code != payload.plan_code:
         raise HTTPException(409, {"code": "plan_change_policy_unconfigured",
             "message": "Les règles de changement de formule en cours d’abonnement ne sont pas encore définies."})
-    expected = plan.monthly_price * payload.months
+    try:
+        expected = price_for_duration(plan, payload.months)
+    except ValueError as exc:
+        raise HTTPException(422, "La durée doit correspondre à une période complète de la formule.") from exc
     if payload.amount != expected:
         raise HTTPException(422, {"code": "payment_amount_mismatch",
             "message": f"Le montant attendu pour cette formule et cette durée est {expected} FCFA."})
@@ -229,9 +408,12 @@ def create_subscription_payment_request(payload: SubscriptionPaymentRequest,
             SubscriptionPayment.reference == payload.reference)):
         raise HTTPException(409, {"code": "payment_reference_exists",
             "message": "Cette référence de paiement a déjà été déclarée."})
-    payment = SubscriptionPayment(user_id=profile.id, amount=payload.amount,
+    payment = SubscriptionPayment(user_id=profile.id, workspace_id=workspace.id,
+        created_by=profile.id, amount=payload.amount,
         payment_method=payload.payment_method, reference=payload.reference,
-        plan_code=payload.plan_code, months=payload.months, status=PaymentStatus.pending)
+        plan_code=payload.plan_code, months=payload.months,
+        unit_price=expected // (payload.months // plan.period_months),
+        plan_snapshot=plan_snapshot(plan), status=PaymentStatus.pending)
     db.add(payment)
     try:
         db.commit()
@@ -246,10 +428,12 @@ def create_subscription_payment_request(payload: SubscriptionPaymentRequest,
 
 
 @router.get("/subscription/payments/me")
-def my_subscription_payments(profile: CurrentProfile, db: Session = Depends(get_db), limit: int = 50):
+def my_subscription_payments(profile: CurrentProfile, workspace: ActiveWorkspace,
+                              db: Session = Depends(get_db), limit: int = 50):
+    require_workspace_permission(workspace, "subscriptions.read")
     limit = max(1, min(limit, 100))
     rows = db.scalars(select(SubscriptionPayment).where(
-        SubscriptionPayment.user_id == profile.id)
+        SubscriptionPayment.workspace_id == workspace.id)
         .order_by(SubscriptionPayment.created_at.desc()).limit(limit)).all()
     return [{"id": str(row.id), "reference": row.reference, "amount": row.amount,
         "payment_method": row.payment_method, "plan_code": row.plan_code,
@@ -277,24 +461,108 @@ def list_users(admin: AdminProfile, db: Session = Depends(get_db), limit: int = 
              "created_at": row.created_at} for row in rows]
 
 
-@router.get("/admin/payments")
-def list_subscription_payments(admin: AdminProfile, db: Session = Depends(get_db), limit: int = 100):
+@router.get("/admin/workspaces")
+def list_workspaces_admin(admin: AdminProfile, db: Session = Depends(get_db), limit: int = 200):
     limit = max(1, min(limit, 500))
-    rows = db.execute(select(SubscriptionPayment, Profile)
+    rows = db.scalars(select(Workspace).order_by(Workspace.created_at.desc()).limit(limit)).all()
+    result = []
+    now = datetime.now(timezone.utc)
+    for workspace in rows:
+        state = state_for_workspace(workspace.id, db)
+        owner = db.get(Profile, workspace.owner_user_id)
+        active_members = db.scalar(select(func.count()).select_from(WorkspaceMember).where(
+            WorkspaceMember.workspace_id == workspace.id,
+            WorkspaceMember.status == "active")) or 0
+        pending_invitations = db.scalar(select(func.count()).select_from(WorkspaceInvitation).where(
+            WorkspaceInvitation.workspace_id == workspace.id,
+            WorkspaceInvitation.status == "pending",
+            WorkspaceInvitation.expires_at > now)) or 0
+        result.append({"id": str(workspace.id), "name": workspace.name,
+            "type": workspace.workspace_type, "owner_user_id": str(workspace.owner_user_id),
+            "owner_name": owner.full_name if owner else None,
+            "owner_phone": owner.phone_number if owner else None,
+            "active_members": active_members, "pending_invitations": pending_invitations,
+            "plan_code": state.plan.code, "subscription_status": state.status,
+            "max_members": state.plan.max_members,
+            "owner_counts_toward_member_limit": state.plan.owner_counts_toward_member_limit})
+    return result
+
+
+@router.get("/admin/payments")
+def list_subscription_payments(admin: AdminProfile, db: Session = Depends(get_db),
+        limit: int = Query(default=100, ge=1, le=500), offset: int = Query(default=0, ge=0),
+        status: PaymentStatus | None = None,
+        payment_method: str | None = Query(default=None, max_length=32),
+        reference: str | None = Query(default=None, max_length=120),
+        workspace_id: uuid.UUID | None = None,
+        created_from: datetime | None = None, created_to: datetime | None = None):
+    if created_from and created_to and created_from > created_to:
+        raise HTTPException(422, "created_from doit précéder created_to.")
+    statement = (select(SubscriptionPayment, Profile, Workspace)
         .join(Profile, Profile.id == SubscriptionPayment.user_id)
-        .order_by(SubscriptionPayment.created_at.desc())
-        .limit(limit)).all()
+        .outerjoin(Workspace, Workspace.id == SubscriptionPayment.workspace_id))
+    if status is not None:
+        statement = statement.where(SubscriptionPayment.status == status)
+    if payment_method:
+        statement = statement.where(SubscriptionPayment.payment_method == payment_method.strip().lower())
+    if reference and reference.strip():
+        statement = statement.where(SubscriptionPayment.reference.ilike(f"%{reference.strip()}%"))
+    if workspace_id is not None:
+        statement = statement.where(SubscriptionPayment.workspace_id == workspace_id)
+    if created_from is not None:
+        statement = statement.where(SubscriptionPayment.created_at >= created_from)
+    if created_to is not None:
+        statement = statement.where(SubscriptionPayment.created_at <= created_to)
+    rows = db.execute(statement.order_by(SubscriptionPayment.created_at.desc())
+        .offset(offset).limit(limit)).all()
     return [{"id": str(payment.id), "user_id": str(user.id),
         "full_name": user.full_name, "phone_number": user.phone_number,
+        "workspace_id": str(workspace.id) if workspace else None,
+        "workspace_name": workspace.name if workspace else None,
         "amount": payment.amount, "payment_method": payment.payment_method,
         "reference": payment.reference, "plan_code": payment.plan_code,
         "months": payment.months, "status": payment.status.value,
-        "created_at": payment.created_at} for payment, user in rows]
+        "created_at": payment.created_at} for payment, user, workspace in rows]
+
+
+@router.get("/admin/payments/{payment_id}")
+def subscription_payment_detail(payment_id: uuid.UUID, admin: AdminProfile,
+                                db: Session = Depends(get_db)):
+    row = db.execute(select(SubscriptionPayment, Profile, Workspace)
+        .join(Profile, Profile.id == SubscriptionPayment.user_id)
+        .outerjoin(Workspace, Workspace.id == SubscriptionPayment.workspace_id)
+        .where(SubscriptionPayment.id == payment_id)).first()
+    if row is None:
+        raise HTTPException(404, "Transaction introuvable.")
+    payment, user, workspace = row
+    audit_events = db.scalars(select(AdminAuditLog)
+        .where(AdminAuditLog.target_id == str(payment.id))
+        .order_by(AdminAuditLog.created_at.desc()).limit(100)).all()
+    return {
+        "id": str(payment.id), "reference": payment.reference,
+        "provider_transaction_id": payment.provider_payment_id,
+        "payment_method": payment.payment_method, "status": payment.status.value,
+        "amount": payment.amount, "currency": "XOF", "months": payment.months,
+        "plan_code": payment.plan_code, "plan_snapshot": payment.plan_snapshot,
+        "created_at": payment.created_at,
+        "subscription_id": str(payment.subscription_id) if payment.subscription_id else None,
+        "verified_by": str(payment.verified_by) if payment.verified_by else None,
+        "customer": {"id": str(user.id), "name": user.full_name,
+                     "phone_number": user.phone_number},
+        "workspace": ({"id": str(workspace.id), "name": workspace.name}
+                      if workspace else None),
+        "audit_events": [{"action": event.action,
+            "actor_id": str(event.actor_id) if event.actor_id else None,
+            "justification": event.justification, "created_at": event.created_at}
+            for event in audit_events],
+        "ipn_event_history_complete": False,
+    }
 
 
 @router.get("/admin/plans", response_model=list[PlanRead])
 def list_plans(admin: AdminProfile, db: Session = Depends(get_db)):
-    return sorted(plan_catalog(db), key=lambda plan: plan["monthly_price"])
+    return sorted(plan_catalog(db, include_archived=True),
+        key=lambda plan: (plan["sort_order"], plan["monthly_price"], plan["code"]))
 
 
 @router.get("/admin/feature-registry")
@@ -309,28 +577,113 @@ def admin_subscription_settings(admin: AdminProfile):
         "default_days": 7}
 
 
-@router.put("/admin/plans/{code}", response_model=PlanRead)
-def update_plan(code: str, payload: PlanUpsert, admin: AdminProfile, db: Session = Depends(get_db)):
-    if code not in DEFAULT_PLANS:
-        raise HTTPException(404, "Formule inconnue.")
+def _freeze_existing_terms(code: str, db: Session, now: datetime) -> None:
+    """Freeze entitlements for existing active subscriptions and pending quotes."""
+    row = db.get(SubscriptionPlan, code)
+    current = effective_plan(code, db)
+    if current is None:
+        return
+    snapshot = plan_snapshot(current)
+    active = db.scalars(select(Subscription).where(
+        Subscription.plan_code == code,
+        Subscription.status == SubscriptionStatus.active,
+        Subscription.started_at <= now,
+        Subscription.expires_at > now,
+        Subscription.plan_snapshot.is_(None)).with_for_update()).all()
+    for sub in active:
+        sub.plan_snapshot = snapshot
+    pending = db.scalars(select(SubscriptionPayment).where(
+        SubscriptionPayment.plan_code == code,
+        SubscriptionPayment.status == PaymentStatus.pending,
+        SubscriptionPayment.plan_snapshot.is_(None)).with_for_update()).all()
+    for payment in pending:
+        periods = max(1, payment.months // current.period_months)
+        payment.plan_snapshot = snapshot
+        if payment.months % current.period_months == 0 and payment.amount % periods == 0:
+            payment.unit_price = payment.amount // periods
+        else:
+            payment.unit_price = effective_price(current, now)
+
+
+@router.post("/admin/plans", response_model=PlanRead, status_code=201)
+def create_plan(payload: PlanCreate, admin: AdminProfile, db: Session = Depends(get_db)):
+    if ({"max_members", "owner_counts_toward_member_limit"} & payload.model_fields_set
+            and admin.role is not Role.super_admin):
+        raise HTTPException(403, {"code": "super_admin_required",
+            "message": "Seul le Super Administrateur peut modifier les quotas globaux de membres."})
+    if db.get(SubscriptionPlan, payload.code) is not None:
+        raise HTTPException(409, {"code": "plan_code_exists", "message": "Ce code de formule existe déjà."})
     unknown_features = set(payload.features) - set(FEATURE_REGISTRY)
     if unknown_features:
         raise HTTPException(422, {"code": "unknown_feature",
             "message": "La formule contient un identifiant de fonctionnalité inconnu."})
     normalized_payload = payload.model_dump()
-    normalized_payload["features"] = {**DEFAULT_PLANS[code].features, **payload.features}
+    code = normalized_payload.pop("code")
+    archived = normalized_payload.pop("archived")
+    normalized_payload["features"] = dict(payload.features)
+    normalized_payload["archived_at"] = datetime.now(timezone.utc) if archived else None
+    if archived:
+        normalized_payload["active"] = False
+    row = SubscriptionPlan(code=code, **normalized_payload)
+    db.add(row)
+    db.add(AdminAuditLog(actor_id=admin.id, action="plan.created", target_id=code,
+        justification="Création de formule via GLUCK ONE ADMIN",
+        old_value=None, new_value=payload.model_dump(mode="json")))
+    db.commit()
+    db.refresh(row)
+    return next(item for item in plan_catalog(db, include_archived=True)
+        if item["code"] == code)
+
+
+@router.put("/admin/plans/{code}", response_model=PlanRead)
+def update_plan(code: str, payload: PlanUpsert, admin: AdminProfile, db: Session = Depends(get_db)):
+    if ({"max_members", "owner_counts_toward_member_limit"} & payload.model_fields_set
+            and admin.role is not Role.super_admin):
+        raise HTTPException(403, {"code": "super_admin_required",
+            "message": "Seul le Super Administrateur peut modifier les quotas globaux de membres."})
+    existing = db.scalar(select(SubscriptionPlan).where(
+        SubscriptionPlan.code == code).with_for_update())
+    if existing is None and code not in DEFAULT_PLANS:
+        raise HTTPException(404, "Formule inconnue.")
+    unknown_features = set(payload.features) - set(FEATURE_REGISTRY)
+    if unknown_features:
+        raise HTTPException(422, {"code": "unknown_feature",
+            "message": "La formule contient un identifiant de fonctionnalité inconnu."})
+    old_plan = effective_plan(code, db)
+    old_value = ({**plan_snapshot(old_plan),
+        "active": existing.active if existing is not None else True}
+        if old_plan else None)
+    now = datetime.now(timezone.utc)
+    _freeze_existing_terms(code, db, now)
     row = db.get(SubscriptionPlan, code)
+    normalized_payload = payload.model_dump(exclude={"archived"})
+    if existing is not None:
+        # Preserve seat policy when an older console posts a plan payload that
+        # predates these optional fields. Explicit nulls still clear it.
+        for key in ("max_members", "owner_counts_toward_member_limit"):
+            if key not in payload.model_fields_set:
+                normalized_payload.pop(key, None)
+    base_features = DEFAULT_PLANS[code].features if code in DEFAULT_PLANS else {}
+    normalized_payload["features"] = {**base_features, **payload.features}
+    normalized_payload["archived_at"] = now if payload.archived else None
+    if payload.archived:
+        normalized_payload["active"] = False
     if row is None:
         row = SubscriptionPlan(code=code, **normalized_payload)
         db.add(row)
     else:
         for key, value in normalized_payload.items():
             setattr(row, key, value)
-    db.add(AdminAuditLog(actor_id=admin.id, action="plan.updated", target_id=code,
-        justification="Mise à jour de formule via GLUCK ONE ADMIN"))
+    seat_changed = bool({"max_members", "owner_counts_toward_member_limit"} & payload.model_fields_set)
+    db.add(AdminAuditLog(actor_id=admin.id,
+        action="plan.member_quota.updated" if seat_changed else "plan.updated", target_id=code,
+        justification="Mise à jour du quota global de membres via GLUCK ONE ADMIN"
+            if seat_changed else "Mise à jour de formule via GLUCK ONE ADMIN",
+        old_value=old_value, new_value=payload.model_dump(mode="json")))
     db.commit()
     db.refresh(row)
-    return row
+    return next(item for item in plan_catalog(db, include_archived=True)
+        if item["code"] == code)
 
 
 def add_months(value: datetime, months: int) -> datetime:
@@ -341,11 +694,9 @@ def add_months(value: datetime, months: int) -> datetime:
     return value.replace(year=year, month=month, day=day)
 
 
-def _subscription_start(user_id: uuid.UUID, db: Session, now: datetime) -> datetime:
-    locked_id = db.scalar(select(Profile.id).where(Profile.id == user_id).with_for_update())
-    if locked_id is None:
-        raise HTTPException(404, "Compte introuvable.")
-    previous = db.scalar(select(Subscription).where(Subscription.user_id == user_id,
+def _subscription_start(user_id: uuid.UUID, db: Session, now: datetime, workspace_id=None) -> datetime:
+    scope = Subscription.workspace_id == workspace_id if workspace_id else Subscription.user_id == user_id
+    previous = db.scalar(select(Subscription).where(scope,
         Subscription.status == SubscriptionStatus.active,
         Subscription.started_at <= now).order_by(Subscription.expires_at.desc()).limit(1))
     return previous.expires_at if previous and previous.expires_at > now else now
@@ -354,6 +705,24 @@ def _subscription_start(user_id: uuid.UUID, db: Session, now: datetime) -> datet
 @router.post("/admin/payments/{payment_id}/approve")
 def approve_subscription_payment(payment_id: uuid.UUID, payload: AdminPaymentDecision,
         admin: AdminProfile, db: Session = Depends(get_db)):
+    # Workspace payment requests and approvals lock Profile -> Workspace -> Plan.
+    # This common order serializes workspace quota/contract changes without a cycle.
+    payment_owner = db.scalar(select(SubscriptionPayment.user_id).where(
+        SubscriptionPayment.id == payment_id))
+    if payment_owner is None:
+        raise HTTPException(404, "Demande de paiement introuvable.")
+    db.scalar(select(Profile.id).where(Profile.id == payment_owner).with_for_update())
+    payment_workspace_id = db.scalar(select(SubscriptionPayment.workspace_id).where(
+        SubscriptionPayment.id == payment_id))
+    if payment_workspace_id is not None and db.scalar(select(Workspace.id).where(
+            Workspace.id == payment_workspace_id).with_for_update()) is None:
+        raise HTTPException(404, "Espace de travail introuvable.")
+    payment_plan_code = db.scalar(select(SubscriptionPayment.plan_code).where(
+        SubscriptionPayment.id == payment_id))
+    plan_row = None
+    if payment_plan_code:
+        plan_row = db.scalar(select(SubscriptionPlan).where(
+            SubscriptionPlan.code == payment_plan_code).with_for_update())
     payment = db.scalar(select(SubscriptionPayment).where(
         SubscriptionPayment.id == payment_id).with_for_update())
     if payment is None:
@@ -367,29 +736,45 @@ def approve_subscription_payment(payment_id: uuid.UUID, payload: AdminPaymentDec
     if not payment.plan_code:
         raise HTTPException(409, "La demande ne contient pas de formule.")
     plan = effective_plan(payment.plan_code, db)
-    plan_row = db.get(SubscriptionPlan, payment.plan_code)
-    if plan is None or (plan_row is not None and not plan_row.active):
+    if plan is None or (payment.plan_snapshot is None
+            and not plan_is_purchasable(plan_row)):
         raise HTTPException(409, "La formule de la demande n’existe plus.")
-    if payment.amount != plan.monthly_price * payment.months:
+    quoted_plan = (plan_snapshot(plan) if payment.plan_snapshot is None
+                   else payment.plan_snapshot)
+    quoted = payment.unit_price
+    if quoted is None:
+        snapshot_plan = plan
+        if payment.plan_snapshot is not None:
+            from app.plans import plan_from_snapshot
+            snapshot_plan = plan_from_snapshot(payment.plan_snapshot)
+        try:
+            quoted = price_for_duration(snapshot_plan, payment.months)
+        except ValueError as exc:
+            raise HTTPException(409, "La durée enregistrée ne correspond plus à la période de la formule.") from exc
+    period_months = int(quoted_plan.get("period_months", 1))
+    if payment.months % period_months or payment.amount != quoted * (payment.months // period_months):
         raise HTTPException(409, {"code": "payment_amount_mismatch",
-            "message": "Le montant enregistré ne correspond plus au tarif actuel de la formule."})
+            "message": "Le montant enregistré ne correspond pas au tarif convenu au moment de la demande."})
     now = datetime.now(timezone.utc)
-    start = _subscription_start(payment.user_id, db, now)
-    state = state_for_user(payment.user_id, db)
+    start = _subscription_start(payment.user_id, db, now, payment.workspace_id)
+    state = (state_for_workspace(payment.workspace_id, db) if payment.workspace_id
+             else state_for_user(payment.user_id, db))
     if state.status in ("active", "grace_period") and state.plan.code != payment.plan_code:
         raise HTTPException(409, {"code": "plan_change_policy_unconfigured",
             "message": "Les règles de changement de formule doivent être approuvées avant cette validation."})
     expires = add_months(start, payment.months)
-    subscription = Subscription(user_id=payment.user_id, plan_code=payment.plan_code,
+    subscription = Subscription(user_id=payment.user_id, workspace_id=payment.workspace_id,
+        created_by=payment.user_id, plan_code=payment.plan_code,
         status=SubscriptionStatus.active, started_at=start, expires_at=expires,
-        grace_days=settings().subscription_grace_days)
+        grace_days=settings().subscription_grace_days, plan_snapshot=quoted_plan)
     db.add(subscription)
     db.flush()
     payment.subscription_id = subscription.id
     payment.status = PaymentStatus.verified
     payment.verified_by = admin.id
     db.add(AdminAuditLog(actor_id=admin.id, action="subscription.payment_approved",
-        target_id=str(payment.id), justification=payload.justification.strip()))
+        workspace_id=payment.workspace_id, target_id=str(payment.id),
+        justification=payload.justification.strip()))
     db.commit()
     return {"payment_id": str(payment.id), "subscription_id": str(subscription.id),
         "status": payment.status.value, "started_at": start, "expires_at": expires}
@@ -408,7 +793,8 @@ def reject_subscription_payment(payment_id: uuid.UUID, payload: AdminPaymentDeci
     payment.status = PaymentStatus.rejected
     payment.verified_by = admin.id
     db.add(AdminAuditLog(actor_id=admin.id, action="subscription.payment_rejected",
-        target_id=str(payment.id), justification=payload.justification.strip()))
+        workspace_id=payment.workspace_id, target_id=str(payment.id),
+        justification=payload.justification.strip()))
     db.commit()
     return {"payment_id": str(payment.id), "status": payment.status.value}
 
@@ -417,7 +803,16 @@ def reject_subscription_payment(payment_id: uuid.UUID, payload: AdminPaymentDeci
 def activate_subscription(payload: AdminActivation, admin: AdminProfile,
                           db: Session = Depends(get_db)):
     user = db.get(Profile, payload.user_id)
-    plan = db.get(SubscriptionPlan, payload.plan_code)
+    if user is None:
+        raise HTTPException(404, "Compte ou formule active introuvable.")
+    db.scalar(select(Profile.id).where(Profile.id == user.id).with_for_update())
+    workspace = (db.get(Workspace, payload.workspace_id) if payload.workspace_id
+                 else ensure_personal_workspace(user.id, user.full_name or "", db))
+    if workspace is None or workspace.owner_user_id != user.id:
+        raise HTTPException(404, "Espace de l’entreprise introuvable pour ce propriétaire.")
+    db.scalar(select(Workspace.id).where(Workspace.id == workspace.id).with_for_update())
+    plan = db.scalar(select(SubscriptionPlan).where(
+        SubscriptionPlan.code == payload.plan_code).with_for_update())
     if plan is None and payload.plan_code in DEFAULT_PLANS:
         from app.plans import DEFAULT_PLANS
         source = DEFAULT_PLANS[payload.plan_code]
@@ -425,33 +820,45 @@ def activate_subscription(payload: AdminActivation, admin: AdminProfile,
             monthly_price=source.monthly_price, max_products=source.max_products,
             max_operations_month=source.max_operations_month,
             max_open_credits=source.max_open_credits, history_days=source.history_days,
-            voice_minutes=source.voice_minutes, features=source.features, active=True)
+            voice_minutes=source.voice_minutes, max_members=source.max_members,
+            owner_counts_toward_member_limit=source.owner_counts_toward_member_limit,
+            features=source.features, active=True)
         db.add(plan)
         db.flush()
-    if user is None or plan is None or not plan.active:
+    if user is None or plan is None or not plan_is_purchasable(plan):
         raise HTTPException(404, "Compte ou formule active introuvable.")
-    if payload.payment_amount < plan.monthly_price * payload.months:
+    try:
+        expected_amount = price_for_duration(effective_plan(plan.code, db), payload.months)
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(422, "La durée ne correspond pas à la période de facturation.") from exc
+    if payload.payment_amount < expected_amount:
         raise HTTPException(422, "Le paiement enregistré est inférieur au tarif de la formule.")
     if db.scalar(select(SubscriptionPayment).where(SubscriptionPayment.reference == payload.reference)):
         raise HTTPException(409, "Cette référence de paiement existe déjà.")
     now = datetime.now(timezone.utc)
     db.scalar(select(Profile.id).where(Profile.id == user.id).with_for_update())
-    previous = db.scalar(select(Subscription).where(Subscription.user_id == user.id,
+    previous = db.scalar(select(Subscription).where(Subscription.workspace_id == workspace.id,
         Subscription.status == SubscriptionStatus.active,
         Subscription.started_at <= now).order_by(Subscription.expires_at.desc()).limit(1))
     start = previous.expires_at if previous and previous.expires_at > now else now
     expiry = add_months(start, payload.months)
-    subscription = Subscription(user_id=user.id, plan_code=plan.code,
+    subscription = Subscription(user_id=user.id, workspace_id=workspace.id,
+        created_by=admin.id, plan_code=plan.code,
         status=SubscriptionStatus.active, started_at=start, expires_at=expiry,
-        grace_days=settings().subscription_grace_days)
+        grace_days=settings().subscription_grace_days,
+        plan_snapshot=plan_snapshot(effective_plan(plan.code, db)))
     db.add(subscription)
     db.flush()
-    payment = SubscriptionPayment(user_id=user.id, subscription_id=subscription.id,
+    payment = SubscriptionPayment(user_id=user.id, workspace_id=workspace.id,
+        created_by=admin.id, subscription_id=subscription.id,
         amount=payload.payment_amount, payment_method=payload.payment_method,
         reference=payload.reference, plan_code=plan.code, months=payload.months,
+        unit_price=expected_amount // (payload.months // plan.period_months),
+        plan_snapshot=plan_snapshot(effective_plan(plan.code, db)),
         status=PaymentStatus.verified, verified_by=admin.id)
     db.add(payment)
-    db.add(AdminAuditLog(actor_id=admin.id, action="subscription.activated",
+    db.add(AdminAuditLog(actor_id=admin.id, workspace_id=workspace.id,
+        action="subscription.activated",
         target_id=str(user.id), justification=payload.justification.strip()))
     db.commit()
     return {"subscription_id": str(subscription.id), "plan": plan.code,

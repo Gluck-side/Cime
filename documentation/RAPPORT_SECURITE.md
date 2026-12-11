@@ -46,3 +46,60 @@ Consulter `AUDIT_SECURITE_APPROFONDI.md` pour les preuves, les niveaux et les co
 - Les sommes de source avant corrections sont conservées dans `backups/final_audit_20261102/MANIFEST_AVANT_CORRECTIONS.csv`.
 
 **Décision : NON VALIDÉ pour données réelles ou lancement public.** Les corrections de code ne remplacent pas la configuration et les vérifications d’infrastructure indiquées dans `INTERVENTIONS_HUMAINES.md`.
+
+## Reprise stabilisation — contrôle local du 3 novembre 2026
+
+- Aucun motif de secret n'a été trouvé dans le scan regex local des fichiers sources, configurations d'exemple, tests et documents modifiés/nouveaux (aucune valeur de secret n'est reproduite). `.env` est ignoré par Git et n'a pas été lu. Gitleaks n'est pas installé dans l'environnement courant; le résultat n'est donc pas un scan Gitleaks de l'historique complet.
+- Les tests backend locaux passent : 133/133. Cela ne valide pas l'isolation sur Supabase RLS/PostgreSQL hébergé.
+- Risque préproduction confirmé à traiter : le webhook YengaPay vérifie sa signature et sa référence, mais l'implémentation actuelle ne fait pas de vérification serveur de l'état final auprès du fournisseur et son intention reste liée au profil utilisateur plutôt qu'au workspace. Aucun paiement n'a été exécuté.
+- Android APK Debug compilé, mais non installé sur appareil; la signature Debug n'est pas une signature de distribution.
+- Aucun workflow GitHub n'a été exécuté pendant cette reprise. Aucun déploiement ni changement distant n'a eu lieu.
+
+## Mise à jour PayDunya et audit des dépendances — 3 novembre 2026
+
+- Les clés PayDunya sont déclarées `SecretStr` côté FastAPI, absentes des clients Flutter/React et non présentes dans l'environnement de travail contrôlé. `.env.example` ne contient que des valeurs vides. Aucun secret n'est reproduit dans ce rapport.
+- Le code d'intégration limite l'API et l'URL checkout à l'environnement Sandbox. La route de nouvelles intentions est bloquée si `APP_ENV=production`. La redirection cliente ne valide pas un abonnement; l'IPN est vérifié par SHA-512, puis le serveur demande confirmation à PayDunya et compare token, référence, workspace, plan, durée, devise déclarée et montant avant activation. Les répétitions sont verrouillées et idempotentes.
+- Le scan `pip-audit --local` de l'environnement après correction rapporte **aucune vulnérabilité connue**; l'environnement précédent exposait des avis concernant Starlette 0.52.1 et pytest 8.4.2. Le manifeste a supprimé la borne Starlette `<1` et élevé pytest au correctif minimal connu. L'audit pip du manifeste n'a pas pu être achevé localement; le run GitHub est requis pour validation indépendante.
+- Bandit (`-q -ll`) n'a émis aucun finding. Le scan source local ne remplace pas Gitleaks/historique; le workflow inclut Gitleaks mais aucun résultat GitHub réel n'est encore disponible.
+- Les tests synthétiques n'établissent pas la configuration du marchand, la signature IPN d'un événement réel, les opérateurs ou XOF effectifs, ni le comportement de l'infrastructure HTTPS. Aucun paiement Sandbox/réel n'a eu lieu.
+- Risques ouverts : staging PostgreSQL/Auth/RLS absent; révocation/sessions et isolation inter-workspace non éprouvées sur Supabase; secrets Sandbox à installer dans un coffre; endpoint IPN sans URL publique HTTPS; aucun run CI distant sur le commit final.
+
+## Résultat du triage Gitleaks — 3 novembre 2026
+
+- Le premier scan GitHub a échoué. Le binaire officiel Gitleaks 8.30.1 a été exécuté localement sur une archive propre correspondant aux sources suivies. Les findings concernaient des noms de variables sans valeur dans deux exemples `.env.example` et une courte valeur de test PayDunya; ils ne contenaient pas de secret opérationnel. Les colonnes détectées correspondaient aux noms de variables.
+- Les exemples ont été remplacés par des chaînes clairement factices `replace_with_...`; la fixture utilise un sentinelle court. Le scan local après correction termine avec **aucune fuite**. Le digest SHA-256 du binaire utilisé correspond au digest publié par GitHub. Les fichiers temporaires de l'outil et son rapport redacted restent sous `codex_test_tmp`, ignoré par Git.
+- Aucun secret réel n'a été confirmé dans ces findings; aucune révocation n'est indiquée par ce contrôle. Le résultat doit encore être confirmé sur le nouveau run GitHub Actions après publication de la correction.
+
+## Mise à jour sécurité CI — 3 novembre 2026
+
+Le triage Gitleaks a été corrigé puis validé par deux exécutions GitHub Actions réussies sur `6ab7fd27e0af233ce27039f46c3f1bdeee0d94f4` : [run #8](https://github.com/Gluck-side/GLUCK-ONE/actions/runs/41690402085) et [run #9](https://github.com/Gluck-side/GLUCK-ONE/actions/runs/41690410678). Le job Gitleaks et les jobs Python/audit, Flutter et Admin sont verts sur les deux runs. Le premier échec demeure documenté comme finding non secret confirmé dans des exemples et une fixture, corrigé avant ces validations. Aucun paiement réel ni test de secrets de production n'a été réalisé; le contrôle CI ne constitue pas une certification de sécurité.
+
+Les contrôles RLS, Auth, isolation inter-workspaces, gestion des secrets de staging et restauration restent non vérifiés sur Supabase staging.
+
+## Réglage des paiements et vérification staging — 3 novembre 2026
+
+La nouvelle route admin expose uniquement le statut de présence des credentials PayDunya (booléen), le mode Sandbox, et des états explicites non vérifiés pour la connexion et les méthodes de paiement. Aucun secret n’est renvoyé ni stocké dans le frontend. La bascule PayDunya est autorisée serveur uniquement au rôle `super_admin`, historisée avec avant/après, et bloque les nouvelles factures si désactivée. Le endpoint de checkout vérifie ce réglage avant d’appeler le fournisseur; les webhooks et paiements passés ne sont pas affectés.
+
+Test automatisé : un utilisateur ordinaire ne peut pas administrer; `admin` ne peut pas modifier; `super_admin` peut modifier et l’action est journalisée. Des sentinelles de test dans l’environnement n’apparaissent pas dans la réponse JSON. La désactivation est testée avant tout appel fournisseur et ne crée aucune ligne de paiement.
+
+Le projet Supabase identifié comme staging est vide, mais ses advisors 0028/0029 sont toujours présents. L’auto-review a rejeté l’application de la migration de schéma et demande une confirmation directe pour cette DDL précise. Aucun changement distant n’a été appliqué. Les contrôles de RLS, Auth, isolation, rotation de secrets et backup/restore attendent ces migrations et des tests dédiés.
+
+
+## Supabase — vérification distante en lecture seule — 3 novembre 2026
+
+Projet actif PostgreSQL 17 visible mais non désigné staging : 0 table publique, 0 migration enregistrée; `auth.users` existe. Supabase confirme 0028/0029 : `public.rls_auto_enable()`, owner postgres, SECURITY DEFINER, search_path pg_catalog, EXECUTE accessible à anon/authenticated/service_role; trigger DDL `ensure_rls` actif pour les CREATE TABLE concernés. La fonction active RLS mais ne crée pas de policy. Migration locale de durcissement existante, non appliquée. Pas de test Auth, RLS, isolation, backup ou restauration sur staging.
+
+## Recontrôle staging après migrations — 4 novembre 2026
+
+Cette section remplace les informations contradictoires précédentes sur l’identité du projet et l’application des migrations. Le projet `GLUCK-ONE` / `ajdjswrdgcorthyedljo` est le staging désigné par la mission et répond `ACTIVE_HEALTHY`, PostgreSQL 17.11. Dix migrations métier sont inscrites dans le ledger distant; les versions distantes diffèrent des dix versions de fichiers locaux et doivent être alignées avec le CLI officiel.
+
+- 21/21 tables publiques ont RLS activé et forcé; 49 policies sont présentes.
+- `rls_auto_enable`: propriétaire `postgres`, `SECURITY DEFINER`, `search_path=pg_catalog`; EXECUTE effectif refusé à `anon`, `authenticated`, `service_role`. `ensure_rls` reste activé et s’exécute sur `CREATE TABLE`, `CREATE TABLE AS`, `SELECT INTO`.
+- `admin_audit_log`, `payment_provider_settings`, `platform_settings`, `subscription_plans` n’ont pas de policies RLS, mais n’accordent aucun privilège de table effectif aux rôles `anon`/`authenticated`. Elles sont donc inaccessibles aux clients par ces rôles. L’accès du backend staging direct à ces tables n’a pas été testé.
+- Les avis Security Advisor INFO sur ces quatre tables sont cohérents avec le mode serveur uniquement; aucun privilège client n’a été ajouté pour faire disparaître l’avis.
+- Performance Advisor : 35 FK sans index couvrant et 3 avertissements d’évaluation répétée des fonctions Auth dans RLS. Aucun index ni changement de policy n’a été appliqué; une migration nouvelle exige d’abord un ledger aligné.
+- Onze index sont signalés inutilisés. La base de staging est vide; ces compteurs ne constituent pas une preuve d’inutilité à long terme et ne justifient aucune suppression.
+- Aucun utilisateur `auth.users`, profil ou workspace de test n’existe. Un contrôle transactionnel antérieur sur `workspaces`/`products` a vérifié l’isolation owner/membre/utilisateur tiers puis annulé les fixtures; les autres tables et les sessions Auth ne sont pas couvertes.
+- La requête d’accès ne révèle aucun secret. PayDunya est activé dans la table de configuration, mais aucune preuve de credentials hébergés, de connexion ou de méthode de paiement n’existe.
+
+Le CLI officiel Supabase 3.0.0 a été utilisé via `npx` avec télémétrie désactivée. L’alignement n’a pas été exécuté : absence d’authentification CLI et de mot de passe DB dans l’environnement. Aucun accès de production, aucune modification de données, aucune restauration ni migration manuelle de l’historique.

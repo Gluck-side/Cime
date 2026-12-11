@@ -142,30 +142,85 @@ class SummaryRead(BaseModel):
 class PlanRead(BaseModel):
     code: str
     label: str
+    description: str = ""
     monthly_price: int
+    billing_period: str = "monthly"
+    period_months: int = 1
+    sort_order: int = 100
+    promo_price: int | None = None
+    promo_starts_at: datetime | None = None
+    promo_ends_at: datetime | None = None
+    archived: bool = False
     max_products: int
     max_operations_month: int
     max_open_credits: int
     history_days: int
     voice_minutes: int
+    max_members: int | None = None
+    owner_counts_toward_member_limit: bool | None = None
     features: dict[str, bool]
     active: bool = True
 
 
 class PlanUpsert(BaseModel):
     label: str = Field(min_length=2, max_length=60)
+    description: str = Field(default="", max_length=500)
     monthly_price: int = Field(ge=0)
+    billing_period: str = Field(default="monthly", pattern="^(monthly|annual)$")
+    period_months: int = Field(default=1, ge=1, le=12)
+    sort_order: int = Field(default=100, ge=0, le=10000)
+    promo_price: int | None = Field(default=None, gt=0)
+    promo_starts_at: datetime | None = None
+    promo_ends_at: datetime | None = None
+    archived: bool = False
     max_products: int = Field(ge=0)
     max_operations_month: int = Field(ge=0)
     max_open_credits: int = Field(ge=0)
     history_days: int = Field(ge=0)
     voice_minutes: int = Field(ge=0)
+    max_members: int | None = Field(default=None, ge=1)
+    owner_counts_toward_member_limit: bool | None = None
     features: dict[str, bool]
     active: bool = True
+
+    @model_validator(mode="after")
+    def validate_commercial_terms(self):
+        expected_months = 12 if self.billing_period == "annual" else 1
+        if self.period_months != expected_months:
+            raise ValueError("La période mensuelle vaut 1 mois et la période annuelle 12 mois.")
+        if self.promo_price is not None:
+            if self.promo_price > self.monthly_price:
+                raise ValueError("Le tarif promotionnel ne peut pas dépasser le tarif de base.")
+            if self.monthly_price == 0:
+                raise ValueError("Une formule gratuite ne peut pas recevoir un tarif promotionnel.")
+        if self.promo_starts_at and self.promo_ends_at and self.promo_ends_at <= self.promo_starts_at:
+            raise ValueError("La fin de promotion doit être postérieure à son début.")
+        if ("max_members" in self.model_fields_set and self.max_members is not None
+                and self.owner_counts_toward_member_limit is None):
+            raise ValueError("Précisez si le propriétaire compte dans le quota de membres.")
+        return self
+
+
+class PlanCreate(PlanUpsert):
+    code: str = Field(pattern="^[a-z0-9][a-z0-9_-]{1,23}$")
+
+
+class SupportContactUpdate(BaseModel):
+    whatsapp_number: str | None = Field(default=None, pattern=r"^\+[1-9][0-9]{7,14}$")
+
+
+class PaymentProviderSettingUpdate(BaseModel):
+    enabled: bool
+
+
+class SupportContactRead(BaseModel):
+    configured: bool
+    whatsapp_number: str | None
 
 
 class AdminActivation(BaseModel):
     user_id: uuid.UUID
+    workspace_id: uuid.UUID | None = None
     plan_code: str
     months: int = Field(default=1, ge=1, le=24)
     payment_amount: int = Field(ge=0)
@@ -175,7 +230,7 @@ class AdminActivation(BaseModel):
 
 
 class SubscriptionPaymentRequest(BaseModel):
-    plan_code: str = Field(pattern="^(basic|standard|complete)$")
+    plan_code: str = Field(pattern="^[a-z0-9][a-z0-9_-]{1,23}$")
     months: int = Field(default=1, ge=1, le=12)
     amount: int = Field(gt=0)
     payment_method: str = Field(pattern="^(orange_money|moov_money|telecel_money|wave)$")
@@ -187,7 +242,7 @@ class AdminPaymentDecision(BaseModel):
 
 
 class PaymentIntentRequest(BaseModel):
-    plan_code: str = Field(pattern="^(basic|standard|complete)$")
+    plan_code: str = Field(pattern="^[a-z0-9][a-z0-9_-]{1,23}$")
     months: int = Field(default=1, ge=1, le=12)
 
 

@@ -1,4 +1,6 @@
-# Intégration YengaPay
+# Intégration historique YengaPay
+
+> **Statut depuis la migration PayDunya :** YengaPay n’est plus utilisé pour créer de nouvelles demandes d’abonnement. Le backend conserve l’endpoint de webhook uniquement pour terminer/rapprocher des transactions YengaPay historiques encore en attente. Les clés API YengaPay ne sont plus requises pour les nouveaux paiements. Voir [PAYDUNYA.md](PAYDUNYA.md) pour le fournisseur actif Sandbox. Les données et références YengaPay historiques ne sont pas supprimées.
 
 L’intégration GLUCK ONE utilise par défaut l’API sandbox `https://api.sandbox.yengapay.com/api/v1`, l’endpoint PaymentIntent documenté et le header `x-api-key`. L’endpoint Production officiellement documenté est `https://api.yengapay.com/api/v1`; le backend n’accepte que ces deux hôtes et refuse le Sandbox en environnement `production`. Le webhook attend `x-webhook-hash` HMAC-SHA256 et vérifie montant, devise XOF, identifiant et référence avant de traiter le paiement. La ligne de paiement est verrouillée pendant le traitement pour sérialiser les callbacks en base PostgreSQL.
 

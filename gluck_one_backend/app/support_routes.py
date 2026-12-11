@@ -1,0 +1,18 @@
+"""Public, non-sensitive contact details for GLUCK ONE assistance."""
+
+from fastapi import APIRouter, Depends
+from sqlalchemy.orm import Session
+
+from app.db import get_db
+from app.models import PlatformSetting
+from app.schemas import SupportContactRead
+
+router = APIRouter(prefix="/api/v1/support", tags=["assistance"])
+
+
+@router.get("/contact", response_model=SupportContactRead)
+def support_contact(db: Session = Depends(get_db)) -> SupportContactRead:
+    """Expose only the explicitly configured WhatsApp contact, never secrets."""
+    setting = db.get(PlatformSetting, "support_whatsapp_number")
+    number = setting.value if setting and setting.value else None
+    return SupportContactRead(configured=number is not None, whatsapp_number=number)

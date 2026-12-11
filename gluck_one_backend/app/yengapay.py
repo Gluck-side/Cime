@@ -1,5 +1,6 @@
 import hashlib
 import hmac
+import json
 from decimal import Decimal, InvalidOperation
 from urllib.parse import urlparse
 
@@ -26,11 +27,23 @@ def amount_matches(value: object, expected: int) -> bool:
     return amount.is_finite() and amount == Decimal(expected)
 
 
-def verify_webhook_signature(raw_body: bytes, signature: str | None, secret: str) -> bool:
+def verify_webhook_signature(raw_body: bytes, signature: str | None, secret: str,
+                             payload: object | None = None) -> bool:
     if not signature:
         return False
-    expected = hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
-    return hmac.compare_digest(expected, signature.strip())
+    key = secret.encode("utf-8")
+    received = signature.strip()
+    raw_digest = hmac.new(key, raw_body, hashlib.sha256).hexdigest()
+    if hmac.compare_digest(raw_digest, received):
+        return True
+    if payload is None:
+        return False
+    # YengaPay's webhook guide signs JSON.stringify(parsedBody), not necessarily
+    # the exact whitespace-preserving HTTP bytes. Compact UTF-8 JSON matches
+    # JavaScript JSON.stringify for the documented string/integer payload.
+    canonical = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    canonical_digest = hmac.new(key, canonical, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(canonical_digest, received)
 
 
 def valid_checkout_url(value: str) -> bool:

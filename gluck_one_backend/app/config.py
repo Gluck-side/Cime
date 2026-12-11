@@ -20,6 +20,15 @@ class Settings(BaseSettings):
     yengapay_organization_id: str | None = None
     yengapay_project_id: str | None = None
     yengapay_webhook_secret: SecretStr | None = None
+    paydunya_master_key: SecretStr | None = None
+    paydunya_private_key: SecretStr | None = None
+    paydunya_token: SecretStr | None = None
+    paydunya_mode: str = "test"
+    paydunya_currency: str | None = None
+    paydunya_store_name: str = "GLUCK ONE"
+    paydunya_callback_url: str | None = None
+    paydunya_return_url: str | None = None
+    paydunya_cancel_url: str | None = None
     subscription_grace_days: int = Field(default=7, ge=0)
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
@@ -33,6 +42,22 @@ class Settings(BaseSettings):
         }
         if normalized not in allowed:
             raise ValueError("YENGAPAY_BASE_URL doit utiliser l’endpoint officiel Sandbox ou Production.")
+        return normalized
+
+    @field_validator("paydunya_mode")
+    @classmethod
+    def validate_paydunya_mode(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if normalized != "test":
+            raise ValueError("PAYDUNYA_MODE doit rester `test`; le mode production nécessite une autorisation distincte.")
+        return normalized
+
+    @field_validator("paydunya_currency")
+    @classmethod
+    def validate_paydunya_currency(cls, value: str | None) -> str | None:
+        normalized = value.strip().upper() if value else None
+        if normalized not in (None, "XOF"):
+            raise ValueError("PAYDUNYA_CURRENCY doit confirmer la devise XOF attendue.")
         return normalized
 
     @model_validator(mode="after")

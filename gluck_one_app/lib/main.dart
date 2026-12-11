@@ -2,12 +2,16 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
+import 'subscription_pricing.dart';
+import 'support_page.dart';
 
 const _brandGreen = Color(0xFF064C3D);
 const _growthGreen = Color(0xFF3BAE22);
@@ -16,7 +20,8 @@ const _orange = Color(0xFFFF7A00);
 const _uuid = Uuid();
 const _supabaseUrl = String.fromEnvironment('SUPABASE_URL');
 const _supabaseKey = String.fromEnvironment('SUPABASE_ANON_KEY');
-const _authDomain = String.fromEnvironment('AUTH_EMAIL_DOMAIN', defaultValue: 'auth.gluck.local');
+const _authDomain = String.fromEnvironment('AUTH_EMAIL_DOMAIN',
+    defaultValue: 'auth.gluck.local');
 const _apiBase = String.fromEnvironment('API_BASE_URL');
 
 /// Convert a quantity stored in thousandths into an integer FCFA line total.
@@ -43,10 +48,16 @@ class GluckApp extends StatelessWidget {
         title: 'GLUCK ONE',
         debugShowCheckedModeBanner: false,
         theme: ThemeData(
-          colorScheme: ColorScheme.fromSeed(seedColor: _brandGreen, primary: _brandGreen),
+          colorScheme: ColorScheme.fromSeed(
+              seedColor: _brandGreen, primary: _brandGreen),
           scaffoldBackgroundColor: const Color(0xFFF5F7F5),
-          appBarTheme: const AppBarTheme(backgroundColor: Colors.white, foregroundColor: _brandGreen),
-          cardTheme: CardThemeData(color: Colors.white, elevation: 1, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18))),
+          appBarTheme: const AppBarTheme(
+              backgroundColor: Colors.white, foregroundColor: _brandGreen),
+          cardTheme: CardThemeData(
+              color: Colors.white,
+              elevation: 1,
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(18))),
           useMaterial3: true,
         ),
         home: const AuthGate(),
@@ -66,14 +77,17 @@ class _AuthGateState extends State<AuthGate> {
   @override
   Widget build(BuildContext context) {
     if (_demo || !_configured) {
-      return HomePage(demo: true, onSignOut: () => setState(() => _demo = false));
+      return HomePage(
+          demo: true, onSignOut: () => setState(() => _demo = false));
     }
     final session = Supabase.instance.client.auth.currentSession;
     if (session != null) {
-      return HomePage(demo: false, onSignOut: () async {
-        await Supabase.instance.client.auth.signOut();
-        if (mounted) setState(() {});
-      });
+      return HomePage(
+          demo: false,
+          onSignOut: () async {
+            await Supabase.instance.client.auth.signOut();
+            if (mounted) setState(() {});
+          });
     }
     return LoginPage(onDemo: () => setState(() => _demo = true));
   }
@@ -95,9 +109,13 @@ class _LoginPageState extends State<LoginPage> {
   String _technicalEmail() {
     var digits = _phone.text.replaceAll(RegExp(r'\D'), '');
     if (digits.startsWith('00226')) digits = digits.substring(2);
-    if (digits.startsWith('0') && digits.length == 9) digits = '226${digits.substring(1)}';
+    if (digits.startsWith('0') && digits.length == 9) {
+      digits = '226${digits.substring(1)}';
+    }
     if (!digits.startsWith('226') && digits.length == 8) digits = '226$digits';
-    if (!RegExp(r'^226\d{8}$').hasMatch(digits)) throw const FormatException('Entrez un numéro burkinabè à 8 chiffres.');
+    if (!RegExp(r'^226\d{8}$').hasMatch(digits)) {
+      throw const FormatException('Entrez un numéro burkinabè à 8 chiffres.');
+    }
     return '$digits@$_authDomain';
   }
 
@@ -106,14 +124,22 @@ class _LoginPageState extends State<LoginPage> {
       setState(() => _error = 'Le code PIN doit contenir 6 chiffres.');
       return;
     }
-    setState(() { _busy = true; _error = null; });
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
       final email = _technicalEmail();
       if (create) {
-        final result = await Supabase.instance.client.auth.signUp(email: email, password: _pin.text);
-        if (result.session == null) throw const AuthException('Vérifiez que la confirmation email est désactivée dans Supabase.');
+        final result = await Supabase.instance.client.auth
+            .signUp(email: email, password: _pin.text);
+        if (result.session == null) {
+          throw const AuthException(
+              'Vérifiez que la confirmation email est désactivée dans Supabase.');
+        }
       } else {
-        await Supabase.instance.client.auth.signInWithPassword(email: email, password: _pin.text);
+        await Supabase.instance.client.auth
+            .signInWithPassword(email: email, password: _pin.text);
       }
       if (mounted) setState(() {});
     } on FormatException catch (e) {
@@ -121,7 +147,8 @@ class _LoginPageState extends State<LoginPage> {
     } on AuthException catch (e) {
       setState(() => _error = e.message);
     } catch (_) {
-      setState(() => _error = 'Connexion impossible. Vérifiez le réseau et réessayez.');
+      setState(() =>
+          _error = 'Connexion impossible. Vérifiez le réseau et réessayez.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -129,24 +156,55 @@ class _LoginPageState extends State<LoginPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        body: Center(child: ConstrainedBox(
+        body: Center(
+            child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 460),
-          child: Card(margin: const EdgeInsets.all(20), child: Padding(
-            padding: const EdgeInsets.all(26), child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Image.asset('assets/logo.png', height: 130),
-              const SizedBox(height: 8),
-              const Text('Gérez simplement votre commerce', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: _brandGreen)),
-              const SizedBox(height: 22),
-              TextField(controller: _phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Téléphone burkinabè', prefixText: '+226 ', border: OutlineInputBorder())),
-              const SizedBox(height: 12),
-              TextField(controller: _pin, obscureText: true, keyboardType: TextInputType.number, maxLength: 6, decoration: const InputDecoration(labelText: 'Code PIN à 6 chiffres', border: OutlineInputBorder())),
-              if (_error != null) Text(_error!, style: const TextStyle(color: Colors.red)),
-              const SizedBox(height: 10),
-              SizedBox(width: double.infinity, child: FilledButton(onPressed: _busy ? null : () => _submit(create: false), child: Text(_busy ? 'Connexion…' : 'Se connecter'))),
-              TextButton(onPressed: _busy ? null : () => _submit(create: true), child: const Text('Créer mon compte')),
-              TextButton(onPressed: widget.onDemo, child: const Text('Essayer en mode démonstration')),
-            ]),
-          )),
+          child: Card(
+              margin: const EdgeInsets.all(20),
+              child: Padding(
+                padding: const EdgeInsets.all(26),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  Image.asset('assets/logo.png', height: 130),
+                  const SizedBox(height: 8),
+                  const Text('Gérez simplement votre commerce',
+                      style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          color: _brandGreen)),
+                  const SizedBox(height: 22),
+                  TextField(
+                      controller: _phone,
+                      keyboardType: TextInputType.phone,
+                      decoration: const InputDecoration(
+                          labelText: 'Téléphone burkinabè',
+                          prefixText: '+226 ',
+                          border: OutlineInputBorder())),
+                  const SizedBox(height: 12),
+                  TextField(
+                      controller: _pin,
+                      obscureText: true,
+                      keyboardType: TextInputType.number,
+                      maxLength: 6,
+                      decoration: const InputDecoration(
+                          labelText: 'Code PIN à 6 chiffres',
+                          border: OutlineInputBorder())),
+                  if (_error != null)
+                    Text(_error!, style: const TextStyle(color: Colors.red)),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                          onPressed:
+                              _busy ? null : () => _submit(create: false),
+                          child: Text(_busy ? 'Connexion…' : 'Se connecter'))),
+                  TextButton(
+                      onPressed: _busy ? null : () => _submit(create: true),
+                      child: const Text('Créer mon compte')),
+                  TextButton(
+                      onPressed: widget.onDemo,
+                      child: const Text('Essayer en mode démonstration')),
+                ]),
+              )),
         )),
       );
 }
@@ -156,10 +214,14 @@ class LocalStore {
   static final instance = LocalStore._();
   Database? _db;
   String? _scope;
+  String? _workspaceId;
   Database get db => _db!;
 
-  Future<void> open({String scope = 'demo', Directory? rootOverride}) async {
-    if (_db != null && _scope == scope) return;
+  Future<void> open(
+      {String scope = 'demo',
+      String? workspaceId,
+      Directory? rootOverride}) async {
+    if (_db != null && _scope == scope && _workspaceId == workspaceId) return;
     await _db?.close();
     final root = rootOverride ?? await getApplicationSupportDirectory();
     final safeScope = scope.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
@@ -200,24 +262,34 @@ class LocalStore {
       }
     });
     _scope = scope;
+    _workspaceId = workspaceId;
   }
 
   static int toMilli(String raw) {
     final value = raw.trim().replaceAll(',', '.');
-    if (!RegExp(r'^\d+(\.\d{1,3})?$').hasMatch(value)) throw const FormatException('Quantité invalide. Maximum trois décimales.');
+    if (!RegExp(r'^\d+(\.\d{1,3})?$').hasMatch(value)) {
+      throw const FormatException(
+          'Quantité invalide. Maximum trois décimales.');
+    }
     final parts = value.split('.');
-    final fraction = parts.length == 1 ? 0 : int.parse(parts[1].padRight(3, '0'));
+    final fraction =
+        parts.length == 1 ? 0 : int.parse(parts[1].padRight(3, '0'));
     return int.parse(parts[0]) * 1000 + fraction;
   }
 
   static String fromMilli(int value) {
     final whole = value ~/ 1000;
-    final fraction = (value % 1000).toString().padLeft(3, '0').replaceFirst(RegExp(r'0+$'), '');
+    final fraction = (value % 1000)
+        .toString()
+        .padLeft(3, '0')
+        .replaceFirst(RegExp(r'0+$'), '');
     return fraction.isEmpty ? '$whole' : '$whole,$fraction';
   }
 
-  Future<List<Map<String, Object?>>> products() async => db.query('products', where: 'archived = 0', orderBy: 'name');
-  Future<List<Map<String, Object?>>> sales() async => db.query('sales', orderBy: 'occurred_at DESC', limit: 50);
+  Future<List<Map<String, Object?>>> products() async =>
+      db.query('products', where: 'archived = 0', orderBy: 'name');
+  Future<List<Map<String, Object?>>> sales() async =>
+      db.query('sales', orderBy: 'occurred_at DESC', limit: 50);
 
   Future<List<Map<String, Object?>>> purchases() async =>
       db.query('purchases', orderBy: 'occurred_at DESC', limit: 100);
@@ -347,7 +419,8 @@ class LocalStore {
     if (rawHasMore is! Map<String, dynamic> ||
         !['products', 'sales', 'purchases', 'expenses', 'conflicts']
             .every((key) => rawHasMore[key] is bool)) {
-      throw const FormatException('Indicateurs de pagination serveur absents ou invalides.');
+      throw const FormatException(
+          'Indicateurs de pagination serveur absents ou invalides.');
     }
     final hasMore = rawHasMore.values.any((value) => value == true);
 
@@ -474,82 +547,190 @@ class LocalStore {
     _scope = null;
   }
 
-
-  Future<void> addProduct({required String name, required String unit, required int cost,
-    required int price, required int stock, required int alert}) async {
+  Future<void> addProduct(
+      {required String name,
+      required String unit,
+      required int cost,
+      required int price,
+      required int stock,
+      required int alert}) async {
     final id = _uuid.v4();
     final now = DateTime.now().toUtc().toIso8601String();
-    final payload = {'id': id, 'name': name.trim(), 'unit': unit.trim(), 'purchase_price': cost,
-      'retail_price': price, 'wholesale_price': null, 'stock_quantity': fromMilli(stock), 'alert_threshold': fromMilli(alert)};
+    final payload = {
+      'id': id,
+      'name': name.trim(),
+      'unit': unit.trim(),
+      'purchase_price': cost,
+      'retail_price': price,
+      'wholesale_price': null,
+      'stock_quantity': fromMilli(stock),
+      'alert_threshold': fromMilli(alert)
+    };
     await db.transaction((txn) async {
-      await txn.insert('products', {'id': id, 'name': name.trim(), 'unit': unit.trim(),
-        'purchase_price': cost, 'average_cost': cost, 'retail_price': price, 'wholesale_price': null,
-        'stock_milli': stock, 'alert_milli': alert, 'updated_at': now});
-      await txn.insert('outbox', {'operation_id': id, 'type': 'product.create', 'created_at': now, 'payload': jsonEncode(payload)});
+      await txn.insert('products', {
+        'id': id,
+        'name': name.trim(),
+        'unit': unit.trim(),
+        'purchase_price': cost,
+        'average_cost': cost,
+        'retail_price': price,
+        'wholesale_price': null,
+        'stock_milli': stock,
+        'alert_milli': alert,
+        'updated_at': now
+      });
+      await txn.insert('outbox', {
+        'operation_id': id,
+        'type': 'product.create',
+        'created_at': now,
+        'payload': jsonEncode(payload)
+      });
     });
   }
 
-  Future<void> addExpense({required String label, required String category, required int amount}) async {
+  Future<void> addExpense(
+      {required String label,
+      required String category,
+      required int amount}) async {
     final id = _uuid.v4();
     final now = DateTime.now().toUtc().toIso8601String();
-    final payload = {'operation_id': id, 'label': label, 'category': category, 'amount': amount, 'occurred_at': now};
+    final payload = {
+      'operation_id': id,
+      'label': label,
+      'category': category,
+      'amount': amount,
+      'occurred_at': now
+    };
     await db.transaction((txn) async {
-      await txn.insert('expenses', {'id': id, 'operation_id': id, 'label': label, 'category': category, 'amount': amount, 'occurred_at': now});
-      await txn.insert('outbox', {'operation_id': id, 'type': 'expense.create', 'created_at': now, 'payload': jsonEncode(payload)});
+      await txn.insert('expenses', {
+        'id': id,
+        'operation_id': id,
+        'label': label,
+        'category': category,
+        'amount': amount,
+        'occurred_at': now
+      });
+      await txn.insert('outbox', {
+        'operation_id': id,
+        'type': 'expense.create',
+        'created_at': now,
+        'payload': jsonEncode(payload)
+      });
     });
   }
 
-  Future<void> addSale({required String productId, required int quantity,
-    required int unitPrice, required int paid, required String paymentMethod,
-    String? customer, String? dueDate}) async {
+  Future<void> addSale(
+      {required String productId,
+      required int quantity,
+      required int unitPrice,
+      required int paid,
+      required String paymentMethod,
+      String? customer,
+      String? dueDate}) async {
     final id = _uuid.v4();
     final now = DateTime.now().toUtc().toIso8601String();
     await db.transaction((txn) async {
-      final rows = await txn.query('products', where: 'id = ?', whereArgs: [productId], limit: 1);
+      final rows = await txn.query('products',
+          where: 'id = ?', whereArgs: [productId], limit: 1);
       if (rows.isEmpty) throw StateError('Produit introuvable.');
       final product = rows.first;
       final stock = product['stock_milli'] as int;
       if (product['archived'] == 1) throw StateError('Ce produit est archivé.');
-      if (quantity <= 0 || quantity > stock) throw StateError('Le stock disponible est insuffisant.');
+      if (quantity <= 0 || quantity > stock) {
+        throw StateError('Le stock disponible est insuffisant.');
+      }
       final total = quantity * unitPrice ~/ 1000;
       if (paid > total) throw StateError('Le montant reçu dépasse le total.');
-      if (paid < total && (customer == null || customer.trim().isEmpty || dueDate == null)) {
-        throw StateError('Pour une vente à crédit, indiquez le client et l’échéance.');
+      if (paid < total &&
+          (customer == null || customer.trim().isEmpty || dueDate == null)) {
+        throw StateError(
+            'Pour une vente à crédit, indiquez le client et l’échéance.');
       }
-      final payload = {'operation_id': id, 'occurred_at': now, 'items': [
-        {'product_id': productId, 'quantity': fromMilli(quantity), 'unit_price': unitPrice}],
-        'amount_paid': paid, 'payment_method': paymentMethod, 'customer_name': customer, 'due_date': dueDate};
-      await txn.insert('sales', {'id': id, 'operation_id': id, 'occurred_at': now, 'total': total,
-        'paid': paid, 'payment_method': paymentMethod, 'customer': customer, 'due_date': dueDate});
-      await txn.insert('sale_items', {'sale_id': id, 'product_id': productId, 'product_name': product['name'],
-        'quantity_milli': quantity, 'unit_price': unitPrice, 'unit_cost': product['average_cost']});
-      await txn.update('products', {'stock_milli': stock - quantity, 'updated_at': now}, where: 'id = ?', whereArgs: [productId]);
-      await txn.insert('outbox', {'operation_id': id, 'type': 'sale.create', 'created_at': now, 'payload': jsonEncode(payload)});
+      final payload = {
+        'operation_id': id,
+        'occurred_at': now,
+        'items': [
+          {
+            'product_id': productId,
+            'quantity': fromMilli(quantity),
+            'unit_price': unitPrice
+          }
+        ],
+        'amount_paid': paid,
+        'payment_method': paymentMethod,
+        'customer_name': customer,
+        'due_date': dueDate
+      };
+      await txn.insert('sales', {
+        'id': id,
+        'operation_id': id,
+        'occurred_at': now,
+        'total': total,
+        'paid': paid,
+        'payment_method': paymentMethod,
+        'customer': customer,
+        'due_date': dueDate
+      });
+      await txn.insert('sale_items', {
+        'sale_id': id,
+        'product_id': productId,
+        'product_name': product['name'],
+        'quantity_milli': quantity,
+        'unit_price': unitPrice,
+        'unit_cost': product['average_cost']
+      });
+      await txn.update(
+          'products', {'stock_milli': stock - quantity, 'updated_at': now},
+          where: 'id = ?', whereArgs: [productId]);
+      await txn.insert('outbox', {
+        'operation_id': id,
+        'type': 'sale.create',
+        'created_at': now,
+        'payload': jsonEncode(payload)
+      });
     });
   }
 
   Future<Map<String, int>> dailySummary() async {
     final now = DateTime.now().toUtc();
     final start = DateTime.utc(now.year, now.month, now.day).toIso8601String();
-    final end = DateTime.utc(now.year, now.month, now.day + 1).toIso8601String();
-    final sales = await db.query('sales', where: 'occurred_at >= ? AND occurred_at < ?', whereArgs: [start, end]);
-    final expenses = await db.query('expenses', where: 'occurred_at >= ? AND occurred_at < ?', whereArgs: [start, end]);
+    final end =
+        DateTime.utc(now.year, now.month, now.day + 1).toIso8601String();
+    final sales = await db.query('sales',
+        where: 'occurred_at >= ? AND occurred_at < ?', whereArgs: [start, end]);
+    final expenses = await db.query('expenses',
+        where: 'occurred_at >= ? AND occurred_at < ?', whereArgs: [start, end]);
     var revenue = 0, cash = 0, costs = 0, expenseTotal = 0;
     for (final sale in sales) {
       revenue += sale['total'] as int;
       cash += sale['paid'] as int;
-      final items = await db.query('sale_items', where: 'sale_id = ?', whereArgs: [sale['id']]);
-      for (final item in items) { costs += ((item['quantity_milli'] as int) * (item['unit_cost'] as int)) ~/ 1000; }
+      final items = await db
+          .query('sale_items', where: 'sale_id = ?', whereArgs: [sale['id']]);
+      for (final item in items) {
+        costs +=
+            ((item['quantity_milli'] as int) * (item['unit_cost'] as int)) ~/
+                1000;
+      }
     }
-    for (final expense in expenses) { expenseTotal += expense['amount'] as int; }
+    for (final expense in expenses) {
+      expenseTotal += expense['amount'] as int;
+    }
     final gross = revenue - costs;
-    return {'revenue': revenue, 'cash_received': cash, 'receivables': revenue - cash,
-      'expenses': expenseTotal, 'gross_profit': gross, 'estimated_profit': gross - expenseTotal,
-      'cash_net_flow': cash - expenseTotal, 'sales_count': sales.length};
+    return {
+      'revenue': revenue,
+      'cash_received': cash,
+      'receivables': revenue - cash,
+      'expenses': expenseTotal,
+      'gross_profit': gross,
+      'estimated_profit': gross - expenseTotal,
+      'cash_net_flow': cash - expenseTotal,
+      'sales_count': sales.length
+    };
   }
 
   Future<int> pendingCount() async {
-    final result = await db.rawQuery('SELECT COUNT(*) AS count FROM outbox WHERE synced = 0');
+    final result = await db
+        .rawQuery('SELECT COUNT(*) AS count FROM outbox WHERE synced = 0');
     return result.first['count'] as int;
   }
 
@@ -561,12 +742,14 @@ class LocalStore {
     if (token == null) {
       throw StateError('Connectez-vous avant de synchroniser.');
     }
-    await syncWithTransport(apiBase: _apiBase, accessToken: token);
+    await syncWithTransport(
+        apiBase: _apiBase, accessToken: token, workspaceId: _workspaceId);
   }
 
   Future<void> syncWithTransport({
     required String apiBase,
     required String accessToken,
+    String? workspaceId,
     http.Client? transport,
   }) async {
     final client = transport ?? http.Client();
@@ -592,6 +775,7 @@ class LocalStore {
           Uri.parse('$base/api/v1/sync/push'),
           headers: {
             'Authorization': 'Bearer $accessToken',
+            if (workspaceId != null) 'X-Workspace-ID': workspaceId,
             'Content-Type': 'application/json'
           },
           body: jsonEncode({'operations': operations}),
@@ -630,7 +814,8 @@ class LocalStore {
         'conflicts': 'conflicts_after_created_at',
       };
       final cursors = <String, Map<String, String?>>{
-        for (final key in cursorTimeKeys.keys) key: {'timestamp': null, 'id': null}
+        for (final key in cursorTimeKeys.keys)
+          key: {'timestamp': null, 'id': null}
       };
       String? snapshot;
       while (true) {
@@ -646,7 +831,10 @@ class LocalStore {
         };
         final response = await client.get(
           Uri.parse('$base/api/v1/sync/pull').replace(queryParameters: query),
-          headers: {'Authorization': 'Bearer $accessToken'},
+          headers: {
+            'Authorization': 'Bearer $accessToken',
+            if (workspaceId != null) 'X-Workspace-ID': workspaceId
+          },
         );
         if (response.statusCode != 200) {
           final statusCode = response.statusCode;
@@ -661,20 +849,26 @@ class LocalStore {
         if (!hasMore) break;
         final next = body['next_cursors'];
         if (next is! Map<String, dynamic>) {
-          throw const FormatException('Curseurs de pagination serveur absents.');
+          throw const FormatException(
+              'Curseurs de pagination serveur absents.');
         }
         for (final key in cursors.keys) {
           final more = (body['has_more'] as Map<String, dynamic>)[key] == true;
           final rawCursor = next[key];
           if (rawCursor == null) {
-            if (more) throw FormatException('Curseur de pagination $key absent.');
+            if (more) {
+              throw FormatException('Curseur de pagination $key absent.');
+            }
             continue;
           }
-          if (rawCursor is! Map || rawCursor['timestamp'] is! String || rawCursor['id'] is! String) {
+          if (rawCursor is! Map ||
+              rawCursor['timestamp'] is! String ||
+              rawCursor['id'] is! String) {
             throw FormatException('Curseur de pagination $key invalide.');
           }
           final oldCursor = cursors[key]!;
-          if (oldCursor['timestamp'] == rawCursor['timestamp'] && oldCursor['id'] == rawCursor['id']) {
+          if (oldCursor['timestamp'] == rawCursor['timestamp'] &&
+              oldCursor['id'] == rawCursor['id']) {
             throw FormatException('La pagination $key ne progresse pas.');
           }
           cursors[key] = {
@@ -698,50 +892,576 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
-  late final Future<void> _databaseReady = LocalStore.instance.open(
-    scope: widget.demo ? 'demo' : Supabase.instance.client.auth.currentUser!.id,
-  );
+  late Future<void> _databaseReady;
+  List<Map<String, dynamic>> _workspaces = [];
+  Map<String, dynamic>? _workspace;
   int _tab = 0;
   String? _notice;
-  Future<void> _refresh() async { if (mounted) setState(() {}); }
+  @override
+  void initState() {
+    super.initState();
+    _databaseReady = _initializeWorkspace();
+  }
+
+  Future<void> _initializeWorkspace() async {
+    if (widget.demo) {
+      await LocalStore.instance.open(scope: 'demo');
+      return;
+    }
+    final user = Supabase.instance.client.auth.currentUser;
+    if (user == null) throw StateError('Session utilisateur absente.');
+    _workspaces = await _fetchWorkspaces();
+    if (_workspaces.isEmpty) {
+      throw StateError('Aucun espace de travail n’est accessible.');
+    }
+    final root = await getApplicationSupportDirectory();
+    final preference = File(p.join(root.path, 'workspace_${user.id}.txt'));
+    final savedId = await preference.exists()
+        ? (await preference.readAsString()).trim()
+        : '';
+    for (final row in _workspaces) {
+      if (row['id'] == savedId) _workspace = row;
+    }
+    _workspace ??= _workspaces.first;
+    await _openWorkspaceDatabase(_workspace!);
+    if (_workspace!['id'] != savedId) {
+      await preference.writeAsString(_workspace!['id'] as String);
+    }
+  }
+
+  void _openSupport() {
+    Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => AssistanceSupportPage(
+              apiBase: _apiBase,
+              workspaceName: (_workspace?['name'] as String?) ?? '',
+            )));
+  }
+
+  void _showProfile() {
+    final user = widget.demo ? null : Supabase.instance.client.auth.currentUser;
+    final profileName = user?.userMetadata?['full_name']?.toString();
+    showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+              title: const Text('Mon profil'),
+              content: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(widget.demo
+                        ? 'Session de démonstration'
+                        : profileName?.isNotEmpty == true
+                            ? profileName!
+                            : 'Compte GLUCK ONE'),
+                    if (user?.phone?.isNotEmpty == true)
+                      Text('Téléphone : ${user!.phone}'),
+                    if (user?.email?.isNotEmpty == true)
+                      Text('E-mail : ${user!.email}'),
+                    if (_workspace != null)
+                      Text(
+                          'Espace : ${_workspace!['name']} (${_workspace!['role']})'),
+                  ]),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(dialogContext),
+                    child: const Text('Fermer')),
+                FilledButton.icon(
+                    onPressed: () {
+                      Navigator.pop(dialogContext);
+                      _openSupport();
+                    },
+                    icon: const Icon(Icons.support_agent),
+                    label: const Text('Assistance et support')),
+              ],
+            ));
+  }
+
+  Future<List<Map<String, dynamic>>> _fetchWorkspaces() async {
+    if (_apiBase.isEmpty) {
+      throw StateError('Le backend n’est pas configuré (API_BASE_URL).');
+    }
+    final token = Supabase.instance.client.auth.currentSession?.accessToken;
+    if (token == null) throw StateError('Session utilisateur absente.');
+    final base = _apiBase.replaceFirst(RegExp(r'/+$'), '');
+    final response = await http.get(Uri.parse('$base/api/v1/workspaces'),
+        headers: {'Authorization': 'Bearer $token'});
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw StateError(
+          'Chargement des espaces refusé (${response.statusCode}).');
+    }
+    return (jsonDecode(response.body) as List).cast<Map<String, dynamic>>();
+  }
+
+  Future<void> _openWorkspaceDatabase(Map<String, dynamic> workspace) async {
+    final userId = Supabase.instance.client.auth.currentUser!.id;
+    final id = workspace['id'] as String;
+    final scope =
+        workspace['type'] == 'personal' ? userId : '${userId}_workspace_$id';
+    await LocalStore.instance.open(scope: scope, workspaceId: id);
+  }
+
+  Future<void> _selectWorkspace(String id) async {
+    final selected = _workspaces.firstWhere((item) => item['id'] == id);
+    setState(() {
+      _workspace = selected;
+      _tab = 0;
+      _databaseReady = _openWorkspaceDatabase(selected);
+    });
+    final user = Supabase.instance.client.auth.currentUser!;
+    final root = await getApplicationSupportDirectory();
+    await File(p.join(root.path, 'workspace_${user.id}.txt')).writeAsString(id);
+    await _databaseReady;
+  }
+
+  Future<void> _createWorkspace() async {
+    final name = TextEditingController();
+    final value = await showDialog<String>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+              title: const Text('Créer un espace'),
+              content: TextField(
+                  controller: name,
+                  autofocus: true,
+                  maxLength: 120,
+                  decoration: const InputDecoration(
+                      labelText: 'Nom de l’entreprise ou de l’espace')),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(dialogContext),
+                    child: const Text('Annuler')),
+                FilledButton(
+                    onPressed: () =>
+                        Navigator.pop(dialogContext, name.text.trim()),
+                    child: const Text('Créer'))
+              ],
+            ));
+    name.dispose();
+    if (value == null || value.trim().length < 2 || !mounted) return;
+    try {
+      final token = Supabase.instance.client.auth.currentSession?.accessToken;
+      if (token == null || _apiBase.isEmpty) {
+        throw StateError('Backend ou session indisponible.');
+      }
+      final base = _apiBase.replaceFirst(RegExp(r'/+$'), '');
+      final response = await http.post(Uri.parse('$base/api/v1/workspaces'),
+          headers: {
+            'Authorization': 'Bearer $token',
+            'Content-Type': 'application/json'
+          },
+          body: jsonEncode({'name': value, 'workspace_type': 'business'}));
+      if (response.statusCode != 201) {
+        throw StateError('Création refusée (${response.statusCode}).');
+      }
+      _workspaces = await _fetchWorkspaces();
+      await _selectWorkspace(
+          (jsonDecode(response.body) as Map<String, dynamic>)['id'] as String);
+    } catch (error) {
+      if (mounted) {
+        setState(() => _notice = 'Création de l’espace impossible : $error');
+      }
+    }
+  }
+
+  Future<void> _respondToInvitation({required bool accept}) async {
+    final controller = TextEditingController();
+    final token = await showDialog<String>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+              title: Text(accept
+                  ? 'Accepter une invitation'
+                  : 'Refuser une invitation'),
+              content: TextField(
+                  controller: controller,
+                  autofocus: true,
+                  minLines: 1,
+                  maxLines: 3,
+                  decoration: const InputDecoration(
+                      labelText: 'Code d’invitation reçu')),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(dialogContext),
+                    child: const Text('Annuler')),
+                FilledButton(
+                    onPressed: () =>
+                        Navigator.pop(dialogContext, controller.text.trim()),
+                    child: Text(accept ? 'Accepter' : 'Refuser'))
+              ],
+            ));
+    controller.dispose();
+    if (token == null || token.length < 32 || !mounted) return;
+    try {
+      final accessToken =
+          Supabase.instance.client.auth.currentSession?.accessToken;
+      if (accessToken == null || _apiBase.isEmpty) {
+        throw StateError('Backend ou session indisponible.');
+      }
+      final base = _apiBase.replaceFirst(RegExp(r'/+$'), '');
+      final response = await http.post(
+          Uri.parse(
+              '$base/api/v1/workspaces/invitations/${accept ? 'accept' : 'reject'}'),
+          headers: {
+            'Authorization': 'Bearer $accessToken',
+            'Content-Type': 'application/json'
+          },
+          body: jsonEncode({'token': token}));
+      final body = jsonDecode(response.body);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        final detail = body is Map ? body['detail'] : null;
+        throw StateError(detail is Map
+            ? (detail['message'] ?? 'Invitation refusée.')
+            : (detail ?? 'Invitation refusée.'));
+      }
+      if (accept) {
+        _workspaces = await _fetchWorkspaces();
+        await _selectWorkspace(
+            (body as Map<String, dynamic>)['workspace_id'] as String);
+      }
+      if (mounted) {
+        setState(() => _notice = accept
+            ? 'Invitation acceptée; vos données personnelles restent séparées.'
+            : 'Invitation refusée.');
+      }
+    } catch (error) {
+      if (mounted) setState(() => _notice = 'Invitation impossible : $error');
+    }
+  }
+
+  Future<void> _leaveWorkspace() async {
+    final current = _workspace;
+    if (current == null || current['owner'] == true) return;
+    if (!(await showDialog<bool>(
+            context: context,
+            builder: (dialogContext) => AlertDialog(
+                  title: const Text('Quitter cette entreprise ?'),
+                  content: const Text(
+                      'Votre accès à cette entreprise sera retiré. Votre compte personnel, ses données et vos autres entreprises resteront conservés.'),
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(dialogContext, false),
+                        child: const Text('Annuler')),
+                    FilledButton(
+                        onPressed: () => Navigator.pop(dialogContext, true),
+                        child: const Text('Quitter'))
+                  ],
+                )) ??
+        false)) {
+      return;
+    }
+    try {
+      final token = Supabase.instance.client.auth.currentSession?.accessToken;
+      if (token == null || _apiBase.isEmpty) {
+        throw StateError('Backend ou session indisponible.');
+      }
+      final base = _apiBase.replaceFirst(RegExp(r'/+$'), '');
+      final response = await http.delete(
+          Uri.parse('$base/api/v1/workspaces/${current['id']}/membership'),
+          headers: {
+            'Authorization': 'Bearer $token',
+            'X-Workspace-ID': current['id'] as String
+          });
+      if (response.statusCode != 204) {
+        throw StateError('Départ refusé (${response.statusCode}).');
+      }
+      _workspaces = await _fetchWorkspaces();
+      final personal =
+          _workspaces.firstWhere((row) => row['type'] == 'personal');
+      await _selectWorkspace(personal['id'] as String);
+    } catch (error) {
+      if (mounted) {
+        setState(() => _notice = 'Impossible de quitter cet espace : $error');
+      }
+    }
+  }
+
+  Future<void> _refresh() async {
+    if (mounted) setState(() {});
+  }
 
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<void>(
       future: _databaseReady,
       builder: (context, snapshot) {
-        if (snapshot.hasError) return Scaffold(body: Center(child: Text('Ouverture des données impossible : ${snapshot.error}')));
-        if (snapshot.connectionState != ConnectionState.done) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+        if (snapshot.hasError) {
+          return Scaffold(
+              body: Center(
+                  child: Text(
+                      'Ouverture des données impossible : ${snapshot.error}')));
+        }
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Scaffold(
+              body: Center(child: CircularProgressIndicator()));
+        }
         return _buildHome(context);
       },
     );
   }
 
   Widget _buildHome(BuildContext context) {
-    final pages = [DashboardPage(notice: _notice), ProductsPage(onChanged: _refresh),
-      SalesPage(onChanged: _refresh), const PurchasesPage(),
-      ExpensesPage(onChanged: _refresh), ReportsPage(),
-      SubscriptionPage(demo: widget.demo)];
+    final permissions = widget.demo
+        ? <String>{
+            'products.read',
+            'products.write',
+            'sales.read',
+            'sales.write',
+            'purchases.read',
+            'purchases.write',
+            'expenses.read',
+            'expenses.write',
+            'subscriptions.read'
+          }
+        : Set<String>.from((_workspace?['permissions'] as List<dynamic>? ?? [])
+            .cast<String>());
+    final destinations =
+        <({String key, String label, IconData icon, Widget page})>[];
+    final canReadFinancialSummary = permissions
+        .containsAll({'sales.read', 'purchases.read', 'expenses.read'});
+    if (canReadFinancialSummary) {
+      destinations.add((
+        key: 'home',
+        label: 'Accueil',
+        icon: Icons.dashboard_outlined,
+        page: DashboardPage(notice: _notice)
+      ));
+    }
+    if (permissions.contains('products.read')) {
+      destinations.add((
+        key: 'products',
+        label: 'Produits',
+        icon: Icons.inventory_2_outlined,
+        page: ProductsPage(
+            onChanged: _refresh,
+            canWrite: permissions.contains('products.write'))
+      ));
+    }
+    if (permissions.contains('sales.read')) {
+      destinations.add((
+        key: 'sales',
+        label: 'Ventes',
+        icon: Icons.point_of_sale_outlined,
+        page: SalesPage(onChanged: _refresh)
+      ));
+    }
+    if (permissions.contains('purchases.read')) {
+      destinations.add((
+        key: 'purchases',
+        label: 'Achats',
+        icon: Icons.shopping_cart_outlined,
+        page: const PurchasesPage()
+      ));
+    }
+    if (permissions.contains('expenses.read')) {
+      destinations.add((
+        key: 'expenses',
+        label: 'Dépenses',
+        icon: Icons.receipt_long_outlined,
+        page: ExpensesPage(
+            onChanged: _refresh,
+            canWrite: permissions.contains('expenses.write'))
+      ));
+    }
+    if (canReadFinancialSummary) {
+      destinations.add((
+        key: 'reports',
+        label: 'Rapports',
+        icon: Icons.bar_chart_outlined,
+        page: const ReportsPage()
+      ));
+    }
+    if (permissions.contains('subscriptions.read')) {
+      destinations.add((
+        key: 'subscription',
+        label: 'Abonnement',
+        icon: Icons.card_membership_outlined,
+        page: SubscriptionPage(
+            demo: widget.demo, workspaceId: _workspace?['id'] as String?)
+      ));
+    }
+    if (!widget.demo && permissions.contains('workspace.members.read')) {
+      destinations.add((
+        key: 'members',
+        label: 'Équipe',
+        icon: Icons.groups_outlined,
+        page: WorkspaceMembersPage(
+            workspaceId: _workspace!['id'] as String,
+            canManage: permissions.contains('workspace.members.manage'),
+            canAssignAdmin: _workspace!['owner'] == true)
+      ));
+    }
+    final selectedIndex = _tab < destinations.length ? _tab : 0;
+    final activePage = destinations.isEmpty
+        ? const Center(
+            child: Text('Aucune fonction n’est accessible pour ce rôle.'))
+        : destinations[selectedIndex].page;
     return Scaffold(
-      appBar: AppBar(title: Row(children: [Image.asset('assets/logo.png', width: 102, height: 46, fit: BoxFit.contain), const Spacer(), IconButton(tooltip: 'Synchroniser', onPressed: widget.demo ? null : () async {
-        try { await LocalStore.instance.syncQueue(); setState(() => _notice = 'Synchronisation terminée.'); }
-        catch (e) { setState(() => _notice = e.toString()); }
-        await _refresh();
-      }, icon: const Icon(Icons.sync)), IconButton(tooltip: 'Déconnexion', onPressed: widget.onSignOut, icon: const Icon(Icons.account_circle_outlined))]),
-        bottom: widget.demo ? const PreferredSize(preferredSize: Size.fromHeight(28), child: ColoredBox(color: Color(0xFFFFF1CC), child: SizedBox(height: 28, child: Center(child: Text('Démonstration locale — aucune donnée n’est synchronisée'))))) : null),
-      body: pages[_tab],
-      bottomNavigationBar: NavigationBar(selectedIndex: _tab, onDestinationSelected: (value) => setState(() => _tab = value),
-        destinations: const [NavigationDestination(icon: Icon(Icons.dashboard_outlined), label: 'Accueil'),
-          NavigationDestination(icon: Icon(Icons.inventory_2_outlined), label: 'Produits'),
-          NavigationDestination(icon: Icon(Icons.point_of_sale_outlined), label: 'Ventes'),
-          NavigationDestination(icon: Icon(Icons.shopping_cart_outlined), label: 'Achats'),
-          NavigationDestination(icon: Icon(Icons.receipt_long_outlined), label: 'Dépenses'),
-          NavigationDestination(icon: Icon(Icons.bar_chart_outlined), label: 'Rapports'),
-          NavigationDestination(icon: Icon(Icons.card_membership_outlined), label: 'Abonnement')]),
-      floatingActionButton: _tab == 2
-          ? FloatingActionButton.extended(onPressed: () => _saleDialog(context), icon: const Icon(Icons.add), label: const Text('Nouvelle vente'))
-          : _tab == 3
-              ? FloatingActionButton.extended(onPressed: () => _purchaseDialog(context), icon: const Icon(Icons.add), label: const Text('Nouvel achat'))
+      drawer: Drawer(
+          child: SafeArea(
+              child: ListView(children: [
+        const ListTile(
+            title: Text('Menu principal'), subtitle: Text('GLUCK ONE')),
+        for (var index = 0; index < destinations.length; index++)
+          ListTile(
+            leading: Icon(destinations[index].icon),
+            title: Text(destinations[index].label),
+            selected: selectedIndex == index,
+            onTap: () {
+              setState(() => _tab = index);
+              Navigator.pop(context);
+            },
+          ),
+        const Divider(),
+        ListTile(
+            leading: const Icon(Icons.support_agent),
+            title: const Text('Assistance et Support'),
+            onTap: () {
+              Navigator.pop(context);
+              _openSupport();
+            }),
+        ListTile(
+            leading: const Icon(Icons.account_circle_outlined),
+            title: const Text('Mon profil'),
+            onTap: () {
+              Navigator.pop(context);
+              _showProfile();
+            }),
+      ]))),
+      appBar: AppBar(
+          title: Row(children: [
+            Image.asset('assets/logo.png',
+                width: 102, height: 46, fit: BoxFit.contain),
+            const Spacer(),
+            if (!widget.demo && _workspace != null)
+              PopupMenuButton<String>(
+                  tooltip: 'Changer d’espace',
+                  onSelected: (value) {
+                    if (value == '__create__') {
+                      _createWorkspace();
+                    } else if (value == '__accept_invitation__') {
+                      _respondToInvitation(accept: true);
+                    } else if (value == '__reject_invitation__') {
+                      _respondToInvitation(accept: false);
+                    } else if (value == '__leave_workspace__') {
+                      _leaveWorkspace();
+                    } else {
+                      _selectWorkspace(value);
+                    }
+                  },
+                  itemBuilder: (context) => [
+                        ..._workspaces.map((item) => PopupMenuItem<String>(
+                            value: item['id'] as String,
+                            child: Text('${item['name']} — ${item['role']}'))),
+                        const PopupMenuDivider(),
+                        const PopupMenuItem<String>(
+                            value: '__accept_invitation__',
+                            child: Text('Accepter une invitation (code)')),
+                        const PopupMenuItem<String>(
+                            value: '__reject_invitation__',
+                            child: Text('Refuser une invitation (code)')),
+                        if (_workspace!['owner'] != true)
+                          const PopupMenuItem<String>(
+                              value: '__leave_workspace__',
+                              child: Text('Quitter cette entreprise')),
+                        const PopupMenuItem<String>(
+                            value: '__create__', child: Text('Créer un espace'))
+                      ],
+                  child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        Text(_workspace!['name'] as String,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                fontSize: 12, fontWeight: FontWeight.w600)),
+                        Text(_workspace!['role'] as String,
+                            style: const TextStyle(fontSize: 10))
+                      ]))),
+            IconButton(
+                tooltip: 'Synchroniser',
+                onPressed: widget.demo
+                    ? null
+                    : () async {
+                        try {
+                          await LocalStore.instance.syncQueue();
+                          setState(() => _notice = 'Synchronisation terminée.');
+                        } catch (e) {
+                          setState(() => _notice = e.toString());
+                        }
+                        await _refresh();
+                      },
+                icon: const Icon(Icons.sync)),
+            IconButton(
+                tooltip: 'Assistance et support',
+                onPressed: _openSupport,
+                icon: const Icon(Icons.help_outline)),
+            PopupMenuButton<String>(
+                tooltip: 'Profil et compte',
+                onSelected: (value) {
+                  if (value == 'profile') {
+                    _showProfile();
+                  } else if (value == 'support') {
+                    _openSupport();
+                  } else if (value == 'signout') {
+                    widget.onSignOut();
+                  }
+                },
+                itemBuilder: (_) => const [
+                      PopupMenuItem(
+                          value: 'profile',
+                          child: ListTile(
+                              leading: Icon(Icons.person_outline),
+                              title: Text('Mon profil'))),
+                      PopupMenuItem(
+                          value: 'support',
+                          child: ListTile(
+                              leading: Icon(Icons.support_agent),
+                              title: Text('Assistance et Support'))),
+                      PopupMenuDivider(),
+                      PopupMenuItem(
+                          value: 'signout',
+                          child: ListTile(
+                              leading: Icon(Icons.logout),
+                              title: Text('Déconnexion'))),
+                    ],
+                child: const Padding(
+                    padding: EdgeInsets.all(8),
+                    child: Icon(Icons.account_circle_outlined)))
+          ]),
+          bottom: widget.demo
+              ? const PreferredSize(
+                  preferredSize: Size.fromHeight(28),
+                  child: ColoredBox(
+                      color: Color(0xFFFFF1CC),
+                      child: SizedBox(
+                          height: 28,
+                          child: Center(
+                              child: Text(
+                                  'Démonstration locale — aucune donnée n’est synchronisée')))))
+              : null),
+      body: KeyedSubtree(
+          key: ValueKey(_workspace?['id'] ?? 'demo'), child: activePage),
+      bottomNavigationBar: destinations.isEmpty
+          ? null
+          : NavigationBar(
+              selectedIndex: selectedIndex,
+              onDestinationSelected: (value) => setState(() => _tab = value),
+              destinations: destinations
+                  .map((item) => NavigationDestination(
+                      icon: Icon(item.icon), label: item.label))
+                  .toList()),
+      floatingActionButton: destinations.isNotEmpty &&
+              destinations[selectedIndex].key == 'sales' &&
+              permissions.contains('sales.write')
+          ? FloatingActionButton.extended(
+              onPressed: () => _saleDialog(context),
+              icon: const Icon(Icons.add),
+              label: const Text('Nouvelle vente'))
+          : destinations.isNotEmpty &&
+                  destinations[selectedIndex].key == 'purchases' &&
+                  permissions.contains('purchases.write')
+              ? FloatingActionButton.extended(
+                  onPressed: () => _purchaseDialog(context),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Nouvel achat'))
               : null,
     );
   }
@@ -861,35 +1581,488 @@ class _HomePageState extends State<HomePage> {
   Future<void> _saleDialog(BuildContext context) async {
     final products = await LocalStore.instance.products();
     if (!context.mounted) return;
-    if (products.isEmpty) { setState(() => _notice = 'Ajoutez d’abord un produit.'); return; }
+    if (products.isEmpty) {
+      setState(() => _notice = 'Ajoutez d’abord un produit.');
+      return;
+    }
     String selected = products.first['id'] as String;
     final quantity = TextEditingController(text: '1');
     final paid = TextEditingController();
     final customer = TextEditingController();
     final due = TextEditingController();
     final form = GlobalKey<FormState>();
-    await showDialog<void>(context: context, builder: (dialogContext) => StatefulBuilder(builder: (context, refresh) => AlertDialog(
-      title: const Text('Enregistrer une vente'), content: SizedBox(width: 420, child: Form(key: form, child: Column(mainAxisSize: MainAxisSize.min, children: [
-        DropdownButtonFormField<String>(initialValue: selected, items: products.map((x) => DropdownMenuItem(value: x['id'] as String, child: Text('${x['name']} (${LocalStore.fromMilli(x['stock_milli'] as int)})'))).toList(), onChanged: (v) { if (v != null) refresh(() => selected = v); }, decoration: const InputDecoration(labelText: 'Produit')),
-        TextFormField(controller: quantity, decoration: const InputDecoration(labelText: 'Quantité'), keyboardType: TextInputType.number),
-        TextFormField(controller: paid, decoration: const InputDecoration(labelText: 'Montant reçu (FCFA)'), keyboardType: TextInputType.number),
-        TextField(controller: customer, decoration: const InputDecoration(labelText: 'Client (si crédit)')),
-        TextField(controller: due, decoration: const InputDecoration(labelText: 'Échéance (AAAA-MM-JJ, si crédit)')),
-      ]))), actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Annuler')),
-        FilledButton(onPressed: () async {
-          try {
-            final product = products.firstWhere((x) => x['id'] == selected);
-            final qty = LocalStore.toMilli(quantity.text);
-            final price = product['retail_price'] as int;
-            final total = calculateLineTotal(qty, price);
-            await LocalStore.instance.addSale(productId: selected, quantity: qty, unitPrice: price,
-              paid: int.tryParse(paid.text) ?? total, paymentMethod: 'cash',
-              customer: customer.text.isEmpty ? null : customer.text,
-              dueDate: due.text.isEmpty ? null : '${due.text}T00:00:00Z');
-            if (dialogContext.mounted) Navigator.pop(dialogContext);
-            await _refresh();
-          } catch (e) { setState(() => _notice = e.toString()); }
-        }, child: const Text('Confirmer la vente'))])));
+    await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+            builder: (context, refresh) => AlertDialog(
+                    title: const Text('Enregistrer une vente'),
+                    content: SizedBox(
+                        width: 420,
+                        child: Form(
+                            key: form,
+                            child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  DropdownButtonFormField<String>(
+                                      initialValue: selected,
+                                      items: products
+                                          .map((x) => DropdownMenuItem(
+                                              value: x['id'] as String,
+                                              child: Text(
+                                                  '${x['name']} (${LocalStore.fromMilli(x['stock_milli'] as int)})')))
+                                          .toList(),
+                                      onChanged: (v) {
+                                        if (v != null) {
+                                          refresh(() => selected = v);
+                                        }
+                                      },
+                                      decoration: const InputDecoration(
+                                          labelText: 'Produit')),
+                                  TextFormField(
+                                      controller: quantity,
+                                      decoration: const InputDecoration(
+                                          labelText: 'Quantité'),
+                                      keyboardType: TextInputType.number),
+                                  TextFormField(
+                                      controller: paid,
+                                      decoration: const InputDecoration(
+                                          labelText: 'Montant reçu (FCFA)'),
+                                      keyboardType: TextInputType.number),
+                                  TextField(
+                                      controller: customer,
+                                      decoration: const InputDecoration(
+                                          labelText: 'Client (si crédit)')),
+                                  TextField(
+                                      controller: due,
+                                      decoration: const InputDecoration(
+                                          labelText:
+                                              'Échéance (AAAA-MM-JJ, si crédit)')),
+                                ]))),
+                    actions: [
+                      TextButton(
+                          onPressed: () => Navigator.pop(dialogContext),
+                          child: const Text('Annuler')),
+                      FilledButton(
+                          onPressed: () async {
+                            try {
+                              final product = products
+                                  .firstWhere((x) => x['id'] == selected);
+                              final qty = LocalStore.toMilli(quantity.text);
+                              final price = product['retail_price'] as int;
+                              final total = calculateLineTotal(qty, price);
+                              await LocalStore.instance.addSale(
+                                  productId: selected,
+                                  quantity: qty,
+                                  unitPrice: price,
+                                  paid: int.tryParse(paid.text) ?? total,
+                                  paymentMethod: 'cash',
+                                  customer: customer.text.isEmpty
+                                      ? null
+                                      : customer.text,
+                                  dueDate: due.text.isEmpty
+                                      ? null
+                                      : '${due.text}T00:00:00Z');
+                              if (dialogContext.mounted) {
+                                Navigator.pop(dialogContext);
+                              }
+                              await _refresh();
+                            } catch (e) {
+                              setState(() => _notice = e.toString());
+                            }
+                          },
+                          child: const Text('Confirmer la vente'))
+                    ])));
+  }
+}
+
+class WorkspaceMembersPage extends StatefulWidget {
+  const WorkspaceMembersPage(
+      {required this.workspaceId,
+      required this.canManage,
+      required this.canAssignAdmin,
+      super.key});
+  final String workspaceId;
+  final bool canManage;
+  final bool canAssignAdmin;
+  @override
+  State<WorkspaceMembersPage> createState() => _WorkspaceMembersPageState();
+}
+
+class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
+  bool _loading = true;
+  String? _error;
+  Map<String, dynamic>? _seats;
+  List<Map<String, dynamic>> _members = [];
+  List<Map<String, dynamic>> _invitations = [];
+
+  String get _base => _apiBase.replaceFirst(RegExp(r'/+$'), '');
+  Future<Map<String, String>> _headers({bool json = false}) async {
+    final token = Supabase.instance.client.auth.currentSession?.accessToken;
+    if (token == null || _apiBase.isEmpty) {
+      throw StateError('Session ou backend indisponible.');
+    }
+    return {
+      'Authorization': 'Bearer $token',
+      if (json) 'Content-Type': 'application/json',
+      'X-Workspace-ID': widget.workspaceId
+    };
+  }
+
+  Future<dynamic> _request(String path,
+      {String method = 'GET', Object? body}) async {
+    final headers = await _headers(json: body != null);
+    final uri = Uri.parse('$_base/api/v1$path');
+    final response = method == 'GET'
+        ? await http.get(uri, headers: headers)
+        : method == 'POST'
+            ? await http.post(uri,
+                headers: headers, body: body == null ? null : jsonEncode(body))
+            : method == 'PATCH'
+                ? await http.patch(uri,
+                    headers: headers, body: jsonEncode(body))
+                : await http.delete(uri, headers: headers);
+    if (response.statusCode == 204) return null;
+    final decoded = response.body.isEmpty ? null : jsonDecode(response.body);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final detail = decoded is Map ? decoded['detail'] : null;
+      final message = detail is Map ? detail['message'] : detail;
+      throw StateError(
+          (message ?? 'Requête refusée (${response.statusCode}).').toString());
+    }
+    return decoded;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    if (mounted) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
+    try {
+      final seats = await _request('/workspaces/${widget.workspaceId}/seats');
+      final members =
+          await _request('/workspaces/${widget.workspaceId}/members');
+      final invitations = widget.canManage
+          ? await _request('/workspaces/${widget.workspaceId}/invitations')
+          : <dynamic>[];
+      if (!mounted) return;
+      setState(() {
+        _seats = Map<String, dynamic>.from(seats as Map);
+        _members = (members as List).cast<Map<String, dynamic>>();
+        _invitations = (invitations as List).cast<Map<String, dynamic>>();
+        _loading = false;
+      });
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _error = error.toString();
+        });
+      }
+    }
+  }
+
+  Future<void> _createInvitation() async {
+    final phone = TextEditingController();
+    final roles = widget.canAssignAdmin
+        ? const [
+            'admin',
+            'manager',
+            'cashier',
+            'seller',
+            'stock_manager',
+            'member',
+            'viewer'
+          ]
+        : const ['cashier', 'seller', 'stock_manager', 'member', 'viewer'];
+    var role = roles.contains('seller') ? 'seller' : roles.first;
+    final form = GlobalKey<FormState>();
+    final payload = await showDialog<Map<String, String>>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+            builder: (context, refresh) => AlertDialog(
+                  title: const Text('Inviter un membre'),
+                  content: SizedBox(
+                      width: 420,
+                      child: Form(
+                          key: form,
+                          child:
+                              Column(mainAxisSize: MainAxisSize.min, children: [
+                            TextFormField(
+                                controller: phone,
+                                keyboardType: TextInputType.phone,
+                                decoration: const InputDecoration(
+                                    labelText:
+                                        'Téléphone international (+226…)'),
+                                validator: (value) => value == null ||
+                                        !RegExp(r'^\+[1-9][0-9]{7,14}$')
+                                            .hasMatch(value.trim())
+                                    ? 'Saisissez un numéro au format international.'
+                                    : null),
+                            DropdownButtonFormField<String>(
+                                initialValue: role,
+                                decoration: const InputDecoration(
+                                    labelText: 'Rôle dans cette entreprise'),
+                                items: roles
+                                    .map((item) => DropdownMenuItem(
+                                        value: item, child: Text(item)))
+                                    .toList(),
+                                onChanged: (value) {
+                                  if (value != null) {
+                                    refresh(() => role = value);
+                                  }
+                                }),
+                            const Padding(
+                                padding: EdgeInsets.only(top: 10),
+                                child: Text(
+                                    'Aucun SMS/e-mail n’est envoyé. Vous recevrez un code à partager manuellement. Le membre doit se connecter avec le numéro invité.',
+                                    style: TextStyle(fontSize: 12))),
+                          ]))),
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(dialogContext),
+                        child: const Text('Annuler')),
+                    FilledButton(
+                        onPressed: () {
+                          if (form.currentState!.validate()) {
+                            Navigator.pop(dialogContext, {
+                              'phone_number': phone.text.trim(),
+                              'role': role
+                            });
+                          }
+                        },
+                        child: const Text('Créer le code'))
+                  ],
+                )));
+    phone.dispose();
+    if (payload == null || !mounted) return;
+    try {
+      final invite = Map<String, dynamic>.from(await _request(
+          '/workspaces/${widget.workspaceId}/invitations',
+          method: 'POST',
+          body: payload));
+      final token = invite['token'] as String;
+      final message = 'Invitation GLUCK ONE pour ${invite['role']}. '
+          'Connectez-vous à GLUCK ONE avec ${invite['phone_number']}, choisissez « Saisir un code d’invitation » '
+          'dans le menu des espaces et saisissez : $token';
+      if (!mounted) return;
+      await showDialog<void>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+                title:
+                    const Text('Code d’invitation à partager une seule fois'),
+                content: SizedBox(width: 480, child: SelectableText(message)),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(dialogContext),
+                      child: const Text('Fermer')),
+                  FilledButton.icon(
+                      onPressed: () async {
+                        await Clipboard.setData(ClipboardData(text: message));
+                        if (dialogContext.mounted) Navigator.pop(dialogContext);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                                content: Text(
+                                    'Message copié; il n’a pas été envoyé.')),
+                          );
+                        }
+                      },
+                      icon: const Icon(Icons.copy),
+                      label: const Text('Copier le message'))
+                ],
+              ));
+      await _load();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Invitation impossible : $error')),
+        );
+      }
+    }
+  }
+
+  Future<void> _renew(Map<String, dynamic> invitation) async {
+    try {
+      final renewed = Map<String, dynamic>.from(await _request(
+          '/workspaces/${widget.workspaceId}/invitations/${invitation['id']}/renew',
+          method: 'POST'));
+      final message =
+          'Invitation GLUCK ONE pour ${renewed['role']}. Connectez-vous avec '
+          '${renewed['phone_number']}, puis saisissez ce nouveau code dans le menu des espaces : ${renewed['token']}';
+      await Clipboard.setData(ClipboardData(text: message));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text(
+              'Nouveau code copié; l’ancien est invalide. Le message n’a pas été envoyé.'),
+        ));
+      }
+      await _load();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Renouvellement impossible : $error')),
+        );
+      }
+    }
+  }
+
+  Future<void> _mutate(String path,
+      {required String method, Object? body}) async {
+    try {
+      await _request(path, method: method, body: body);
+      await _load();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Opération impossible : $error')),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_error != null) {
+      return Center(
+          child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Text(_error!),
+                const SizedBox(height: 12),
+                FilledButton(onPressed: _load, child: const Text('Réessayer'))
+              ])));
+    }
+    final limit = _seats?['limit'];
+    final count = _seats?['used'] ?? 0;
+    return RefreshIndicator(
+        onRefresh: _load,
+        child: ListView(padding: const EdgeInsets.all(16), children: [
+          Card(
+              child: ListTile(
+                  leading: const Icon(Icons.groups_outlined),
+                  title: const Text('Membres et sièges'),
+                  subtitle: Text(limit == null
+                      ? '$count membre(s) · quota non configuré; invitations bloquées'
+                      : '$count / $limit siège(s) utilisés'),
+                  trailing: widget.canManage
+                      ? IconButton(
+                          tooltip: 'Inviter un membre',
+                          icon: const Icon(Icons.person_add_alt_1),
+                          onPressed: _createInvitation)
+                      : null)),
+          if (_seats?['status'] == 'unconfigured')
+            const Padding(
+                padding: EdgeInsets.all(8),
+                child: Text(
+                    'Avant d’ouvrir les invitations, le propriétaire doit valider le plafond de chaque formule et préciser si le propriétaire compte dans ce plafond.',
+                    style: TextStyle(color: Colors.deepOrange))),
+          const SizedBox(height: 8),
+          Text('Membres', style: Theme.of(context).textTheme.titleLarge),
+          if (_members.isEmpty)
+            const Card(
+                child: ListTile(title: Text('Aucun membre répertorié.'))),
+          ..._members.map((member) => Card(
+              child: ListTile(
+                  leading:
+                      const CircleAvatar(child: Icon(Icons.person_outline)),
+                  title: Text(
+                      (member['full_name'] as String?)?.isNotEmpty == true
+                          ? member['full_name'] as String
+                          : (member['phone_number'] as String? ??
+                              member['user_id'] as String)),
+                  subtitle: Text('${member['role']} · ${member['status']}'),
+                  trailing: widget.canManage &&
+                          member['is_owner'] != true &&
+                          member['status'] == 'active'
+                      ? PopupMenuButton<String>(onSelected: (action) {
+                          if (action == '__remove__') {
+                            _mutate(
+                                '/workspaces/${widget.workspaceId}/members/${member['id']}',
+                                method: 'DELETE');
+                          } else {
+                            _mutate(
+                                '/workspaces/${widget.workspaceId}/members/${member['id']}',
+                                method: 'PATCH',
+                                body: {'role': action});
+                          }
+                        }, itemBuilder: (_) {
+                          final roles = widget.canAssignAdmin
+                              ? [
+                                  'admin',
+                                  'manager',
+                                  'cashier',
+                                  'seller',
+                                  'stock_manager',
+                                  'member',
+                                  'viewer'
+                                ]
+                              : [
+                                  'cashier',
+                                  'seller',
+                                  'stock_manager',
+                                  'member',
+                                  'viewer'
+                                ];
+                          return [
+                            ...roles
+                                .where((item) => item != member['role'])
+                                .map((item) => PopupMenuItem(
+                                    value: item, child: Text('Rôle : $item'))),
+                            const PopupMenuDivider(),
+                            const PopupMenuItem(
+                                value: '__remove__',
+                                child: Text('Retirer de l’entreprise'))
+                          ];
+                        })
+                      : null))),
+          if (widget.canManage) ...[
+            const SizedBox(height: 12),
+            Text('Invitations', style: Theme.of(context).textTheme.titleLarge),
+            if (_invitations.isEmpty)
+              const Card(child: ListTile(title: Text('Aucune invitation.'))),
+            ..._invitations.map((invitation) => Card(
+                child: ListTile(
+                    leading: Icon(invitation['status'] == 'pending'
+                        ? Icons.mail_outline
+                        : Icons.mark_email_read_outlined),
+                    title: Text(invitation['phone_number'] as String? ??
+                        'Téléphone non renseigné'),
+                    subtitle: Text(
+                        '${invitation['role']} · ${invitation['status']} · expiration ${invitation['expires_at']}'),
+                    trailing: invitation['status'] == 'pending' ||
+                            invitation['status'] == 'expired'
+                        ? PopupMenuButton<String>(
+                            onSelected: (action) {
+                              if (action == 'renew') {
+                                _renew(invitation);
+                              } else {
+                                _mutate(
+                                    '/workspaces/${widget.workspaceId}/invitations/${invitation['id']}',
+                                    method: 'DELETE');
+                              }
+                            },
+                            itemBuilder: (_) => [
+                                  const PopupMenuItem(
+                                      value: 'renew',
+                                      child:
+                                          Text('Renouveler et copier le code')),
+                                  if (invitation['status'] == 'pending')
+                                    const PopupMenuItem(
+                                        value: 'revoke',
+                                        child: Text('Révoquer'))
+                                ])
+                        : null))),
+          ],
+        ]));
   }
 }
 
@@ -898,83 +2071,273 @@ class DashboardPage extends StatelessWidget {
   final String? notice;
   @override
   Widget build(BuildContext context) => FutureBuilder<Map<String, int>>(
-    future: LocalStore.instance.dailySummary(), builder: (context, snapshot) {
-      final data = snapshot.data ?? {};
-      return ListView(padding: const EdgeInsets.all(20), children: [
-        Text('Bonjour 👋', style: Theme.of(context).textTheme.headlineMedium?.copyWith(color: _brandGreen, fontWeight: FontWeight.bold)),
-        const Text('Voici les chiffres de votre commerce aujourd’hui.'),
-        if (notice != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(notice!, style: const TextStyle(color: _brandGreen))),
-        const SizedBox(height: 16),
-        FutureBuilder<int>(future: LocalStore.instance.pendingCount(), builder: (_, pending) => _MetricCard(title: 'À synchroniser', value: '${pending.data ?? 0}', icon: Icons.cloud_upload_outlined, color: _brandGold)),
-        Wrap(spacing: 12, runSpacing: 12, children: [
-          _MetricCard(title: 'Chiffre d’affaires', value: _money(data['revenue'] ?? 0), icon: Icons.trending_up, color: _growthGreen),
-          _MetricCard(title: 'Argent reçu', value: _money(data['cash_received'] ?? 0), icon: Icons.payments_outlined, color: _brandGreen),
-          _MetricCard(title: 'Créances créées', value: _money(data['receivables'] ?? 0), icon: Icons.person_outline, color: _orange),
-          _MetricCard(title: 'Dépenses', value: _money(data['expenses'] ?? 0), icon: Icons.receipt_long, color: Colors.redAccent),
-          _MetricCard(title: 'Marge brute estimée', value: _money(data['gross_profit'] ?? 0), icon: Icons.show_chart, color: _brandGreen),
-          _MetricCard(title: 'Bénéfice estimé', value: _money(data['estimated_profit'] ?? 0), icon: Icons.savings_outlined, color: _growthGreen),
-        ]),
-        const SizedBox(height: 12),
-        Card(child: Padding(padding: const EdgeInsets.all(16), child: Text('Trésorerie nette du jour : ${_money(data['cash_net_flow'] ?? 0)}\nC’est le mouvement de trésorerie enregistré aujourd’hui, pas le solde total en caisse.', style: const TextStyle(height: 1.5)))),
-        const SizedBox(height: 12),
-        Card(child: ListTile(leading: const Icon(Icons.inventory_2_outlined, color: _brandGreen), title: const Text('Produits en stock'), trailing: FutureBuilder<List<Map<String, Object?>>>(future: LocalStore.instance.products(), builder: (_, value) => Text('${value.data?.length ?? 0}')))),
-        Text('Les estimations dépendent des coûts d’achat saisis.', style: Theme.of(context).textTheme.bodySmall),
-      ]);
-    });
+      future: LocalStore.instance.dailySummary(),
+      builder: (context, snapshot) {
+        final data = snapshot.data ?? {};
+        return ListView(padding: const EdgeInsets.all(20), children: [
+          Text('Bonjour 👋',
+              style: Theme.of(context)
+                  .textTheme
+                  .headlineMedium
+                  ?.copyWith(color: _brandGreen, fontWeight: FontWeight.bold)),
+          const Text('Voici les chiffres de votre commerce aujourd’hui.'),
+          if (notice != null)
+            Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child:
+                    Text(notice!, style: const TextStyle(color: _brandGreen))),
+          const SizedBox(height: 16),
+          FutureBuilder<int>(
+              future: LocalStore.instance.pendingCount(),
+              builder: (_, pending) => _MetricCard(
+                  title: 'À synchroniser',
+                  value: '${pending.data ?? 0}',
+                  icon: Icons.cloud_upload_outlined,
+                  color: _brandGold)),
+          Wrap(spacing: 12, runSpacing: 12, children: [
+            _MetricCard(
+                title: 'Chiffre d’affaires',
+                value: _money(data['revenue'] ?? 0),
+                icon: Icons.trending_up,
+                color: _growthGreen),
+            _MetricCard(
+                title: 'Argent reçu',
+                value: _money(data['cash_received'] ?? 0),
+                icon: Icons.payments_outlined,
+                color: _brandGreen),
+            _MetricCard(
+                title: 'Créances créées',
+                value: _money(data['receivables'] ?? 0),
+                icon: Icons.person_outline,
+                color: _orange),
+            _MetricCard(
+                title: 'Dépenses',
+                value: _money(data['expenses'] ?? 0),
+                icon: Icons.receipt_long,
+                color: Colors.redAccent),
+            _MetricCard(
+                title: 'Marge brute estimée',
+                value: _money(data['gross_profit'] ?? 0),
+                icon: Icons.show_chart,
+                color: _brandGreen),
+            _MetricCard(
+                title: 'Bénéfice estimé',
+                value: _money(data['estimated_profit'] ?? 0),
+                icon: Icons.savings_outlined,
+                color: _growthGreen),
+          ]),
+          const SizedBox(height: 12),
+          Card(
+              child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text(
+                      'Trésorerie nette du jour : ${_money(data['cash_net_flow'] ?? 0)}\nC’est le mouvement de trésorerie enregistré aujourd’hui, pas le solde total en caisse.',
+                      style: const TextStyle(height: 1.5)))),
+          const SizedBox(height: 12),
+          Card(
+              child: ListTile(
+                  leading: const Icon(Icons.inventory_2_outlined,
+                      color: _brandGreen),
+                  title: const Text('Produits en stock'),
+                  trailing: FutureBuilder<List<Map<String, Object?>>>(
+                      future: LocalStore.instance.products(),
+                      builder: (_, value) =>
+                          Text('${value.data?.length ?? 0}')))),
+          Text('Les estimations dépendent des coûts d’achat saisis.',
+              style: Theme.of(context).textTheme.bodySmall),
+        ]);
+      });
 }
 
 class _MetricCard extends StatelessWidget {
-  const _MetricCard({required this.title, required this.value, required this.icon, required this.color});
+  const _MetricCard(
+      {required this.title,
+      required this.value,
+      required this.icon,
+      required this.color});
   final String title, value;
   final IconData icon;
   final Color color;
   @override
-  Widget build(BuildContext context) => SizedBox(width: 245, child: Card(child: Padding(padding: const EdgeInsets.all(16), child: Row(children: [
-    CircleAvatar(backgroundColor: color.withValues(alpha: .12), child: Icon(icon, color: color)), const SizedBox(width: 12),
-    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(title, style: const TextStyle(color: Colors.black54)), const SizedBox(height: 4), Text(value, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: _brandGreen))]))]))));
+  Widget build(BuildContext context) => SizedBox(
+      width: 245,
+      child: Card(
+          child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(children: [
+                CircleAvatar(
+                    backgroundColor: color.withValues(alpha: .12),
+                    child: Icon(icon, color: color)),
+                const SizedBox(width: 12),
+                Expanded(
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                      Text(title,
+                          style: const TextStyle(color: Colors.black54)),
+                      const SizedBox(height: 4),
+                      Text(value,
+                          style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold,
+                              color: _brandGreen))
+                    ]))
+              ]))));
 }
 
 class ProductsPage extends StatefulWidget {
-  const ProductsPage({required this.onChanged, super.key});
+  const ProductsPage(
+      {required this.onChanged, required this.canWrite, super.key});
   final Future<void> Function() onChanged;
+  final bool canWrite;
   @override
   State<ProductsPage> createState() => _ProductsPageState();
 }
 
 class _ProductsPageState extends State<ProductsPage> {
   Future<void> _add() async {
-    final name = TextEditingController(), unit = TextEditingController(text: 'unité'), cost = TextEditingController(text: '0'), price = TextEditingController(text: '0'), stock = TextEditingController(text: '0'), alert = TextEditingController(text: '0');
+    final name = TextEditingController(),
+        unit = TextEditingController(text: 'unité'),
+        cost = TextEditingController(text: '0'),
+        price = TextEditingController(text: '0'),
+        stock = TextEditingController(text: '0'),
+        alert = TextEditingController(text: '0');
     final key = GlobalKey<FormState>();
-    await showDialog<void>(context: context, builder: (context) => AlertDialog(title: const Text('Ajouter un produit'), content: SizedBox(width: 400, child: Form(key: key, child: Column(mainAxisSize: MainAxisSize.min, children: [
-      TextFormField(controller: name, decoration: const InputDecoration(labelText: 'Nom du produit'), validator: (v) => (v == null || v.trim().isEmpty) ? 'Nom obligatoire' : null),
-      TextFormField(controller: unit, decoration: const InputDecoration(labelText: 'Unité (sac, carton…)')),
-      TextFormField(controller: cost, decoration: const InputDecoration(labelText: 'Prix d’achat (FCFA)'), keyboardType: TextInputType.number),
-      TextFormField(controller: price, decoration: const InputDecoration(labelText: 'Prix de vente détail (FCFA)'), keyboardType: TextInputType.number),
-      TextFormField(controller: stock, decoration: const InputDecoration(labelText: 'Stock initial'), keyboardType: TextInputType.number),
-      TextFormField(controller: alert, decoration: const InputDecoration(labelText: 'Seuil d’alerte'), keyboardType: TextInputType.number),
-    ]))), actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annuler')), FilledButton(onPressed: () async {
-      if (!key.currentState!.validate()) return;
-      try { await LocalStore.instance.addProduct(name: name.text, unit: unit.text, cost: int.parse(cost.text), price: int.parse(price.text), stock: LocalStore.toMilli(stock.text), alert: LocalStore.toMilli(alert.text)); if (!context.mounted) return; Navigator.pop(context); await widget.onChanged(); if (!mounted) return; setState(() {}); }
-      catch (e) { if (!context.mounted) return; ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString()))); }
-    }, child: const Text('Enregistrer'))]));
+    await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+                title: const Text('Ajouter un produit'),
+                content: SizedBox(
+                    width: 400,
+                    child: Form(
+                        key: key,
+                        child:
+                            Column(mainAxisSize: MainAxisSize.min, children: [
+                          TextFormField(
+                              controller: name,
+                              decoration: const InputDecoration(
+                                  labelText: 'Nom du produit'),
+                              validator: (v) => (v == null || v.trim().isEmpty)
+                                  ? 'Nom obligatoire'
+                                  : null),
+                          TextFormField(
+                              controller: unit,
+                              decoration: const InputDecoration(
+                                  labelText: 'Unité (sac, carton…)')),
+                          TextFormField(
+                              controller: cost,
+                              decoration: const InputDecoration(
+                                  labelText: 'Prix d’achat (FCFA)'),
+                              keyboardType: TextInputType.number),
+                          TextFormField(
+                              controller: price,
+                              decoration: const InputDecoration(
+                                  labelText: 'Prix de vente détail (FCFA)'),
+                              keyboardType: TextInputType.number),
+                          TextFormField(
+                              controller: stock,
+                              decoration: const InputDecoration(
+                                  labelText: 'Stock initial'),
+                              keyboardType: TextInputType.number),
+                          TextFormField(
+                              controller: alert,
+                              decoration: const InputDecoration(
+                                  labelText: 'Seuil d’alerte'),
+                              keyboardType: TextInputType.number),
+                        ]))),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('Annuler')),
+                  FilledButton(
+                      onPressed: () async {
+                        if (!key.currentState!.validate()) return;
+                        try {
+                          await LocalStore.instance.addProduct(
+                              name: name.text,
+                              unit: unit.text,
+                              cost: int.parse(cost.text),
+                              price: int.parse(price.text),
+                              stock: LocalStore.toMilli(stock.text),
+                              alert: LocalStore.toMilli(alert.text));
+                          if (!context.mounted) return;
+                          Navigator.pop(context);
+                          await widget.onChanged();
+                          if (!mounted) return;
+                          setState(() {});
+                        } catch (e) {
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text(e.toString())));
+                        }
+                      },
+                      child: const Text('Enregistrer'))
+                ]));
   }
+
   @override
-  Widget build(BuildContext context) => Scaffold(floatingActionButton: FloatingActionButton.extended(onPressed: _add, icon: const Icon(Icons.add), label: const Text('Ajouter un produit')), body: FutureBuilder<List<Map<String, Object?>>>(future: LocalStore.instance.products(), builder: (context, snapshot) {
-    if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
-    final rows = snapshot.data ?? [];
-    if (rows.isEmpty) return const Center(child: Text('Aucun produit. Ajoutez votre premier article.'));
-    return ListView(padding: const EdgeInsets.all(16), children: [Text('Mes produits', style: Theme.of(context).textTheme.headlineSmall), ...rows.map((x) => Card(child: ListTile(title: Text(x['name'] as String), subtitle: Text('${x['unit']} • Achat ${_money(x['purchase_price'] as int)} • Vente ${_money(x['retail_price'] as int)}'), trailing: Text('${LocalStore.fromMilli(x['stock_milli'] as int)}\n${x['unit']}', textAlign: TextAlign.end))))]);
-  }));
+  Widget build(BuildContext context) => Scaffold(
+      floatingActionButton: widget.canWrite
+          ? FloatingActionButton.extended(
+              onPressed: _add,
+              icon: const Icon(Icons.add),
+              label: const Text('Ajouter un produit'))
+          : null,
+      body: FutureBuilder<List<Map<String, Object?>>>(
+          future: LocalStore.instance.products(),
+          builder: (context, snapshot) {
+            if (snapshot.connectionState == ConnectionState.waiting) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            final rows = snapshot.data ?? [];
+            if (rows.isEmpty) {
+              return const Center(
+                  child: Text('Aucun produit. Ajoutez votre premier article.'));
+            }
+            return ListView(padding: const EdgeInsets.all(16), children: [
+              Text('Mes produits',
+                  style: Theme.of(context).textTheme.headlineSmall),
+              ...rows.map((x) => Card(
+                  child: ListTile(
+                      title: Text(x['name'] as String),
+                      subtitle: Text(
+                          '${x['unit']} • Achat ${_money(x['purchase_price'] as int)} • Vente ${_money(x['retail_price'] as int)}'),
+                      trailing: Text(
+                          '${LocalStore.fromMilli(x['stock_milli'] as int)}\n${x['unit']}',
+                          textAlign: TextAlign.end))))
+            ]);
+          }));
 }
 
 class SalesPage extends StatelessWidget {
   const SalesPage({required this.onChanged, super.key});
   final Future<void> Function() onChanged;
   @override
-  Widget build(BuildContext context) => FutureBuilder<List<Map<String, Object?>>>(future: LocalStore.instance.sales(), builder: (context, snapshot) {
-    final rows = snapshot.data ?? [];
-    return ListView(padding: const EdgeInsets.all(16), children: [Text('Ventes récentes', style: Theme.of(context).textTheme.headlineSmall), if (rows.isEmpty) const Padding(padding: EdgeInsets.all(20), child: Text('Aucune vente enregistrée.')), ...rows.map((sale) => Card(child: ListTile(leading: const Icon(Icons.point_of_sale, color: _growthGreen), title: Text(_money(sale['total'] as int)), subtitle: Text('${DateTime.parse(sale['occurred_at'] as String).toLocal()} • reçu ${_money(sale['paid'] as int)}'), trailing: Text((sale['total'] as int) == (sale['paid'] as int) ? 'Payée' : 'Crédit'))))]);
-  });
+  Widget build(BuildContext context) =>
+      FutureBuilder<List<Map<String, Object?>>>(
+          future: LocalStore.instance.sales(),
+          builder: (context, snapshot) {
+            final rows = snapshot.data ?? [];
+            return ListView(padding: const EdgeInsets.all(16), children: [
+              Text('Ventes récentes',
+                  style: Theme.of(context).textTheme.headlineSmall),
+              if (rows.isEmpty)
+                const Padding(
+                    padding: EdgeInsets.all(20),
+                    child: Text('Aucune vente enregistrée.')),
+              ...rows.map((sale) => Card(
+                  child: ListTile(
+                      leading:
+                          const Icon(Icons.point_of_sale, color: _growthGreen),
+                      title: Text(_money(sale['total'] as int)),
+                      subtitle: Text(
+                          '${DateTime.parse(sale['occurred_at'] as String).toLocal()} • reçu ${_money(sale['paid'] as int)}'),
+                      trailing: Text(
+                          (sale['total'] as int) == (sale['paid'] as int)
+                              ? 'Payée'
+                              : 'Crédit'))))
+            ]);
+          });
 }
 
 class PurchasesPage extends StatelessWidget {
@@ -1029,8 +2392,10 @@ class PurchasesPage extends StatelessWidget {
 }
 
 class ExpensesPage extends StatefulWidget {
-  const ExpensesPage({required this.onChanged, super.key});
+  const ExpensesPage(
+      {required this.onChanged, required this.canWrite, super.key});
   final Future<void> Function() onChanged;
+  final bool canWrite;
   @override
   State<ExpensesPage> createState() => _ExpensesPageState();
 }
@@ -1038,41 +2403,127 @@ class ExpensesPage extends StatefulWidget {
 class _ExpensesPageState extends State<ExpensesPage> {
   Future<void> _add() async {
     final label = TextEditingController(), amount = TextEditingController();
-    await showDialog<void>(context: context, builder: (context) => AlertDialog(title: const Text('Nouvelle dépense'), content: Column(mainAxisSize: MainAxisSize.min, children: [TextField(controller: label, decoration: const InputDecoration(labelText: 'Motif (transport, loyer…)')), TextField(controller: amount, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Montant en FCFA'))]), actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annuler')), FilledButton(onPressed: () async { try { await LocalStore.instance.addExpense(label: label.text, category: 'autre', amount: int.parse(amount.text)); if (!context.mounted) return; Navigator.pop(context); await widget.onChanged(); if (!mounted) return; setState(() {}); } catch (e) { if (!context.mounted) return; ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString()))); } }, child: const Text('Enregistrer'))]));
+    await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+                title: const Text('Nouvelle dépense'),
+                content: Column(mainAxisSize: MainAxisSize.min, children: [
+                  TextField(
+                      controller: label,
+                      decoration: const InputDecoration(
+                          labelText: 'Motif (transport, loyer…)')),
+                  TextField(
+                      controller: amount,
+                      keyboardType: TextInputType.number,
+                      decoration:
+                          const InputDecoration(labelText: 'Montant en FCFA'))
+                ]),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('Annuler')),
+                  FilledButton(
+                      onPressed: () async {
+                        try {
+                          await LocalStore.instance.addExpense(
+                              label: label.text,
+                              category: 'autre',
+                              amount: int.parse(amount.text));
+                          if (!context.mounted) return;
+                          Navigator.pop(context);
+                          await widget.onChanged();
+                          if (!mounted) return;
+                          setState(() {});
+                        } catch (e) {
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text(e.toString())));
+                        }
+                      },
+                      child: const Text('Enregistrer'))
+                ]));
   }
+
   @override
-  Widget build(BuildContext context) => Scaffold(floatingActionButton: FloatingActionButton.extended(onPressed: _add, icon: const Icon(Icons.add), label: const Text('Ajouter une dépense')), body: FutureBuilder<List<Map<String, Object?>>>(future: LocalStore.instance.db.query('expenses', orderBy: 'occurred_at DESC', limit: 100), builder: (context, snapshot) {
-    final rows = snapshot.data ?? [];
-    return ListView(padding: const EdgeInsets.all(16), children: [Text('Dépenses', style: Theme.of(context).textTheme.headlineSmall), if (rows.isEmpty) const Text('Aucune dépense enregistrée.'), ...rows.map((x) => Card(child: ListTile(title: Text(x['label'] as String), subtitle: Text(x['category'] as String), trailing: Text(_money(x['amount'] as int)))))]);
-  }));
+  Widget build(BuildContext context) => Scaffold(
+      floatingActionButton: widget.canWrite
+          ? FloatingActionButton.extended(
+              onPressed: _add,
+              icon: const Icon(Icons.add),
+              label: const Text('Ajouter une dépense'))
+          : null,
+      body: FutureBuilder<List<Map<String, Object?>>>(
+          future: LocalStore.instance.db
+              .query('expenses', orderBy: 'occurred_at DESC', limit: 100),
+          builder: (context, snapshot) {
+            final rows = snapshot.data ?? [];
+            return ListView(padding: const EdgeInsets.all(16), children: [
+              Text('Dépenses',
+                  style: Theme.of(context).textTheme.headlineSmall),
+              if (rows.isEmpty) const Text('Aucune dépense enregistrée.'),
+              ...rows.map((x) => Card(
+                  child: ListTile(
+                      title: Text(x['label'] as String),
+                      subtitle: Text(x['category'] as String),
+                      trailing: Text(_money(x['amount'] as int)))))
+            ]);
+          }));
 }
 
 class ReportsPage extends StatelessWidget {
   const ReportsPage({super.key});
   @override
-  Widget build(BuildContext context) => FutureBuilder<Map<String, int>>(future: LocalStore.instance.dailySummary(), builder: (context, snapshot) {
-    final data = snapshot.data ?? {};
-    return ListView(padding: const EdgeInsets.all(20), children: [Text('Résumé du jour', style: Theme.of(context).textTheme.headlineSmall), const SizedBox(height: 12),
-      _ReportLine(label: 'Ventes (chiffre d’affaires)', value: _money(data['revenue'] ?? 0)),
-      _ReportLine(label: 'Argent effectivement reçu', value: _money(data['cash_received'] ?? 0)),
-      _ReportLine(label: 'Coût des produits vendus', value: _money((data['revenue'] ?? 0) - (data['gross_profit'] ?? 0))),
-      _ReportLine(label: 'Marge brute estimée', value: _money(data['gross_profit'] ?? 0)),
-      _ReportLine(label: 'Dépenses courantes', value: _money(data['expenses'] ?? 0)),
-      _ReportLine(label: 'Bénéfice estimé', value: _money(data['estimated_profit'] ?? 0)),
-      const SizedBox(height: 12), const Text('Rapport local simple. Les PDF/CSV et périodes détaillées sont à connecter aux routes Standard/Basique du backend.')]);
-  });
+  Widget build(BuildContext context) => FutureBuilder<Map<String, int>>(
+      future: LocalStore.instance.dailySummary(),
+      builder: (context, snapshot) {
+        final data = snapshot.data ?? {};
+        return ListView(padding: const EdgeInsets.all(20), children: [
+          Text('Résumé du jour',
+              style: Theme.of(context).textTheme.headlineSmall),
+          const SizedBox(height: 12),
+          _ReportLine(
+              label: 'Ventes (chiffre d’affaires)',
+              value: _money(data['revenue'] ?? 0)),
+          _ReportLine(
+              label: 'Argent effectivement reçu',
+              value: _money(data['cash_received'] ?? 0)),
+          _ReportLine(
+              label: 'Coût des produits vendus',
+              value:
+                  _money((data['revenue'] ?? 0) - (data['gross_profit'] ?? 0))),
+          _ReportLine(
+              label: 'Marge brute estimée',
+              value: _money(data['gross_profit'] ?? 0)),
+          _ReportLine(
+              label: 'Dépenses courantes',
+              value: _money(data['expenses'] ?? 0)),
+          _ReportLine(
+              label: 'Bénéfice estimé',
+              value: _money(data['estimated_profit'] ?? 0)),
+          const SizedBox(height: 12),
+          const Text(
+              'Rapport local simple. Les PDF/CSV et périodes détaillées sont à connecter aux routes Standard/Basique du backend.')
+        ]);
+      });
 }
 
 class _ReportLine extends StatelessWidget {
   const _ReportLine({required this.label, required this.value});
   final String label, value;
   @override
-  Widget build(BuildContext context) => Card(child: ListTile(title: Text(label), trailing: Text(value, style: const TextStyle(fontWeight: FontWeight.bold, color: _brandGreen))));
+  Widget build(BuildContext context) => Card(
+      child: ListTile(
+          title: Text(label),
+          trailing: Text(value,
+              style: const TextStyle(
+                  fontWeight: FontWeight.bold, color: _brandGreen))));
 }
 
 class SubscriptionPage extends StatefulWidget {
-  const SubscriptionPage({required this.demo, super.key});
+  const SubscriptionPage(
+      {required this.demo, required this.workspaceId, super.key});
   final bool demo;
+  final String? workspaceId;
   @override
   State<SubscriptionPage> createState() => _SubscriptionPageState();
 }
@@ -1091,18 +2542,28 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
   @override
   void initState() {
     super.initState();
-    if (!widget.demo) { _load(); }
+    if (!widget.demo) {
+      _load();
+    }
   }
 
   @override
-  void dispose() { _reference.dispose(); super.dispose(); }
+  void dispose() {
+    _reference.dispose();
+    super.dispose();
+  }
 
   Future<Map<String, dynamic>> _get(String path) async {
-    if (_apiBase.isEmpty) throw StateError('Le backend n’est pas configuré (API_BASE_URL).');
+    if (_apiBase.isEmpty) {
+      throw StateError('Le backend n’est pas configuré (API_BASE_URL).');
+    }
     final token = Supabase.instance.client.auth.currentSession?.accessToken;
     if (token == null) throw StateError('Session utilisateur absente.');
-    final response = await http.get(Uri.parse('$_apiBase/api/v1/$path'),
-      headers: {'Authorization': 'Bearer $token'});
+    final response =
+        await http.get(Uri.parse('$_apiBase/api/v1/$path'), headers: {
+      'Authorization': 'Bearer $token',
+      if (widget.workspaceId != null) 'X-Workspace-ID': widget.workspaceId!
+    });
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw StateError('Backend (${response.statusCode}) : ${response.body}');
     }
@@ -1110,30 +2571,46 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
   }
 
   Future<void> _load() async {
-    setState(() { _loading = true; _error = null; });
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
       final results = await Future.wait([
-        _get('subscription/me'), _get('subscription/plans'),
+        _get('subscription/me'),
+        _get('subscription/plans'),
         _getList('subscription/payments/me'),
       ]);
       if (!mounted) return;
       setState(() {
         _subscription = results[0] as Map<String, dynamic>;
-        _plans = (results[1] as Map<String, dynamic>)['plans'] as List<dynamic>? ?? [];
+        _plans =
+            (results[1] as Map<String, dynamic>)['plans'] as List<dynamic>? ??
+                [];
         _payments = results[2] as List<dynamic>;
-        _planCode ??= (_plans.cast<Map<String, dynamic>>().where((p) => p['code'] != 'discovery').firstOrNull?['code'] as String?);
+        _planCode ??= (_plans
+            .cast<Map<String, dynamic>>()
+            .where((p) => p['code'] != 'discovery')
+            .firstOrNull?['code'] as String?);
       });
     } catch (error) {
       if (mounted) setState(() => _error = error.toString());
-    } finally { if (mounted) setState(() => _loading = false); }
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
   }
 
   Future<List<dynamic>> _getList(String path) async {
-    if (_apiBase.isEmpty) throw StateError('Le backend n’est pas configuré (API_BASE_URL).');
+    if (_apiBase.isEmpty) {
+      throw StateError('Le backend n’est pas configuré (API_BASE_URL).');
+    }
     final token = Supabase.instance.client.auth.currentSession?.accessToken;
     if (token == null) throw StateError('Session utilisateur absente.');
-    final response = await http.get(Uri.parse('$_apiBase/api/v1/$path'),
-      headers: {'Authorization': 'Bearer $token'});
+    final response =
+        await http.get(Uri.parse('$_apiBase/api/v1/$path'), headers: {
+      'Authorization': 'Bearer $token',
+      if (widget.workspaceId != null) 'X-Workspace-ID': widget.workspaceId!
+    });
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw StateError('Backend (${response.statusCode}) : ${response.body}');
     }
@@ -1141,34 +2618,163 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
   }
 
   Future<void> _submitPaymentRequest() async {
-    final plan = _plans.cast<Map<String, dynamic>>().where((p) => p['code'] == _planCode).firstOrNull;
+    final plan = _plans
+        .cast<Map<String, dynamic>>()
+        .where((p) => p['code'] == _planCode)
+        .firstOrNull;
     if (plan == null || _reference.text.trim().length < 4) {
-      setState(() => _error = 'Choisissez une formule et saisissez la référence fournie après le paiement.');
+      setState(() => _error =
+          'Choisissez une formule et saisissez la référence fournie après le paiement.');
       return;
     }
-    final amount = (plan['monthly_price'] as num).toInt() * _months;
-    final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
-      title: const Text('Déclarer le paiement'),
-      content: Text('Confirmez-vous avoir payé $amount FCFA pour ${plan['label']} ($_months mois) ? Vérifiez les coordonnées marchand GLUCK ONE avant tout transfert. Cette demande restera en attente de vérification.'),
-      actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Annuler')),
-        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Confirmer'))],
-    ));
+    final amount = subscriptionAmount(plan, _months);
+    final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+              title: const Text('Déclarer le paiement'),
+              content: Text(
+                  'Confirmez-vous avoir payé $amount FCFA pour ${plan['label']} ($_months mois) ? Vérifiez les coordonnées marchand GLUCK ONE avant tout transfert. Cette demande restera en attente de vérification.'),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(context, false),
+                    child: const Text('Annuler')),
+                FilledButton(
+                    onPressed: () => Navigator.pop(context, true),
+                    child: const Text('Confirmer'))
+              ],
+            ));
     if (confirmed != true || !mounted) return;
-    setState(() { _loading = true; _error = null; });
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
       final token = Supabase.instance.client.auth.currentSession?.accessToken;
-      if (_apiBase.isEmpty || token == null) throw StateError('Backend ou session utilisateur indisponible.');
-      final response = await http.post(Uri.parse('$_apiBase/api/v1/subscription/payment-requests'),
-        headers: {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'},
-        body: jsonEncode({'plan_code': _planCode, 'months': _months, 'amount': amount,
-          'payment_method': _method, 'reference': _reference.text.trim()}));
+      if (_apiBase.isEmpty || token == null) {
+        throw StateError('Backend ou session utilisateur indisponible.');
+      }
+      final response = await http.post(
+          Uri.parse('$_apiBase/api/v1/subscription/payment-requests'),
+          headers: {
+            'Authorization': 'Bearer $token',
+            'Content-Type': 'application/json',
+            if (widget.workspaceId != null)
+              'X-Workspace-ID': widget.workspaceId!
+          },
+          body: jsonEncode({
+            'plan_code': _planCode,
+            'months': _months,
+            'amount': amount,
+            'payment_method': _method,
+            'reference': _reference.text.trim()
+          }));
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw StateError('Backend (${response.statusCode}) : ${response.body}');
       }
       _reference.clear();
       await _load();
-    } catch (error) { if (mounted) setState(() => _error = error.toString()); }
-    finally { if (mounted) setState(() => _loading = false); }
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString());
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _startPayDunyaCheckout() async {
+    final plan = _plans
+        .cast<Map<String, dynamic>>()
+        .where((p) => p['code'] == _planCode)
+        .firstOrNull;
+    if (plan == null) {
+      setState(() => _error = 'Choisissez une formule avant de continuer.');
+      return;
+    }
+    final amount = subscriptionAmount(plan, _months);
+    final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+              title: const Text('Ouvrir le paiement PayDunya'),
+              content: Text(
+                  'La demande Sandbox sera créée pour $amount FCFA · ${plan['label']} · $_months mois. Le retour depuis PayDunya ne suffit pas à activer l’abonnement; GLUCK ONE vérifiera le statut côté serveur.'),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(context, false),
+                    child: const Text('Annuler')),
+                FilledButton(
+                    onPressed: () => Navigator.pop(context, true),
+                    child: const Text('Continuer'))
+              ],
+            ));
+    if (confirmed != true || !mounted) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final token = Supabase.instance.client.auth.currentSession?.accessToken;
+      if (_apiBase.isEmpty || token == null) {
+        throw StateError('Backend ou session utilisateur indisponible.');
+      }
+      final response = await http.post(
+          Uri.parse('$_apiBase/api/v1/subscription/payment-intents'),
+          headers: {
+            'Authorization': 'Bearer $token',
+            'Content-Type': 'application/json',
+            if (widget.workspaceId != null)
+              'X-Workspace-ID': widget.workspaceId!,
+          },
+          body: jsonEncode({'plan_code': _planCode, 'months': _months}));
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw StateError('Backend (${response.statusCode}) : ${response.body}');
+      }
+      final result = jsonDecode(response.body) as Map<String, dynamic>;
+      final checkoutUrl = Uri.tryParse(result['checkout_url'] as String? ?? '');
+      if (checkoutUrl == null || checkoutUrl.scheme != 'https' ||
+          checkoutUrl.host != 'app.paydunya.com') {
+        throw StateError('Le backend n’a pas renvoyé une URL PayDunya autorisée.');
+      }
+      if (!await launchUrl(checkoutUrl, mode: LaunchMode.externalApplication)) {
+        throw StateError('Impossible d’ouvrir le paiement PayDunya sur cet appareil.');
+      }
+      await _load();
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString());
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _verifyPayDunyaPayment(String reference) async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final token = Supabase.instance.client.auth.currentSession?.accessToken;
+      if (_apiBase.isEmpty || token == null) {
+        throw StateError('Backend ou session utilisateur indisponible.');
+      }
+      final response = await http.post(
+          Uri.parse('$_apiBase/api/v1/subscription/payments/${Uri.encodeComponent(reference)}/verify'),
+          headers: {
+            'Authorization': 'Bearer $token',
+            if (widget.workspaceId != null)
+              'X-Workspace-ID': widget.workspaceId!,
+          });
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw StateError('Backend (${response.statusCode}) : ${response.body}');
+      }
+      final result = jsonDecode(response.body) as Map<String, dynamic>;
+      if (result['status'] == 'completed' || result['processed'] == true) {
+        await _load();
+      } else if (mounted) {
+        setState(() => _error = 'Le paiement est ${result['status'] ?? 'en attente'}. Réessayez la vérification plus tard.');
+      }
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString());
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
   }
 
   @override
@@ -1176,66 +2782,194 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
     if (widget.demo) {
       return ListView(padding: const EdgeInsets.all(20), children: [
         Text('Abonnement', style: Theme.of(context).textTheme.headlineSmall),
-        const Card(child: ListTile(leading: Icon(Icons.info_outline), title: Text('Données d’abonnement non disponibles en démonstration'),
-          subtitle: Text('La démo locale ne contacte pas le backend et ne présente aucun droit ou paiement simulé.'))),
+        const Card(
+            child: ListTile(
+                leading: Icon(Icons.info_outline),
+                title: Text(
+                    'Données d’abonnement non disponibles en démonstration'),
+                subtitle: Text(
+                    'La démo locale ne contacte pas le backend et ne présente aucun droit ou paiement simulé.'))),
       ]);
     }
     final current = _subscription;
     final quota = (current?['quota_usage'] as Map<String, dynamic>?) ?? {};
     final features = (current?['feature_access'] as List<dynamic>?) ?? [];
-    final selectedPlan = _plans.cast<Map<String, dynamic>>().where((p) => p['code'] == _planCode).firstOrNull;
-    return RefreshIndicator(onRefresh: _load, child: ListView(padding: const EdgeInsets.all(16), children: [
-      Row(children: [Expanded(child: Text('Abonnement', style: Theme.of(context).textTheme.headlineSmall)),
-        IconButton(onPressed: _loading ? null : _load, tooltip: 'Actualiser', icon: const Icon(Icons.refresh))]),
-      if (_loading) const LinearProgressIndicator(),
-      if (_error != null) Card(color: Colors.red.shade50, child: Padding(padding: const EdgeInsets.all(12), child: Text(_error!))),
-      if (current == null && _error != null) const Text('Les données réelles de formule ne sont pas chargées.'),
-      if (current != null) ...[
-        Card(child: ListTile(leading: const Icon(Icons.card_membership, color: _brandGreen),
-          title: Text('${(current['plan'] as Map<String, dynamic>)['label']} · ${_money(((current['plan'] as Map<String, dynamic>)['monthly_price'] as num).toInt())}/mois'),
-          subtitle: Text('État : ${current['status']}\nÉchéance : ${current['expires_at'] ?? 'aucune'} · Délai de grâce : ${current['grace_days']} jours'), isThreeLine: true)),
-        Text('Quotas utilisés', style: Theme.of(context).textTheme.titleLarge),
-        ...quota.entries.map((entry) { final value = entry.value as Map<String, dynamic>; return Card(child: ListTile(
-          title: Text(_quotaLabel(entry.key)), trailing: Text(value['used'] == null ? 'Suivi indisponible' : '${value['used']} / ${value['limit']}'),
-          subtitle: Text(value['remaining'] == null ? '${value['status']}' : 'Restant : ${value['remaining']}'))); }),
-        Text('Fonctionnalités', style: Theme.of(context).textTheme.titleLarge),
-        ...features.map((raw) { final item = raw as Map<String, dynamic>; final implemented = item['technical_status'] == 'available'; final entitled = item['plan_entitled'] == true;
-          return ListTile(dense: true, leading: Icon(implemented && entitled ? Icons.check_circle : Icons.info_outline,
-              color: implemented && entitled ? _growthGreen : Colors.grey), title: Text(item['description'] as String),
-            subtitle: Text('${entitled ? 'Incluse' : 'Non incluse'} · ${item['status_message']}')); }),
-      ],
-      const Divider(height: 32), Text('Demander une formule payante', style: Theme.of(context).textTheme.titleLarge),
-      const Text('Effectuez le paiement auprès du marchand officiel et renseignez sa référence. Ne transférez aucun fonds sans avoir confirmé les coordonnées GLUCK ONE.'),
-      if (_plans.isNotEmpty) DropdownButtonFormField<String>(initialValue: _planCode,
-        decoration: const InputDecoration(labelText: 'Formule'),
-        items: _plans.cast<Map<String, dynamic>>().where((p) => p['code'] != 'discovery' && p['active'] == true)
-          .map((p) => DropdownMenuItem(value: p['code'] as String, child: Text('${p['label']} · ${_money((p['monthly_price'] as num).toInt())}/mois'))).toList(),
-        onChanged: (value) => setState(() => _planCode = value)),
-      DropdownButtonFormField<int>(initialValue: _months, decoration: const InputDecoration(labelText: 'Durée'),
-        items: List.generate(12, (i) => i + 1).map((m) => DropdownMenuItem(value: m, child: Text('$m mois'))).toList(),
-        onChanged: (value) => setState(() => _months = value ?? 1)),
-      DropdownButtonFormField<String>(initialValue: _method, decoration: const InputDecoration(labelText: 'Moyen utilisé'),
-        items: const {'orange_money':'Orange Money','moov_money':'Moov Money','telecel_money':'Telecel Money','wave':'Wave'}.entries
-          .map((e) => DropdownMenuItem(value: e.key, child: Text(e.value))).toList(), onChanged: (value) => setState(() => _method = value ?? _method)),
-      TextFormField(controller: _reference, decoration: const InputDecoration(labelText: 'Référence de transaction'), maxLength: 120),
-      if (selectedPlan != null) Text('Montant à déclarer : ${_money((selectedPlan['monthly_price'] as num).toInt() * _months)}'),
-      FilledButton.icon(onPressed: _loading ? null : _submitPaymentRequest,
-        icon: const Icon(Icons.receipt_long), label: const Text('Déclarer un paiement déjà effectué')),
-      Text('Historique des demandes', style: Theme.of(context).textTheme.titleLarge),
-      if (_payments.isEmpty) const Text('Aucune demande enregistrée.'),
-      ..._payments.map((raw) { final payment = raw as Map<String, dynamic>; return Card(child: ListTile(
-        title: Text('${payment['plan_code'] ?? '—'} · ${_money((payment['amount'] as num).toInt())}'),
-        subtitle: Text('${payment['payment_method']} · ${payment['reference']} · ${payment['created_at']}'),
-        trailing: Text(payment['status'] as String))); }),
-    ]));
+    final selectedPlan = _plans
+        .cast<Map<String, dynamic>>()
+        .where((p) => p['code'] == _planCode)
+        .firstOrNull;
+    return RefreshIndicator(
+        onRefresh: _load,
+        child: ListView(padding: const EdgeInsets.all(16), children: [
+          Row(children: [
+            Expanded(
+                child: Text('Abonnement',
+                    style: Theme.of(context).textTheme.headlineSmall)),
+            IconButton(
+                onPressed: _loading ? null : _load,
+                tooltip: 'Actualiser',
+                icon: const Icon(Icons.refresh))
+          ]),
+          if (_loading) const LinearProgressIndicator(),
+          if (_error != null)
+            Card(
+                color: Colors.red.shade50,
+                child: Padding(
+                    padding: const EdgeInsets.all(12), child: Text(_error!))),
+          if (current == null && _error != null)
+            const Text('Les données réelles de formule ne sont pas chargées.'),
+          if (current != null) ...[
+            Card(
+                child: ListTile(
+                    leading:
+                        const Icon(Icons.card_membership, color: _brandGreen),
+                    title: Text(
+                        '${(current['plan'] as Map<String, dynamic>)['label']} · ${_money(((current['plan'] as Map<String, dynamic>)['monthly_price'] as num).toInt())}/${subscriptionPeriodLabel(current['plan'] as Map<String, dynamic>)}'),
+                    subtitle: Text(
+                        'État : ${current['status']}\nÉchéance : ${current['expires_at'] ?? 'aucune'} · Délai de grâce : ${current['grace_days']} jours'),
+                    isThreeLine: true)),
+            Text('Quotas utilisés',
+                style: Theme.of(context).textTheme.titleLarge),
+            ...quota.entries.map((entry) {
+              final value = entry.value as Map<String, dynamic>;
+              return Card(
+                  child: ListTile(
+                      title: Text(_quotaLabel(entry.key)),
+                      trailing: Text(value['used'] == null
+                          ? 'Suivi indisponible'
+                          : '${value['used']} / ${value['limit']}'),
+                      subtitle: Text(value['remaining'] == null
+                          ? '${value['status']}'
+                          : 'Restant : ${value['remaining']}')));
+            }),
+            Text('Fonctionnalités',
+                style: Theme.of(context).textTheme.titleLarge),
+            ...features.map((raw) {
+              final item = raw as Map<String, dynamic>;
+              final implemented = item['technical_status'] == 'available';
+              final entitled = item['plan_entitled'] == true;
+              return ListTile(
+                  dense: true,
+                  leading: Icon(
+                      implemented && entitled
+                          ? Icons.check_circle
+                          : Icons.info_outline,
+                      color:
+                          implemented && entitled ? _growthGreen : Colors.grey),
+                  title: Text(item['description'] as String),
+                  subtitle: Text(
+                      '${entitled ? 'Incluse' : 'Non incluse'} · ${item['status_message']}'));
+            }),
+          ],
+          const Divider(height: 32),
+          Text('Paiement sécurisé PayDunya',
+              style: Theme.of(context).textTheme.titleLarge),
+          const Text(
+              'PayDunya est raccordé au Sandbox. Aucun paiement réel ni abonnement commercial ne sera activé par ces essais. Le statut est confirmé par le backend auprès de PayDunya.'),
+          FilledButton.icon(
+              onPressed: _loading ? null : _startPayDunyaCheckout,
+              icon: const Icon(Icons.open_in_new),
+              label: const Text('Payer avec PayDunya Sandbox')),
+          const Divider(height: 32),
+          Text('Demander une formule payante',
+              style: Theme.of(context).textTheme.titleLarge),
+          const Text(
+              'Demande de paiement manuel : effectuez le transfert uniquement après avoir confirmé les coordonnées officielles GLUCK ONE, puis saisissez la référence pour vérification par un administrateur.'),
+          if (_plans.isNotEmpty)
+            DropdownButtonFormField<String>(
+                initialValue: _planCode,
+                decoration: const InputDecoration(labelText: 'Formule'),
+                items: _plans
+                    .cast<Map<String, dynamic>>()
+                    .where(
+                        (p) => p['code'] != 'discovery' && p['active'] == true)
+                    .map((p) => DropdownMenuItem(
+                        value: p['code'] as String,
+                        child: Text(
+                            '${p['label']} · ${_money((p['monthly_price'] as num).toInt())}/${subscriptionPeriodLabel(p)}')))
+                    .toList(),
+                onChanged: (value) => setState(() {
+                      _planCode = value;
+                      final plan = _plans
+                          .cast<Map<String, dynamic>>()
+                          .where((p) => p['code'] == value)
+                          .firstOrNull;
+                      final periodMonths =
+                          (plan?['period_months'] as num?)?.toInt() ?? 1;
+                      if (_months % periodMonths != 0) _months = periodMonths;
+                    })),
+          DropdownButtonFormField<int>(
+              initialValue: _months,
+              decoration: const InputDecoration(labelText: 'Durée'),
+              items: List.generate(12, (i) => i + 1)
+                  .where((m) {
+                    final periodMonths =
+                        (selectedPlan?['period_months'] as num?)?.toInt() ?? 1;
+                    return m % periodMonths == 0;
+                  })
+                  .map(
+                      (m) => DropdownMenuItem(value: m, child: Text('$m mois')))
+                  .toList(),
+              onChanged: (value) => setState(() => _months = value ?? 1)),
+          DropdownButtonFormField<String>(
+              initialValue: _method,
+              decoration: const InputDecoration(labelText: 'Moyen utilisé'),
+              items: const {
+                'orange_money': 'Orange Money',
+                'moov_money': 'Moov Money',
+                'telecel_money': 'Telecel Money',
+                'wave': 'Wave'
+              }
+                  .entries
+                  .map((e) =>
+                      DropdownMenuItem(value: e.key, child: Text(e.value)))
+                  .toList(),
+              onChanged: (value) => setState(() => _method = value ?? _method)),
+          TextFormField(
+              controller: _reference,
+              decoration:
+                  const InputDecoration(labelText: 'Référence de transaction'),
+              maxLength: 120),
+          if (selectedPlan != null)
+            Text(
+                'Montant à déclarer : ${_money(subscriptionAmount(selectedPlan, _months))}'),
+          FilledButton.icon(
+              onPressed: _loading ? null : _submitPaymentRequest,
+              icon: const Icon(Icons.receipt_long),
+              label: const Text('Déclarer un paiement déjà effectué')),
+          Text('Historique des demandes',
+              style: Theme.of(context).textTheme.titleLarge),
+          if (_payments.isEmpty) const Text('Aucune demande enregistrée.'),
+          ..._payments.map((raw) {
+            final payment = raw as Map<String, dynamic>;
+            return Card(
+                child: ListTile(
+                    title: Text(
+                        '${payment['plan_code'] ?? '—'} · ${_money((payment['amount'] as num).toInt())}'),
+                    subtitle: Text(
+                        '${payment['payment_method']} · ${payment['reference']} · ${payment['created_at']}'),
+                    trailing: payment['payment_method'] == 'paydunya' &&
+                            payment['status'] == 'pending'
+                        ? TextButton(
+                            onPressed: _loading
+                                ? null
+                                : () => _verifyPayDunyaPayment(
+                                    payment['reference'] as String),
+                            child: const Text('Vérifier'))
+                        : Text(payment['status'] as String)));
+          }),
+        ]));
   }
 
   String _quotaLabel(String key) => switch (key) {
-    'products' => 'Produits', 'operations_month' => 'Opérations ce mois-ci',
-    'open_credits' => 'Crédits clients ouverts', 'history_days' => 'Historique',
-    'voice_minutes' => 'Minutes vocales', _ => key,
-  };
+        'products' => 'Produits',
+        'operations_month' => 'Opérations ce mois-ci',
+        'open_credits' => 'Crédits clients ouverts',
+        'history_days' => 'Historique',
+        'voice_minutes' => 'Minutes vocales',
+        _ => key,
+      };
 }
 
-String _money(int value) => '${value.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ' ')} FCFA';
-
+String _money(int value) =>
+    '${value.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ' ')} FCFA';

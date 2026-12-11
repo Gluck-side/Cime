@@ -1,4 +1,4 @@
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from contextvars import ContextVar
 from contextlib import contextmanager
@@ -235,6 +235,32 @@ def effective_plan(code: str, db: Session) -> Plan | None:
     return DEFAULT_PLANS.get(code)
 
 
+def _discovery_plan(db: Session) -> Plan:
+    """Use the current server-side Discovery limits for accounts without an active plan."""
+    return effective_plan("discovery", db) or DEFAULT_PLANS["discovery"]
+
+
+def _available_features(plan: Plan) -> list[str]:
+    return [feature_id for feature_id in plan.features
+        if FEATURE_REGISTRY.get(feature_id, {}).get("technical_status") == "available"]
+
+
+def _current_entitlements(plan: Plan, db: Session) -> Plan:
+    """Keep the purchased price snapshot, but apply live admin-managed limits and rights."""
+    configured = effective_plan(plan.code, db)
+    if configured is None:
+        return plan
+    return replace(plan,
+        max_products=configured.max_products,
+        max_operations_month=configured.max_operations_month,
+        max_open_credits=configured.max_open_credits,
+        history_days=configured.history_days,
+        voice_minutes=configured.voice_minutes,
+        features=dict(configured.features),
+        max_members=configured.max_members,
+        owner_counts_toward_member_limit=configured.owner_counts_toward_member_limit)
+
+
 def plan_is_purchasable(row: SubscriptionPlan | None) -> bool:
     """Defaults exist without rows in local unit tests; persisted archives never sell."""
     return row is None or (row.active and row.archived_at is None)
@@ -278,9 +304,8 @@ def state_for_user(user_id, db: Session) -> PlanState:
         .where(Subscription.started_at <= now)
         .order_by(Subscription.started_at.desc(), Subscription.created_at.desc()).limit(1))
     if sub is None:
-        discovery = DEFAULT_PLANS["discovery"]
-        available = [feature_id for feature_id in discovery.features
-            if FEATURE_REGISTRY.get(feature_id, {}).get("technical_status") == "available"]
+        discovery = _discovery_plan(db)
+        available = _available_features(discovery)
         return PlanState(discovery, "discovery", None, None, 0, available)
     plan = (plan_from_snapshot(sub.plan_snapshot) if sub.plan_snapshot
             else effective_plan(sub.plan_code, db)) or DEFAULT_PLANS["discovery"]
@@ -289,13 +314,12 @@ def state_for_user(user_id, db: Session) -> PlanState:
         expires = expires.replace(tzinfo=timezone.utc)
     grace_ends = expires + timedelta(days=sub.grace_days)
     if sub.status == SubscriptionStatus.active and now <= grace_ends:
-        current = plan
+        current = _current_entitlements(plan, db)
         status = "active" if now <= expires else "grace_period"
     else:
-        current = DEFAULT_PLANS["discovery"]
+        current = _discovery_plan(db)
         status = "discovery_after_expiry" if sub.status != SubscriptionStatus.suspended else "suspended"
-    entitled = [feature_id for feature_id in current.features
-        if FEATURE_REGISTRY.get(feature_id, {}).get("technical_status") == "available"]
+    entitled = _available_features(current)
     return PlanState(current, status, sub.started_at, sub.expires_at,
         sub.grace_days, entitled)
 
@@ -314,9 +338,8 @@ def state_for_workspace(workspace_id, db: Session) -> PlanState:
             Subscription.user_id == workspace.owner_user_id, Subscription.started_at <= now)
             .order_by(Subscription.started_at.desc(), Subscription.created_at.desc()).limit(1))
     if sub is None:
-        discovery = DEFAULT_PLANS["discovery"]
-        available = [key for key in discovery.features
-            if FEATURE_REGISTRY.get(key, {}).get("technical_status") == "available"]
+        discovery = _discovery_plan(db)
+        available = _available_features(discovery)
         return PlanState(discovery, "discovery", None, None, 0, available)
     plan = (plan_from_snapshot(sub.plan_snapshot) if sub.plan_snapshot
             else effective_plan(sub.plan_code, db)) or DEFAULT_PLANS["discovery"]
@@ -325,13 +348,12 @@ def state_for_workspace(workspace_id, db: Session) -> PlanState:
         expires = expires.replace(tzinfo=timezone.utc)
     grace_ends = expires + timedelta(days=sub.grace_days)
     if sub.status == SubscriptionStatus.active and now <= grace_ends:
-        current = plan
+        current = _current_entitlements(plan, db)
         status = "active" if now <= expires else "grace_period"
     else:
-        current = DEFAULT_PLANS["discovery"]
+        current = _discovery_plan(db)
         status = "discovery_after_expiry" if sub.status != SubscriptionStatus.suspended else "suspended"
-    available = [key for key in current.features
-        if FEATURE_REGISTRY.get(key, {}).get("technical_status") == "available"]
+    available = _available_features(current)
     return PlanState(current, status, sub.started_at, sub.expires_at, sub.grace_days, available)
 
 

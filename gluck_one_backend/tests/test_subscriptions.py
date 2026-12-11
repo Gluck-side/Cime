@@ -264,7 +264,7 @@ def test_annual_custom_plan_uses_period_price_and_promotion_quote(client, databa
     db.close()
 
 
-def test_existing_subscription_keeps_entitlements_after_plan_edit_and_archive(client, database):
+def test_existing_subscription_uses_live_entitlements_after_plan_edit(client, database):
     admin, customer = _customer(client, database)
     client.app.dependency_overrides[current_profile] = lambda: admin
     payload = {
@@ -287,17 +287,17 @@ def test_existing_subscription_keeps_entitlements_after_plan_edit_and_archive(cl
     client.app.dependency_overrides[current_profile] = lambda: customer
     state = client.get("/api/v1/subscription/me").json()
     assert state["plan"]["monthly_price"] == 1000
-    assert state["plan"]["max_products"] == 8
+    assert state["plan"]["max_products"] == 1
     assert next(feature for feature in state["feature_access"]
-        if feature["id"] == "daily_summary")["plan_entitled"] is True
-    for index in range(8):
+        if feature["id"] == "daily_summary")["plan_entitled"] is False
+    for index in range(1):
         response = client.post("/api/v1/products", json={
             "name": f"Ancien droit {index}", "unit": "unité", "purchase_price": 0,
             "retail_price": 1, "stock_quantity": 0,
         })
         assert response.status_code == 201
     denied = client.post("/api/v1/products", json={
-        "name": "Neuvième", "unit": "unité", "purchase_price": 0,
+        "name": "Deuxième", "unit": "unité", "purchase_price": 0,
         "retail_price": 1, "stock_quantity": 0,
     })
     assert denied.status_code == 403

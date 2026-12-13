@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
@@ -74,9 +74,21 @@ class WorkspaceCreate(BaseModel):
 
 
 class InvitationCreate(BaseModel):
-    phone_number: str = Field(pattern=r"^\+[1-9][0-9]{7,14}$")
+    email: str | None = Field(default=None, max_length=320)
+    phone_number: str | None = Field(default=None, pattern=r"^\+[1-9][0-9]{7,14}$")
     role: str = Field(pattern="^(admin|manager|cashier|seller|stock_manager|member|viewer)$")
     expires_in_hours: int = Field(default=168, ge=1, le=720)
+
+    @model_validator(mode="after")
+    def validate_target(self):
+        if (self.email is None) == (self.phone_number is None):
+            raise ValueError("Indiquez exactement une adresse e-mail ou un numéro de téléphone.")
+        if self.email is not None:
+            value = self.email.strip().lower()
+            if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", value):
+                raise ValueError("Saisissez une adresse e-mail valide.")
+            self.email = value
+        return self
 
 
 class InvitationToken(BaseModel):
@@ -373,10 +385,21 @@ def list_workspace_members(workspace_id: uuid.UUID, profile: CurrentProfile,
         WorkspaceMember.status.in_(("active", "invited", "suspended")))).all()
     users = {item.id: item for item in db.scalars(select(Profile).where(
         Profile.id.in_([row.user_id for row in rows]))).all()} if rows else {}
+    member_emails = {}
+    if rows:
+        accepted_invites = db.scalars(select(WorkspaceInvitation).where(
+            WorkspaceInvitation.workspace_id == context.id,
+            WorkspaceInvitation.status == "accepted",
+            WorkspaceInvitation.accepted_by.in_([row.user_id for row in rows]),
+            WorkspaceInvitation.email.is_not(None),
+        ).order_by(WorkspaceInvitation.created_at.desc())).all()
+        for invite in accepted_invites:
+            member_emails.setdefault(invite.accepted_by, invite.email)
     return [{"id": str(row.id), "user_id": str(row.user_id), "role": row.role,
              "status": row.status, "joined_at": row.joined_at,
              "full_name": users[row.user_id].full_name,
              "phone_number": users[row.user_id].phone_number,
+             "email": member_emails.get(row.user_id),
              "is_owner": row.user_id == context.owner_user_id} for row in rows]
 
 
@@ -407,7 +430,7 @@ def list_workspace_invitations(workspace_id: uuid.UUID, profile: CurrentProfile,
         WorkspaceInvitation.workspace_id == context.id).order_by(
             WorkspaceInvitation.created_at.desc())).all()
     db.commit()
-    return [{"id": str(row.id), "phone_number": row.phone_number,
+    return [{"id": str(row.id), "phone_number": row.phone_number, "email": row.email,
              "role": row.role, "status": row.status, "expires_at": row.expires_at,
              "created_at": row.created_at} for row in rows]
 
@@ -418,9 +441,12 @@ def create_workspace_invitation(workspace_id: uuid.UUID, payload: InvitationCrea
     context = _fresh_write_context(workspace_id, profile, db, "workspace.members.manage")
     _check_assignable_role(context, payload.role)
     now = datetime.now(timezone.utc)
+    email = payload.email
     phone = _normalize_phone(payload.phone_number)
-    target_key = phone
-    existing_user = db.scalar(select(Profile).where(Profile.phone_number == phone))
+    target_key = f"email:{email}" if email else phone
+    existing_user = None
+    if phone:
+        existing_user = db.scalar(select(Profile).where(Profile.phone_number == phone))
     if existing_user is not None:
         existing_member = db.scalar(select(WorkspaceMember).where(
             WorkspaceMember.workspace_id == context.id,
@@ -436,6 +462,23 @@ def create_workspace_invitation(workspace_id: uuid.UUID, payload: InvitationCrea
         if blocked_member is not None:
             raise HTTPException(409, {"code": "workspace_member_suspended",
                                       "message": "Ce membre est suspendu. Réactivez ou révoquez son adhésion avant de l’inviter."})
+    elif email:
+        previous_email_invite = db.scalar(select(WorkspaceInvitation).where(
+            WorkspaceInvitation.workspace_id == context.id,
+            WorkspaceInvitation.email == email,
+            WorkspaceInvitation.status == "accepted",
+        ).order_by(WorkspaceInvitation.created_at.desc()))
+        if previous_email_invite and previous_email_invite.accepted_by:
+            existing_member = db.scalar(select(WorkspaceMember).where(
+                WorkspaceMember.workspace_id == context.id,
+                WorkspaceMember.user_id == previous_email_invite.accepted_by,
+                WorkspaceMember.status.in_(("active", "suspended"))))
+            if existing_member is not None:
+                code = "workspace_member_suspended" if existing_member.status == "suspended" else "already_workspace_member"
+                message = ("Ce membre est suspendu. Réactivez ou révoquez son adhésion avant de l’inviter."
+                           if existing_member.status == "suspended" else
+                           "Ce compte est déjà membre de cet espace.")
+                raise HTTPException(409, {"code": code, "message": message})
     _require_invitation_capacity(context.id, db, now)
     duplicate = db.scalar(select(WorkspaceInvitation.id).where(
         WorkspaceInvitation.workspace_id == context.id,
@@ -444,11 +487,11 @@ def create_workspace_invitation(workspace_id: uuid.UUID, payload: InvitationCrea
         WorkspaceInvitation.expires_at > now))
     if duplicate is not None:
         raise HTTPException(409, {"code": "workspace_invitation_pending",
-                                  "message": "Une invitation non expirée existe déjà pour ce numéro."})
+                                  "message": "Une invitation non expirée existe déjà pour cette adresse ou ce numéro."})
     # Reuse a removed membership row; never delete the profile or its personal space.
     token = secrets.token_urlsafe(32)
     invitation = WorkspaceInvitation(workspace_id=context.id, invited_by=profile.id,
-        phone_number=phone, target_key=target_key, role=payload.role,
+        email=email, phone_number=phone, target_key=target_key, role=payload.role,
         token_hash=_hash_invitation_token(token), status="pending",
         expires_at=now + timedelta(hours=payload.expires_in_hours))
     db.add(invitation)
@@ -457,12 +500,12 @@ def create_workspace_invitation(workspace_id: uuid.UUID, payload: InvitationCrea
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(409, {"code": "workspace_invitation_pending",
-            "message": "Une invitation non expirée existe déjà pour ce numéro."}) from exc
+            "message": "Une invitation non expirée existe déjà pour cette adresse ou ce numéro."}) from exc
     _write_audit(db, context, profile.id, "workspace.invitation.created", str(invitation.id),
-        new_value={"phone_number": phone, "role": payload.role,
+        new_value={"email": email, "phone_number": phone, "role": payload.role,
                    "expires_at": invitation.expires_at.isoformat()})
     db.commit()
-    return {"id": str(invitation.id), "phone_number": phone, "role": payload.role,
+    return {"id": str(invitation.id), "email": email, "phone_number": phone, "role": payload.role,
             "status": invitation.status, "expires_at": invitation.expires_at,
             "token": token, "delivery": "manual_copy_required"}
 
@@ -495,7 +538,8 @@ def renew_workspace_invitation(workspace_id: uuid.UUID, invitation_id: uuid.UUID
         old_value={"status": "expired" if expires <= now else "pending"},
         new_value={"status": "pending", "expires_at": invitation.expires_at.isoformat()})
     db.commit()
-    return {"id": str(invitation.id), "phone_number": invitation.phone_number,
+    return {"id": str(invitation.id), "email": invitation.email,
+            "phone_number": invitation.phone_number,
             "role": invitation.role, "status": invitation.status,
             "expires_at": invitation.expires_at, "token": token,
             "delivery": "manual_copy_required"}
@@ -548,9 +592,16 @@ def _respond_to_workspace_invitation(token: str, profile: Profile, db: Session,
     if invitation is None or invitation.status != "pending" or invitation.token_hash != digest:
         raise HTTPException(409, {"code": "workspace_invitation_not_pending",
                                   "message": "Cette invitation n’est plus en attente."})
-    if _normalize_phone(invitation.phone_number) != _normalize_phone(profile.phone_number):
+    if invitation.email:
+        current_email = (getattr(profile, "auth_email", None) or "").strip().lower()
+        identity_matches = current_email == invitation.email.strip().lower()
+        identity_message = "Connectez-vous avec l’adresse e-mail visée par cette invitation."
+    else:
+        identity_matches = _normalize_phone(invitation.phone_number) == _normalize_phone(profile.phone_number)
+        identity_message = "Connectez-vous avec le numéro visé par cette invitation."
+    if not identity_matches:
         raise HTTPException(403, {"code": "workspace_invitation_identity_mismatch",
-                                  "message": "Connectez-vous avec le numéro visé par cette invitation."})
+                                  "message": identity_message})
     now = datetime.now(timezone.utc)
     expires = invitation.expires_at
     if expires.tzinfo is None:

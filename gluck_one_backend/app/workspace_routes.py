@@ -443,7 +443,7 @@ def create_workspace_invitation(workspace_id: uuid.UUID, payload: InvitationCrea
     now = datetime.now(timezone.utc)
     email = payload.email
     phone = _normalize_phone(payload.phone_number)
-    target_key = f"email:{email}" if email else phone
+    target_key = email if email else phone
     existing_user = None
     if phone:
         existing_user = db.scalar(select(Profile).where(Profile.phone_number == phone))

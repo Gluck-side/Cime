@@ -498,9 +498,16 @@ def create_workspace_invitation(workspace_id: uuid.UUID, payload: InvitationCrea
     try:
         db.flush()
     except IntegrityError as exc:
+        constraint_name = getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
+        sqlite_unique_target = (
+            "UNIQUE constraint failed: workspace_invitations.workspace_id, "
+            "workspace_invitations.target_key" in str(exc.orig)
+        )
         db.rollback()
-        raise HTTPException(409, {"code": "workspace_invitation_pending",
-            "message": "Une invitation non expirée existe déjà pour cette adresse ou ce numéro."}) from exc
+        if constraint_name == "uq_workspace_invitation_pending_target" or sqlite_unique_target:
+            raise HTTPException(409, {"code": "workspace_invitation_pending",
+                "message": "Une invitation non expirée existe déjà pour cette adresse ou ce numéro."}) from exc
+        raise
     _write_audit(db, context, profile.id, "workspace.invitation.created", str(invitation.id),
         new_value={"email": email, "phone_number": phone, "role": payload.role,
                    "expires_at": invitation.expires_at.isoformat()})

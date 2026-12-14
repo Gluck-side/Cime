@@ -3,16 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="robots" content="noindex,nofollow">
-  <meta name="description" content="Téléchargez CIME pour Android ou Windows et consultez les versions, les notes de mise à jour et les instructions d’installation.">
+  <meta name="robots" content="index,follow">
+  <meta name="description" content="Téléchargez CIME pour Android. La version Windows sera publiée après validation.">
   <link rel="canonical" href="https://cime-vitrine.onrender.com/telechargements.html">
   <meta property="og:type" content="website"><meta property="og:site_name" content="CIME">
   <meta property="og:title" content="Télécharger CIME — Android et Windows">
-  <meta property="og:description" content="Versions CIME, notes de mise à jour et instructions d’installation.">
+  <meta property="og:description" content="Téléchargez la version Android vérifiée de CIME. La version Windows sera annoncée ici dès sa disponibilité.">
   <meta property="og:image" content="https://cime-vitrine.onrender.com/assets/cime-social-preview.jpg">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="assets/favicon.ico" sizes="any"><link rel="icon" type="image/png" href="assets/favicon.png">
-  <title>Télécharger CIME — Android et Windows</title>
+  <title>Téléchargements CIME — Versions Android et Windows</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -20,77 +20,47 @@
     <a class="brand" href="index.html"><img src="assets/brand_symbol.png" alt=""><span>CIME</span></a>
     <nav aria-label="Navigation principale">
       <a href="index.html#produit">Découvrir CIME</a><a href="index.html#offres">Formules</a>
-      <a href="faq.html">Questions fréquentes</a><a href="assistance.html">Assistance</a>
+      <a href="faq.html">Questions fréquentes</a><a href="assistance.html">Nous contacter</a>
     </nav>
   </header>
-  <main class="page download-page">
-    <p class="eyebrow">APPLICATIONS CIME</p>
-    <h1>Télécharger CIME</h1>
-    <p class="download-intro">Téléchargez CIME pour votre appareil et consultez les informations de version ainsi que les instructions d’installation.</p>
-    <div class="status" id="release-status" role="status" aria-live="polite">La version Android de CIME est disponible ci-dessous.</div>
+  <main class="page">
+    <p class="eyebrow">TÉLÉCHARGEMENTS CIME</p>
+    <h1>Installer CIME</h1>
+    <p>Téléchargez la version Android de CIME et suivez les instructions d’installation. La version Windows sera proposée sur cette page dès qu’elle sera prête.</p>
+    <div class="status" id="release-status" role="status">Chargement des versions disponibles…</div>
 
     <div class="download-list" id="downloads-list" data-release-manifest="downloads.json">
       <section class="download-card" aria-labelledby="android-title" data-platform="android">
         <div>
-          <p class="platform-kicker">TÉLÉPHONE ET TABLETTE</p>
           <h2 id="android-title">Android</h2>
-          <p>Téléchargez CIME pour Android et vérifiez l’empreinte SHA-256 affichée avant l’installation.</p>
-          <dl class="release-details">
-            <div><dt>Version</dt><dd data-release-version>0.1.0+3</dd></div>
-            <div><dt>Fichier</dt><dd data-release-size>—</dd></div>
-            <div><dt>Publication</dt><dd data-release-date>—</dd></div>
-          </dl>
-          <p class="release-meta" data-release-hash hidden></p>
+          <p>La version Android vérifiée de CIME est disponible au téléchargement.</p>
+          <p class="release-meta">Chargement des informations de version…</p>
         </div>
-        <a class="button primary release-action" href="https://cime-vitrine-public.onrender.com/releases/CIME-Android-v0.1.0-build3-Android11-16.apk" target="_blank" rel="noopener noreferrer">Télécharger CIME Android</a>
+        <span class="disabled release-action" aria-disabled="true">Pas encore disponible</span>
       </section>
 
       <section class="download-card" aria-labelledby="windows-title" data-platform="windows">
         <div>
-          <p class="platform-kicker">ORDINATEUR</p>
           <h2 id="windows-title">Windows</h2>
-          <p>CIME est disponible pour les PC compatibles Windows depuis le Microsoft Store.</p>
-        <a class="button primary release-action" href="https://apps.microsoft.com/detail/9p4ttvtq7rz2?hl=fr-FR&amp;gl=BF" target="_blank" rel="noopener noreferrer">Télécharger CIME pour Windows</a>
+          <p>La version Windows n’est pas encore disponible. Elle sera ajoutée ici après validation.</p>
+          <p class="release-meta">Aucun fichier Windows prêt à installer n’est publié.</p>
         </div>
+        <span class="disabled release-action" aria-disabled="true">Pas encore disponible</span>
       </section>
     </div>
 
-    <section class="section install-section" aria-labelledby="install-title">
-      <p class="eyebrow">INSTALLATION</p>
-      <h2 id="install-title">Comment installer CIME ?</h2>
-      <div class="install-grid">
-        <article class="install-card">
-          <h3>Sur Android</h3>
-          <ol>
-            <li>Téléchargez l’APK depuis le bouton publié sur cette page.</li>
-            <li>Ouvrez le fichier téléchargé et suivez l’écran d’installation Android.</li>
-            <li>Si Android demande une autorisation, vérifiez que le fichier vient bien du lien officiel CIME avant de continuer.</li>
-          </ol>
-          <p class="small">La version et les appareils compatibles sont indiqués dans les détails du téléchargement.</p>
-        </article>
-      </div>
-    </section>
-
-    <section class="section release-history" aria-labelledby="history-title">
-      <p class="eyebrow">MISES À JOUR</p>
-      <h2 id="history-title">Historique des versions</h2>
-      <p>Retrouvez ici les versions CIME et leurs notes de mise à jour.</p>
-      <div id="release-history" class="history-list" aria-live="polite">
-        <p class="history-empty">Les notes des versions CIME apparaîtront ici.</p>
-      </div>
-    </section>
-
     <section class="section notice" aria-labelledby="verify-title">
-      <h2 id="verify-title">Un téléchargement vérifié</h2>
-      <p>Chaque téléchargement indique le numéro de version, la date, la taille et l’empreinte SHA-256 du fichier.</p>
+      <h2 id="verify-title">Télécharger en toute confiance</h2>
+      <p>Chaque fichier publié est accompagné de son numéro de version et d’une empreinte permettant de vérifier qu’il n’a pas été modifié. Utilisez uniquement le lien indiqué sur cette page.</p>
     </section>
-    <p><a href="index.html">Retour à l’accueil</a> · <a href="assistance.html">Besoin d’aide ? Contacter l’assistance</a></p>
+    <p><a href="index.html">Retour à l’accueil</a></p>
   </main>
   <footer>
-    <div><strong>CIME · Gestion simple de votre activité</strong><p>Choisissez votre version et suivez les instructions d’installation.</p></div>
+    <div><strong>CIME · Gestion simple de votre activité</strong><p>Android disponible · Version Windows à venir.</p></div>
     <div class="footer-links"><a href="faq.html">Questions fréquentes</a><a href="legal/conditions.html">Conditions</a><a href="legal/confidentialite.html">Confidentialité</a><a href="legal/mentions.html">Mentions légales</a><a href="assistance.html">Nous contacter</a></div>
   </footer>
   <script src="downloads.js" defer></script>
   <script src="site.js" defer></script>
 </body>
 </html>
+

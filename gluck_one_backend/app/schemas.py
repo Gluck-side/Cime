@@ -136,6 +136,19 @@ class ExpenseCreate(BaseModel):
     note: str | None = Field(default=None, max_length=1000)
 
 
+class ExpenseUpdate(BaseModel):
+    label: str | None = Field(default=None, min_length=1, max_length=120)
+    category: str | None = Field(default=None, max_length=60)
+    amount: int | None = Field(default=None, gt=0)
+    note: str | None = Field(default=None, max_length=1000)
+
+    @model_validator(mode="after")
+    def require_changes(self):
+        if not self.model_fields_set:
+            raise ValueError("Aucune modification à enregistrer.")
+        return self
+
+
 class ExpenseRead(BaseModel):
     id: uuid.UUID
     operation_id: uuid.UUID
@@ -496,7 +509,7 @@ class AssistantConfirmRequest(BaseModel):
 
 class SyncOperation(BaseModel):
     operation_id: uuid.UUID
-    type: str = Field(pattern="^(product.create|product.update|sale.create|purchase.create|expense.create|stock.adjust)$")
+    type: str = Field(pattern="^(product.create|product.update|sale.create|purchase.create|expense.create|expense.update|stock.adjust)$")
     created_at: datetime
     payload: dict
 

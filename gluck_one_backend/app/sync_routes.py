@@ -12,8 +12,8 @@ from app.models import (Expense, Product, Purchase, Sale, StockMovement, Subscri
                         SubscriptionStatus, SyncConflict, Workspace)
 from app.plans import grandfathered_sync, state_for_workspace
 from app.routers import (adjust_stock, create_expense, create_product,
-                         create_purchase, create_sale, update_product)
-from app.schemas import (ExpenseCreate, ProductCreate, ProductUpdate, PurchaseCreate, SaleCreate,
+                         create_purchase, create_sale, update_expense, update_product)
+from app.schemas import (ExpenseCreate, ExpenseUpdate, ProductCreate, ProductUpdate, PurchaseCreate, SaleCreate,
                          StockAdjustment, SyncPushRequest)
 from app.workspace_routes import (ActiveWorkspace, require_workspace_permission)
 
@@ -128,6 +128,10 @@ def _apply(event_type: str, payload: dict[str, Any], profile, workspace, db: Ses
         return create_purchase(PurchaseCreate.model_validate(payload), profile, workspace, db)
     if event_type == "expense.create":
         return create_expense(ExpenseCreate.model_validate(payload), profile, workspace, db)
+    if event_type == "expense.update":
+        expense_id = uuid.UUID(payload.pop("expense_id"))
+        return update_expense(expense_id, ExpenseUpdate.model_validate(payload),
+                              profile, workspace, db)
     if event_type == "stock.adjust":
         product_id = uuid.UUID(payload.pop("product_id"))
         return adjust_stock(product_id, StockAdjustment.model_validate(payload), profile, workspace, db)

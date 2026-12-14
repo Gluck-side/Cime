@@ -15,7 +15,7 @@ from app.models import (Expense, OperationCancellation, PlatformSetting, Product
                         RevokedAuthSession,
                         Purchase, PurchaseItem, Sale, SaleItem, SalePayment, StockMovement)
 from app.plans import assert_limit
-from app.schemas import (ExpenseCreate, ExpenseRead, ProductCreate, ProductRead,
+from app.schemas import (ExpenseCreate, ExpenseRead, ExpenseUpdate, ProductCreate, ProductRead,
                          OperationCancellationCreate, ProductUpdate, PurchaseCreate, PurchaseRead,
                          SaleCreate, SaleRead, SalePaymentCreate, SalePaymentRead,
                          StockAdjustment, SummaryRead, TemporaryPasswordChange)
@@ -465,6 +465,31 @@ def create_expense(payload: ExpenseCreate, profile: CurrentProfile, workspace: A
     values["occurred_at"] = values["occurred_at"] or datetime.now(timezone.utc)
     expense = Expense(user_id=profile.id, workspace_id=workspace.id, created_by=profile.id, **values)
     db.add(expense)
+    db.commit()
+    db.refresh(expense)
+    return expense
+
+
+@router.patch("/expenses/{expense_id}", response_model=ExpenseRead)
+def update_expense(expense_id: uuid.UUID, payload: ExpenseUpdate,
+                   profile: CurrentProfile, workspace: ActiveWorkspace,
+                   db: Session = Depends(get_db)):
+    require_workspace_permission(workspace, "expenses.update")
+    expense = db.scalar(select(Expense).where(
+        Expense.id == expense_id, Expense.workspace_id == workspace.id).with_for_update())
+    if expense is None:
+        raise HTTPException(404, "Dépense introuvable dans cet espace.")
+    created_at = expense.created_at
+    if created_at.tzinfo is None:
+        created_at = created_at.replace(tzinfo=timezone.utc)
+    changes = payload.model_dump(exclude_unset=True)
+    if datetime.now(timezone.utc) - created_at > timedelta(days=7):
+        if all(getattr(expense, field) == value for field, value in changes.items()):
+            return expense
+        raise HTTPException(409, {"code": "expense_edit_window_expired",
+            "message": "La modification est disponible pendant sept jours après l’enregistrement."})
+    for field, value in changes.items():
+        setattr(expense, field, value)
     db.commit()
     db.refresh(expense)
     return expense

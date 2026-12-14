@@ -26,7 +26,7 @@ ROLE_PERMISSIONS = {
     "admin": {"workspace.read", "workspace.members.read", "workspace.members.manage",
               "workspace.settings.manage", "products.read", "products.write",
               "sales.read", "sales.write", "purchases.read", "purchases.write",
-              "stock.read", "stock.write", "expenses.read", "expenses.write",
+              "stock.read", "stock.write", "expenses.read", "expenses.write", "expenses.update",
               "subscriptions.read", "subscriptions.manage"},
     "manager": {"workspace.read", "workspace.members.read", "workspace.members.manage",
                 "workspace.settings.manage", "products.read", "products.write",
@@ -36,7 +36,7 @@ ROLE_PERMISSIONS = {
     "cashier": {"workspace.read", "sales.read", "sales.write", "sales.catalog.read", "stock.read"},
     "seller": {"workspace.read", "sales.read", "sales.write", "sales.catalog.read", "stock.read"},
     "stock_manager": {"workspace.read", "products.read", "products.write", "purchases.read",
-                      "purchases.write", "stock.read", "stock.write"},
+                      "purchases.write", "stock.read", "stock.write", "expenses.read", "expenses.update"},
     "member": {"workspace.read", "products.read", "sales.read", "purchases.read",
                "stock.read", "expenses.read"},
     "viewer": {"workspace.read", "products.read", "sales.read", "purchases.read",
@@ -179,6 +179,10 @@ def resolve_workspace(profile: CurrentProfile, db: Session = Depends(get_db),
     permissions = frozenset(db.scalars(select(WorkspaceRolePermission.permission_key).where(
         WorkspaceRolePermission.role == membership.role,
         WorkspaceRolePermission.allowed.is_(True))).all())
+    if membership.role == "admin":
+        permissions |= frozenset({"expenses.update"})
+    elif membership.role == "stock_manager":
+        permissions |= frozenset({"expenses.read", "expenses.update"})
     return WorkspaceContext(workspace.id, workspace.owner_user_id, membership.role,
                             False, permissions)
 
@@ -323,9 +327,14 @@ def list_workspaces(profile: CurrentProfile, db: Session = Depends(get_db)):
             WorkspaceMember.workspace_id == row.id, WorkspaceMember.user_id == profile.id,
             WorkspaceMember.status == "active"))
         role = "owner" if owner else membership.role
-        permissions = (sorted(ROLE_PERMISSIONS["admin"]) if owner else sorted(
+        permissions = (set(ROLE_PERMISSIONS["admin"]) if owner else set(
             db.scalars(select(WorkspaceRolePermission.permission_key).where(
                 WorkspaceRolePermission.role == role, WorkspaceRolePermission.allowed.is_(True))).all()))
+        if role == "admin":
+            permissions.add("expenses.update")
+        elif role == "stock_manager":
+            permissions.update({"expenses.read", "expenses.update"})
+        permissions = sorted(permissions)
         result.append({"id": str(row.id), "name": row.name, "type": row.workspace_type,
                        "owner": owner, "role": role, "permissions": permissions})
     return result

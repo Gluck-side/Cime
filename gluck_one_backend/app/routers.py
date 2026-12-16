@@ -14,6 +14,7 @@ from app.db import get_db
 from app.models import (Expense, OperationCancellation, PlatformSetting, Product, Profile,
                         RevokedAuthSession,
                         Purchase, PurchaseItem, Sale, SaleItem, SalePayment, StockMovement)
+from app.notifications import reconcile_stock_alert
 from app.plans import assert_limit
 from app.schemas import (ExpenseCreate, ExpenseRead, ExpenseUpdate, ProductCreate, ProductRead,
                          OperationCancellationCreate, ProductUpdate, PurchaseCreate, PurchaseRead,
@@ -153,6 +154,7 @@ def create_product(payload: ProductCreate, profile: CurrentProfile, workspace: A
             product_id=product.id, operation_id=uuid.uuid4(),
             kind="opening", quantity_delta=product.stock_quantity, unit_cost=product.average_cost,
             note="Stock initial"))
+    reconcile_stock_alert(db, product)
     db.commit()
     db.refresh(product)
     return product
@@ -168,6 +170,7 @@ def update_product(product_id: uuid.UUID, payload: ProductUpdate, profile: Curre
         raise HTTPException(404, "Produit introuvable.")
     for key, value in payload.model_dump(exclude_unset=True).items():
         setattr(product, key, value)
+    reconcile_stock_alert(db, product)
     db.commit()
     db.refresh(product)
     return product
@@ -195,6 +198,7 @@ def adjust_stock(product_id: uuid.UUID, payload: StockAdjustment, profile: Curre
         operation_id=payload.operation_id, kind="adjustment", quantity_delta=payload.quantity_delta,
         unit_cost=product.average_cost, note=payload.note.strip())
     db.add(movement)
+    reconcile_stock_alert(db, product)
     db.commit()
     return {"id": str(movement.id), "stock_quantity": str(updated), "duplicate": False}
 
@@ -244,6 +248,7 @@ def create_sale(payload: SaleCreate, profile: CurrentProfile, workspace: ActiveW
     db.flush()
     for product, line, unit_price in prepared:
         product.stock_quantity = Decimal(product.stock_quantity) - line.quantity
+        reconcile_stock_alert(db, product)
         db.add(SaleItem(workspace_id=workspace.id, created_by=profile.id, sale_id=sale.id,
             product_id=product.id, product_name=product.name,
             quantity=line.quantity, unit_price=unit_price, unit_cost=product.average_cost))
@@ -347,6 +352,7 @@ def create_purchase(payload: PurchaseCreate, profile: CurrentProfile, workspace:
             product.average_cost = int((old_qty * product.average_cost + line.quantity * line.unit_cost) / new_qty)
         product.purchase_price = line.unit_cost
         product.stock_quantity = new_qty
+        reconcile_stock_alert(db, product)
         db.add(PurchaseItem(workspace_id=workspace.id, created_by=profile.id,
             purchase_id=purchase.id, product_id=product.id,
             product_name=product.name, quantity=line.quantity, unit_cost=line.unit_cost))
@@ -390,6 +396,7 @@ def cancel_sale(sale_id: uuid.UUID, payload: OperationCancellationCreate,
     for item in items:
         product = products[item.id]
         product.stock_quantity = Decimal(product.stock_quantity) + item.quantity
+        reconcile_stock_alert(db, product)
         db.add(StockMovement(user_id=profile.id, workspace_id=workspace.id, created_by=profile.id,
             product_id=product.id, operation_id=uuid.uuid4(), kind="sale_return",
             quantity_delta=item.quantity, unit_cost=item.unit_cost,
@@ -436,6 +443,7 @@ def cancel_purchase(purchase_id: uuid.UUID, payload: OperationCancellationCreate
     for item in items:
         product = products[item.id]
         product.stock_quantity = Decimal(product.stock_quantity) - item.quantity
+        reconcile_stock_alert(db, product)
         db.add(StockMovement(user_id=profile.id, workspace_id=workspace.id, created_by=profile.id,
             product_id=product.id, operation_id=uuid.uuid4(), kind="purchase_return",
             quantity_delta=-item.quantity, unit_cost=item.unit_cost,

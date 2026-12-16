@@ -16,6 +16,7 @@ from app.support_routes import router as support_router
 from app.domain_routes import router as domain_router
 from app.marketplace_routes import router as marketplace_router
 from app.twilio_routes import router as twilio_router
+from app.notifications import router as notifications_router
 
 app = FastAPI(title="CIME API", version="0.1.0")
 app.add_middleware(CORSMiddleware, allow_origins=settings().cors_origins,
@@ -31,6 +32,7 @@ app.include_router(support_router)
 app.include_router(domain_router)
 app.include_router(marketplace_router)
 app.include_router(twilio_router)
+app.include_router(notifications_router)
 
 REQUIRED_READINESS_TABLES = {
     "admin_audit_log",
@@ -65,6 +67,8 @@ REQUIRED_READINESS_TABLES = {
     "marketplace_conversations",
     "marketplace_messages",
     "marketplace_business_profiles",
+    "stock_level_alerts",
+    "stock_level_alert_reads",
 }
 
 

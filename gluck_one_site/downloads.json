@@ -1,22 +1,30 @@
 {
   "channel": "production",
-  "version": "0.1.0+6",
-  "releasedAt": "2026-12-14",
-  "releaseNotesUrl": "https://github.com/Gluck-side/Cime/releases/tag/v0.1.0-build6",
-  "deliveryHost": "GitHub Releases",
+  "version": "0.1.0+7",
+  "releasedAt": "2026-12-16",
+  "releaseNotesUrl": null,
+  "deliveryHost": "Render static site",
   "downloads": [
     {
       "platform": "android",
       "label": "Android",
       "status": "published",
-      "version": "0.1.0+6",
-      "fileName": "CIME-Android-PRODUCTION-v6-Android11-16.apk",
-      "url": "https://github.com/Gluck-side/Cime/releases/download/v0.1.0-build6/CIME-Android-PRODUCTION-v6-Android11-16.apk",
-      "sha256": "3f355bc577efc91c1d81716dfd676ea95f6b264f4b798ce2f0f01fc7ab82eb92",
+      "version": "0.1.0+7",
+      "fileName": "CIME-Android-PRODUCTION-v7-Android11-16.apk",
+      "url": "https://cime-vitrine.onrender.com/releases/CIME-Android-PRODUCTION-v7-Android11-16.apk",
+      "sha256": "b4ef7909df06beccbf364292992ca3d3a29b05bfd011ed98317c21a32d2404d9",
       "signature": {
         "status": "verified",
         "method": "apksigner"
-      }
+      },
+      "sizeBytes": 75540003,
+      "releasedAt": "2026-12-16",
+      "minimumVersion": "Android 7.0 (API 24)",
+      "architectures": [
+        "ARMv7",
+        "ARM64",
+        "x86_64"
+      ]
     },
     {
       "platform": "windows",
@@ -28,8 +36,9 @@
       "sha256": null,
       "signature": null,
       "minimumVersion": "Windows 10 ou plus récent",
-      "architectures": ["x64"]
+      "architectures": [
+        "x64"
+      ]
     }
   ]
 }
-

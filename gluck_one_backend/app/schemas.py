@@ -114,6 +114,67 @@ class PurchaseRead(BaseModel):
     cancelled_at: datetime | None = None
 
 
+class SupplierOrderLineCreate(BaseModel):
+    product_id: uuid.UUID
+    quantity: Decimal = Field(gt=0, max_digits=14, decimal_places=3)
+    unit_cost: int = Field(ge=0)
+
+
+class SupplierOrderCreate(BaseModel):
+    operation_id: uuid.UUID
+    supplier_name: str = Field(min_length=1, max_length=120)
+    expected_delivery_at: datetime | None = None
+    deposit_amount: int = Field(default=0, ge=0)
+    items: list[SupplierOrderLineCreate] = Field(min_length=1, max_length=50)
+
+
+class SupplierOrderUpdate(BaseModel):
+    supplier_name: str | None = Field(default=None, min_length=1, max_length=120)
+    expected_delivery_at: datetime | None = None
+    deposit_amount: int | None = Field(default=None, ge=0)
+    items: list[SupplierOrderLineCreate] | None = Field(default=None, min_length=1, max_length=50)
+
+    @model_validator(mode="after")
+    def require_changes(self):
+        if not self.model_fields_set:
+            raise ValueError("Aucune modification de commande à enregistrer.")
+        return self
+
+
+class CustomerOrderCreate(BaseModel):
+    operation_id: uuid.UUID
+    customer_name: str = Field(min_length=1, max_length=120)
+    expected_delivery_at: datetime | None = None
+    due_date: datetime | None = None
+    deposit_amount: int = Field(default=0, ge=0)
+    deposit_method: PaymentMethod = PaymentMethod.cash
+    items: list[SaleLineCreate] = Field(min_length=1, max_length=50)
+
+
+class CustomerOrderPaymentCreate(BaseModel):
+    operation_id: uuid.UUID
+    amount: int = Field(gt=0)
+    payment_method: PaymentMethod = PaymentMethod.cash
+    note: str | None = Field(default=None, max_length=240)
+
+
+class CustomerOrderUpdate(BaseModel):
+    customer_name: str | None = Field(default=None, min_length=1, max_length=120)
+    expected_delivery_at: datetime | None = None
+    due_date: datetime | None = None
+
+    @model_validator(mode="after")
+    def require_changes(self):
+        if not self.model_fields_set:
+            raise ValueError("Aucune modification de commande client à enregistrer.")
+        return self
+
+
+class PushDeviceRegister(BaseModel):
+    token: str = Field(min_length=20, max_length=4096)
+    platform: Literal["android", "ios"]
+
+
 class OperationCancellationCreate(BaseModel):
     reason: str = Field(min_length=3, max_length=500)
     refund_amount: int = Field(default=0, ge=0)
@@ -509,7 +570,7 @@ class AssistantConfirmRequest(BaseModel):
 
 class SyncOperation(BaseModel):
     operation_id: uuid.UUID
-    type: str = Field(pattern="^(product.create|product.update|sale.create|purchase.create|expense.create|expense.update|stock.adjust)$")
+    type: str = Field(pattern="^(product.create|product.update|sale.create|purchase.create|expense.create|expense.update|stock.adjust|supplier_order.create|supplier_order.update|supplier_order.receive|customer_order.create|customer_order.update|customer_order.payment|customer_order.deliver)$")
     created_at: datetime
     payload: dict
 

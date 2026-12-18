@@ -8,13 +8,20 @@ from sqlalchemy.orm import Session
 
 from app.auth import CurrentProfile
 from app.db import get_db
-from app.models import (Expense, Product, Purchase, Sale, StockMovement, Subscription,
+from app.models import (CustomerOrder, CustomerOrderPayment, Expense, Product, Purchase,
+                        Sale, StockMovement, SupplierOrder, Subscription,
                         SubscriptionStatus, SyncConflict, Workspace)
 from app.plans import grandfathered_sync, state_for_workspace
-from app.routers import (adjust_stock, create_expense, create_product,
-                         create_purchase, create_sale, update_expense, update_product)
+from app.routers import (add_customer_order_payment, adjust_stock,
+                         create_customer_order, create_expense, create_product,
+                         create_purchase, create_sale, create_supplier_order,
+                         deliver_customer_order, receive_supplier_order,
+                         update_customer_order, update_expense, update_product,
+                         update_supplier_order)
 from app.schemas import (ExpenseCreate, ExpenseUpdate, ProductCreate, ProductUpdate, PurchaseCreate, SaleCreate,
-                         StockAdjustment, SyncPushRequest)
+                         CustomerOrderCreate, CustomerOrderPaymentCreate, CustomerOrderUpdate,
+                         StockAdjustment, SupplierOrderCreate, SupplierOrderUpdate,
+                         SyncPushRequest)
 from app.workspace_routes import (ActiveWorkspace, require_workspace_permission)
 
 router = APIRouter(prefix="/api/v1/sync", tags=["synchronisation hors ligne"])
@@ -41,7 +48,10 @@ def _is_grandfathered(workspace_id: uuid.UUID, created_at: datetime, db: Session
 
 
 def _existing(event_type: str, operation_id: uuid.UUID, workspace_id: uuid.UUID, db: Session):
-    model = {"sale.create": Sale, "purchase.create": Purchase, "expense.create": Expense}.get(event_type)
+    model = {"sale.create": Sale, "purchase.create": Purchase, "expense.create": Expense,
+             "supplier_order.create": SupplierOrder,
+             "customer_order.create": CustomerOrder,
+             "customer_order.payment": CustomerOrderPayment}.get(event_type)
     if model:
         return db.scalar(select(model).where(model.workspace_id == workspace_id,
             model.operation_id == operation_id))
@@ -135,6 +145,30 @@ def _apply(event_type: str, payload: dict[str, Any], profile, workspace, db: Ses
     if event_type == "stock.adjust":
         product_id = uuid.UUID(payload.pop("product_id"))
         return adjust_stock(product_id, StockAdjustment.model_validate(payload), profile, workspace, db)
+    if event_type == "supplier_order.create":
+        return create_supplier_order(SupplierOrderCreate.model_validate(payload), profile, workspace, db)
+    if event_type == "supplier_order.update":
+        order_id = uuid.UUID(payload.pop("order_id"))
+        return update_supplier_order(order_id, SupplierOrderUpdate.model_validate(payload),
+                                     profile, workspace, db)
+    if event_type == "supplier_order.receive":
+        order_id = uuid.UUID(payload["order_id"])
+        return receive_supplier_order(order_id, profile, workspace, db)
+    if event_type == "customer_order.create":
+        return create_customer_order(CustomerOrderCreate.model_validate(payload), profile, workspace, db)
+    if event_type == "customer_order.update":
+        order_id = uuid.UUID(payload.pop("order_id"))
+        return update_customer_order(order_id, CustomerOrderUpdate.model_validate(payload),
+                                     profile, workspace, db)
+    if event_type == "customer_order.payment":
+        order_id = uuid.UUID(payload.pop("order_id"))
+        return add_customer_order_payment(order_id,
+            CustomerOrderPaymentCreate.model_validate(payload), profile, workspace, db)
+    if event_type == "customer_order.deliver":
+        order_id = uuid.UUID(payload.pop("order_id"))
+        return deliver_customer_order(order_id, profile, workspace, db,
+            delivery_payment=int(payload.get("delivery_payment", 0)),
+            payment_method=str(payload.get("payment_method", "cash")))
     raise HTTPException(422, "Type d’opération non pris en charge.")
 
 

@@ -48,6 +48,8 @@ class Settings(BaseSettings):
     twilio_whatsapp_from: str | None = None
     twilio_webhook_base_url: str | None = None
     twilio_whatsapp_allowed_recipients: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    firebase_service_account_json: SecretStr | None = None
+    notification_dispatch_secret: SecretStr | None = None
     subscription_grace_days: int = Field(default=7, ge=0)
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
@@ -86,6 +88,13 @@ class Settings(BaseSettings):
         if normalized and not re.fullmatch(r"AC[0-9a-fA-F]{32}", normalized):
             raise ValueError("TWILIO_ACCOUNT_SID doit être un SID de compte Twilio valide.")
         return normalized
+
+    @field_validator("notification_dispatch_secret")
+    @classmethod
+    def validate_notification_dispatch_secret(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None and len(value.get_secret_value()) < 32:
+            raise ValueError("NOTIFICATION_DISPATCH_SECRET doit contenir au moins 32 caractères.")
+        return value
 
     @field_validator("twilio_whatsapp_from")
     @classmethod

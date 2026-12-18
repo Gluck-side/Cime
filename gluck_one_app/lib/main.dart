@@ -12,10 +12,14 @@ import 'package:path_provider/path_provider.dart';
 import 'package:printing/printing.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'push_device_registration.dart';
 import 'secure_auth_storage.dart';
 import 'auth_session_api.dart';
+
 import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
+
 import 'auth_identity.dart';
 import 'domain_tools_page.dart';
 import 'app_configuration.dart';
@@ -324,6 +328,7 @@ class _AuthGateState extends State<AuthGate> {
   Future<bool> _revokeAndSignOut() async {
     final session = Supabase.instance.client.auth.currentSession;
     final userId = session?.user.id;
+    await PushDeviceRegistration.deactivateCurrentDevice(apiBaseUrl: _apiBase);
     final revoked =
         session != null &&
         await _authSessionApi.revokeCurrentSession(
@@ -730,9 +735,7 @@ class _LoginPageState extends State<LoginPage> {
                           SizedBox(
                             width: double.infinity,
                             child: FilledButton(
-                              onPressed: _busy
-                                  ? null
-                                  : _submitLogin,
+                              onPressed: _busy ? null : _submitLogin,
                               child: Text(_busy ? l10n.signingIn : l10n.signIn),
                             ),
                           ),
@@ -762,8 +765,7 @@ class _LoginPageState extends State<LoginPage> {
                                   MaterialPageRoute<void>(
                                     builder: (_) => DisplaySettingsPage(
                                       settings: widget.displaySettings,
-                                      languageSettings:
-                                          widget.languageSettings,
+                                      languageSettings: widget.languageSettings,
                                     ),
                                   ),
                                 ),
@@ -877,9 +879,9 @@ class _CreateAccountPageState extends State<CreateAccountPage> {
       }
       if (mounted) {
         Navigator.of(context).pop();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(l10n.accountCreatedWelcome)),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l10n.accountCreatedWelcome)));
       }
     } on FormatException catch (error) {
       if (mounted) setState(() => _error = error.message);
@@ -1251,7 +1253,7 @@ class LocalStore implements VigieConversationHistory {
     final safeScope = scope.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
     _db = await openDatabase(
       p.join(root.path, 'gluck_one_$safeScope.sqlite'),
-      version: 4,
+      version: 5,
       onCreate: (db, _) async {
         await db.execute(
           '''CREATE TABLE products(id TEXT PRIMARY KEY, name TEXT NOT NULL, sku TEXT, category TEXT, unit TEXT NOT NULL, purchase_price INTEGER NOT NULL, average_cost INTEGER NOT NULL, retail_price INTEGER NOT NULL, wholesale_price INTEGER, stock_milli INTEGER NOT NULL, alert_milli INTEGER NOT NULL, archived INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL)''',
@@ -1289,6 +1291,9 @@ class LocalStore implements VigieConversationHistory {
         await db.execute(
           '''CREATE TABLE vigie_messages(id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, metadata_json TEXT, status TEXT NOT NULL, created_at TEXT NOT NULL, FOREIGN KEY(conversation_id) REFERENCES vigie_conversations(id))''',
         );
+        await db.execute(
+          '''CREATE TABLE tracked_orders(id TEXT PRIMARY KEY, order_type TEXT NOT NULL, display_name TEXT NOT NULL, expected_delivery_at TEXT, total_amount INTEGER NOT NULL, amount_paid INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'pending', details_json TEXT NOT NULL, synced INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL)''',
+        );
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -1325,6 +1330,11 @@ class LocalStore implements VigieConversationHistory {
           );
           await db.execute(
             '''CREATE TABLE vigie_messages(id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, metadata_json TEXT, status TEXT NOT NULL, created_at TEXT NOT NULL, FOREIGN KEY(conversation_id) REFERENCES vigie_conversations(id))''',
+          );
+        }
+        if (oldVersion < 5) {
+          await db.execute(
+            '''CREATE TABLE tracked_orders(id TEXT PRIMARY KEY, order_type TEXT NOT NULL, display_name TEXT NOT NULL, expected_delivery_at TEXT, total_amount INTEGER NOT NULL, amount_paid INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'pending', details_json TEXT NOT NULL, synced INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL)''',
           );
         }
       },
@@ -2346,6 +2356,197 @@ class LocalStore implements VigieConversationHistory {
     return result.first['count'] as int;
   }
 
+  Future<List<Map<String, Object?>>> trackedOrders(String type) => db.query(
+    'tracked_orders',
+    where: 'order_type = ?',
+    whereArgs: [type],
+    orderBy: 'updated_at DESC',
+  );
+
+  Future<void> cacheServerOrders(String type, List<dynamic> orders) async {
+    await db.transaction((txn) async {
+      for (final raw in orders) {
+        if (raw is! Map) continue;
+        final order = Map<String, dynamic>.from(raw);
+        final id = order['id'] as String?;
+        if (id == null) continue;
+        final local = await txn.query(
+          'tracked_orders',
+          where: 'id = ?',
+          whereArgs: [id],
+          limit: 1,
+        );
+        final pendingLocal = local.isNotEmpty && local.first['synced'] == 0;
+        if (pendingLocal) continue;
+        await txn.insert('tracked_orders', {
+          'id': id,
+          'order_type': type,
+          'display_name':
+              order[type == 'supplier' ? 'supplier_name' : 'customer_name'] ??
+              'Commande',
+          'expected_delivery_at': order['expected_delivery_at'],
+          'total_amount': _number(order['total_amount'] ?? 0),
+          'amount_paid': _number(
+            order[type == 'supplier' ? 'deposit_amount' : 'amount_paid'] ?? 0,
+          ),
+          'status': order['status'] ?? 'pending',
+          'details_json': jsonEncode(order),
+          'synced': 1,
+          'updated_at':
+              order['updated_at'] ??
+              order['created_at'] ??
+              DateTime.now().toUtc().toIso8601String(),
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+    });
+  }
+
+  Future<void> queueTrackedOrder({
+    required String type,
+    required String eventType,
+    required String operationId,
+    required Map<String, dynamic> payload,
+    required String displayName,
+    required String? expectedDeliveryAt,
+    required int totalAmount,
+    required int amountPaid,
+    required String status,
+    required Map<String, dynamic> details,
+  }) async {
+    final now = DateTime.now().toUtc().toIso8601String();
+    await db.transaction((txn) async {
+      await txn.insert('tracked_orders', {
+        'id': payload['order_id'] ?? operationId,
+        'order_type': type,
+        'display_name': displayName,
+        'expected_delivery_at': expectedDeliveryAt,
+        'total_amount': totalAmount,
+        'amount_paid': amountPaid,
+        'status': status,
+        'details_json': jsonEncode(details),
+        'synced': 0,
+        'updated_at': now,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+      await txn.insert('outbox', {
+        'operation_id': operationId,
+        'type': eventType,
+        'created_at': now,
+        'payload': jsonEncode(payload),
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+    });
+  }
+
+  Future<void> queueTrackedOrderAction({
+    required String orderId,
+    required String type,
+    required String eventType,
+    required Map<String, dynamic> payload,
+    required String status,
+    Map<String, dynamic>? details,
+    int? amountPaid,
+  }) async {
+    final operationId = _uuid.v4();
+    final now = DateTime.now().toUtc().toIso8601String();
+    await db.transaction((txn) async {
+      final rows = await txn.query(
+        'tracked_orders',
+        where: 'id = ?',
+        whereArgs: [orderId],
+        limit: 1,
+      );
+      if (rows.isNotEmpty) {
+        await txn.update(
+          'tracked_orders',
+          {
+            'status': status,
+            'synced': 0,
+            'updated_at': now,
+            if (details != null) 'details_json': jsonEncode(details),
+            if (amountPaid != null) 'amount_paid': amountPaid,
+            if (details != null)
+              'display_name':
+                  details[type == 'supplier'
+                      ? 'supplier_name'
+                      : 'customer_name'] ??
+                  rows.first['display_name'],
+            if (details != null)
+              'expected_delivery_at': details['expected_delivery_at'],
+            if (details != null && details['total_amount'] is int)
+              'total_amount': details['total_amount'],
+            if (details != null && details['amount_paid'] is int)
+              'amount_paid': details['amount_paid'],
+            if (details != null && details['deposit_amount'] is int)
+              'amount_paid': details['deposit_amount'],
+          },
+          where: 'id = ?',
+          whereArgs: [orderId],
+        );
+      }
+      await txn.insert('outbox', {
+        'operation_id': operationId,
+        'type': eventType,
+        'created_at': now,
+        'payload': jsonEncode({...payload, 'order_id': orderId}),
+      });
+      final orderRows = await txn.query(
+        'tracked_orders',
+        where: 'id = ?',
+        whereArgs: [orderId],
+        limit: 1,
+      );
+      if (orderRows.isNotEmpty &&
+          (eventType == 'supplier_order.receive' ||
+              eventType == 'customer_order.deliver')) {
+        final rawDetails = jsonDecode(
+          orderRows.first['details_json'] as String,
+        );
+        if (rawDetails is Map && rawDetails['items'] is List) {
+          for (final rawLine in rawDetails['items'] as List) {
+            if (rawLine is! Map) continue;
+            final line = Map<String, dynamic>.from(rawLine);
+            final productId = line['product_id'] as String?;
+            if (productId == null) continue;
+            final products = await txn.query(
+              'products',
+              where: 'id = ?',
+              whereArgs: [productId],
+              limit: 1,
+            );
+            if (products.isEmpty) continue;
+            final product = products.first;
+            final quantity = toMilli(line['quantity'].toString());
+            final oldStock = product['stock_milli'] as int;
+            final isReceipt = eventType == 'supplier_order.receive';
+            final updatedStock = oldStock + (isReceipt ? quantity : -quantity);
+            if (updatedStock < 0) {
+              throw StateError(
+                'Stock insuffisant pour livrer ${product['name']}.',
+              );
+            }
+            final oldCost = product['average_cost'] as int;
+            final lineCost = _number(line['unit_cost'] ?? oldCost);
+            final averageCost = isReceipt && updatedStock > 0
+                ? (oldStock * oldCost + quantity * lineCost) ~/ updatedStock
+                : oldCost;
+            await txn.update(
+              'products',
+              {
+                'stock_milli': updatedStock,
+                'average_cost': averageCost,
+                'purchase_price': isReceipt
+                    ? lineCost
+                    : product['purchase_price'],
+                'updated_at': now,
+              },
+              where: 'id = ?',
+              whereArgs: [productId],
+            );
+          }
+        }
+      }
+    });
+  }
+
   Future<void> syncQueue() async {
     if (_apiBase.isEmpty || _supabaseUrl.isEmpty || _supabaseKey.isEmpty) {
       throw StateError('Configurez le backend et Supabase pour synchroniser.');
@@ -2409,12 +2610,50 @@ class LocalStore implements VigieConversationHistory {
             .toSet();
         await db.transaction((txn) async {
           for (final id in accepted) {
+            final acceptedEvent = queue.firstWhere(
+              (row) => row['operation_id'] == id,
+            );
+            final eventType = acceptedEvent['type'] as String;
+            if (eventType.startsWith('supplier_order.') ||
+                eventType.startsWith('customer_order.')) {
+              final payload = jsonDecode(acceptedEvent['payload'] as String);
+              final orderId = payload is Map
+                  ? (payload['order_id'] ?? payload['operation_id'])
+                  : null;
+              if (orderId is String) {
+                await txn.update(
+                  'tracked_orders',
+                  {'synced': 1},
+                  where: 'id = ?',
+                  whereArgs: [orderId],
+                );
+              }
+            }
             await txn.update(
               'outbox',
               {'synced': 1},
               where: 'operation_id = ?',
               whereArgs: [id],
             );
+          }
+          final remainingOrderEvents = await txn.query(
+            'outbox',
+            where: 'synced = 0 AND (type LIKE ? OR type LIKE ?)',
+            whereArgs: ['supplier_order.%', 'customer_order.%'],
+          );
+          for (final row in remainingOrderEvents) {
+            final payload = jsonDecode(row['payload'] as String);
+            final orderId = payload is Map
+                ? (payload['order_id'] ?? payload['operation_id'])
+                : null;
+            if (orderId is String) {
+              await txn.update(
+                'tracked_orders',
+                {'synced': 0},
+                where: 'id = ?',
+                whereArgs: [orderId],
+              );
+            }
           }
         });
         final unacknowledged =
@@ -2553,6 +2792,9 @@ class _HomePageState extends State<HomePage> {
     }
     final user = Supabase.instance.client.auth.currentUser;
     if (user == null) throw StateError('Session utilisateur absente.');
+    unawaited(
+      PushDeviceRegistration.initializeAndRegister(apiBaseUrl: _apiBase),
+    );
     final root = await getApplicationSupportDirectory();
     final cachedWorkspace = await WorkspaceCache(root).read(user.id);
     try {
@@ -3318,6 +3560,23 @@ class _HomePageState extends State<HomePage> {
         ),
       ));
     }
+    if (!widget.demo &&
+        (permissions.contains('sales.read') ||
+            permissions.contains('purchases.read'))) {
+      destinations.add((
+        key: 'orders',
+        label: 'Commandes',
+        icon: Icons.assignment_outlined,
+        page: OrdersPage(
+          apiBase: _apiBase,
+          workspaceId: _workspace!['id'] as String,
+          canReadSupplier: permissions.contains('purchases.read'),
+          canWriteSupplier: permissions.contains('purchases.write'),
+          canReadCustomer: permissions.contains('sales.read'),
+          canWriteCustomer: permissions.contains('sales.write'),
+        ),
+      ));
+    }
     if (permissions.contains('expenses.read')) {
       destinations.add((
         key: 'expenses',
@@ -3591,6 +3850,16 @@ class _HomePageState extends State<HomePage> {
                     },
               icon: const Icon(Icons.sync),
             ),
+            if (!widget.demo)
+              IconButton(
+                tooltip: 'Notifications',
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => NotificationsPage(apiBase: _apiBase),
+                  ),
+                ),
+                icon: const Icon(Icons.notifications_outlined),
+              ),
             if (!compactPhone)
               IconButton(
                 tooltip: 'Assistance et support',
@@ -5520,6 +5789,981 @@ Future<void> _cancelRecordedOperation(
     const SnackBar(
       content: Text('Retour enregistré. L’opération reste dans l’historique.'),
     ),
+  );
+}
+
+class _OrderLineEditor {
+  _OrderLineEditor(this.productId, {String quantity = '1', required int price})
+    : quantity = TextEditingController(text: quantity),
+      price = TextEditingController(text: price.toString());
+
+  String productId;
+  final TextEditingController quantity;
+  final TextEditingController price;
+}
+
+class OrdersPage extends StatefulWidget {
+  const OrdersPage({
+    required this.apiBase,
+    required this.workspaceId,
+    required this.canReadSupplier,
+    required this.canWriteSupplier,
+    required this.canReadCustomer,
+    required this.canWriteCustomer,
+    super.key,
+  });
+
+  final String apiBase;
+  final String workspaceId;
+  final bool canReadSupplier;
+  final bool canWriteSupplier;
+  final bool canReadCustomer;
+  final bool canWriteCustomer;
+
+  @override
+  State<OrdersPage> createState() => _OrdersPageState();
+}
+
+class _OrdersPageState extends State<OrdersPage> {
+  String _kind = 'supplier';
+  bool _loading = true;
+  String? _message;
+  List<Map<String, Object?>> _orders = [];
+
+  String? get _accessToken =>
+      Supabase.instance.client.auth.currentSession?.accessToken;
+
+  Map<String, String> get _headers => {
+    if (_accessToken != null) 'Authorization': 'Bearer $_accessToken',
+    'X-Workspace-ID': widget.workspaceId,
+    'Content-Type': 'application/json',
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    _kind = widget.canReadSupplier ? 'supplier' : 'customer';
+    _refreshOrders(flush: true);
+  }
+
+  Future<void> _refreshOrders({bool flush = false}) async {
+    if (mounted) setState(() => _loading = true);
+    String? warning;
+    if (flush) {
+      try {
+        await LocalStore.instance.syncQueue();
+      } catch (error) {
+        warning = error.toString();
+      }
+    }
+    try {
+      if (widget.apiBase.isEmpty || _accessToken == null) {
+        throw StateError('Session ou service indisponible.');
+      }
+      final base = widget.apiBase.replaceFirst(RegExp(r'/+$'), '');
+      for (final entry in [
+        if (widget.canReadSupplier) ('supplier', 'supplier-orders'),
+        if (widget.canReadCustomer) ('customer', 'customer-orders'),
+      ]) {
+        final response = await http
+            .get(Uri.parse('$base/api/v1/${entry.$2}'), headers: _headers)
+            .timeout(const Duration(seconds: 8));
+        if (response.statusCode < 200 || response.statusCode >= 300) {
+          throw StateError(
+            'Chargement des commandes refusé (${response.statusCode}).',
+          );
+        }
+        await LocalStore.instance.cacheServerOrders(
+          entry.$1,
+          jsonDecode(response.body) as List<dynamic>,
+        );
+      }
+    } catch (error) {
+      warning ??= error.toString();
+    }
+    _orders = await LocalStore.instance.trackedOrders(_kind);
+    if (mounted) {
+      setState(() {
+        _loading = false;
+        _message = warning;
+      });
+    }
+  }
+
+  Future<void> _flushAndRefresh() async {
+    try {
+      await LocalStore.instance.syncQueue();
+      if (mounted)
+        setState(() => _message = 'Synchronisation des commandes terminée.');
+    } catch (_) {
+      if (mounted)
+        setState(
+          () => _message =
+              'Commande enregistrée sur cet appareil; synchronisation en attente de réseau.',
+        );
+    }
+    await _refreshOrders();
+  }
+
+  DateTime? _readDate(String? value) =>
+      value == null ? null : DateTime.tryParse(value);
+
+  Future<DateTime?> _chooseDeliveryDate(DateTime? initial) async {
+    final now = DateTime.now();
+    final date = await showDatePicker(
+      context: context,
+      initialDate: initial ?? now,
+      firstDate: DateTime(now.year - 2),
+      lastDate: DateTime(now.year + 10),
+      helpText: 'Date prévue de livraison',
+    );
+    return date == null ? null : DateTime(date.year, date.month, date.day, 12);
+  }
+
+  Future<void> _createOrder(String kind) async {
+    final products = await LocalStore.instance.products();
+    if (!mounted) return;
+    if (products.isEmpty) {
+      setState(
+        () => _message =
+            'Ajoutez au moins un produit avant de créer une commande.',
+      );
+      return;
+    }
+    final name = TextEditingController();
+    final deposit = TextEditingController(text: '0');
+    String? selectedMethod = 'cash';
+    DateTime? delivery;
+    final lines = <_OrderLineEditor>[
+      _OrderLineEditor(
+        products.first['id'] as String,
+        price:
+            products.first[kind == 'supplier'
+                    ? 'purchase_price'
+                    : 'retail_price']
+                as int,
+      ),
+    ];
+    final draft = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, refresh) => AlertDialog(
+          title: Text(
+            kind == 'supplier'
+                ? 'Commander au fournisseur'
+                : 'Enregistrer une commande client',
+          ),
+          content: SizedBox(
+            width: 520,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 520),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      controller: name,
+                      decoration: InputDecoration(
+                        labelText: kind == 'supplier'
+                            ? 'Fournisseur'
+                            : 'Client',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        final selected = await _chooseDeliveryDate(delivery);
+                        if (selected != null)
+                          refresh(() => delivery = selected);
+                      },
+                      icon: const Icon(Icons.event),
+                      label: Text(
+                        delivery == null
+                            ? 'Date de livraison facultative'
+                            : 'Livraison prévue le ${MaterialLocalizations.of(context).formatShortDate(delivery!)}',
+                      ),
+                    ),
+                    for (var index = 0; index < lines.length; index++) ...[
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              initialValue: lines[index].productId,
+                              decoration: const InputDecoration(
+                                labelText: 'Produit',
+                              ),
+                              items: products
+                                  .map(
+                                    (product) => DropdownMenuItem(
+                                      value: product['id'] as String,
+                                      child: Text(
+                                        product['name'] as String,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  )
+                                  .toList(),
+                              onChanged: (value) {
+                                if (value == null) return;
+                                final product = products.firstWhere(
+                                  (item) => item['id'] == value,
+                                );
+                                refresh(() {
+                                  lines[index].productId = value;
+                                  lines[index].price.text =
+                                      (product[kind == 'supplier'
+                                                  ? 'purchase_price'
+                                                  : 'retail_price']
+                                              as int)
+                                          .toString();
+                                });
+                              },
+                            ),
+                          ),
+                          if (lines.length > 1)
+                            IconButton(
+                              onPressed: () =>
+                                  refresh(() => lines.removeAt(index)),
+                              icon: const Icon(Icons.remove_circle_outline),
+                            ),
+                        ],
+                      ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: lines[index].quantity,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
+                              decoration: const InputDecoration(
+                                labelText: 'Quantité',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: TextField(
+                              controller: lines[index].price,
+                              keyboardType: TextInputType.number,
+                              decoration: InputDecoration(
+                                labelText: kind == 'supplier'
+                                    ? 'Coût unitaire'
+                                    : 'Prix unitaire',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: () => refresh(
+                          () => lines.add(
+                            _OrderLineEditor(
+                              products.first['id'] as String,
+                              price:
+                                  products.first[kind == 'supplier'
+                                          ? 'purchase_price'
+                                          : 'retail_price']
+                                      as int,
+                            ),
+                          ),
+                        ),
+                        icon: const Icon(Icons.add),
+                        label: const Text('Ajouter un produit'),
+                      ),
+                    ),
+                    TextField(
+                      controller: deposit,
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(
+                        labelText: kind == 'supplier'
+                            ? 'Acompte fournisseur (FCFA, facultatif)'
+                            : 'Acompte reçu (FCFA, facultatif)',
+                      ),
+                    ),
+                    if (kind == 'customer')
+                      DropdownButtonFormField<String>(
+                        initialValue: selectedMethod,
+                        decoration: const InputDecoration(
+                          labelText: 'Moyen de paiement de l’acompte',
+                        ),
+                        items: const [
+                          DropdownMenuItem(
+                            value: 'cash',
+                            child: Text('Espèces'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'orange_money',
+                            child: Text('Orange Money'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'moov_money',
+                            child: Text('Moov Money'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'telecel_money',
+                            child: Text('Telecel Money'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'other',
+                            child: Text('Autre'),
+                          ),
+                        ],
+                        onChanged: (value) =>
+                            refresh(() => selectedMethod = value),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Annuler'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (name.text.trim().isEmpty) return;
+                final parsedLines = <Map<String, dynamic>>[];
+                var total = 0;
+                for (final line in lines) {
+                  final quantity = LocalStore.toMilli(line.quantity.text);
+                  final price = int.tryParse(line.price.text.trim());
+                  if (quantity <= 0 || price == null || price < 0) return;
+                  total += calculateLineTotal(quantity, price);
+                  final product = products.firstWhere(
+                    (item) => item['id'] == line.productId,
+                  );
+                  parsedLines.add({
+                    'product_id': line.productId,
+                    'product_name': product['name'],
+                    'quantity': LocalStore.toApiDecimal(quantity),
+                    if (kind == 'supplier') 'unit_cost': price,
+                    if (kind == 'customer') 'unit_price': price,
+                    if (kind == 'customer')
+                      'unit_cost': product['average_cost'],
+                  });
+                }
+                final amount = int.tryParse(
+                  deposit.text.trim().isEmpty ? '0' : deposit.text.trim(),
+                );
+                if (amount == null || amount < 0 || amount > total) return;
+                Navigator.pop(dialogContext, {
+                  'name': name.text.trim(),
+                  'items': parsedLines,
+                  'total': total,
+                  'deposit': amount,
+                  'method': selectedMethod ?? 'cash',
+                  'delivery': delivery?.toUtc().toIso8601String(),
+                });
+              },
+              child: const Text('Enregistrer'),
+            ),
+          ],
+        ),
+      ),
+    );
+    for (final line in lines) {
+      line.quantity.dispose();
+      line.price.dispose();
+    }
+    name.dispose();
+    deposit.dispose();
+    if (draft == null) return;
+    final operationId = _uuid.v4();
+    final now = DateTime.now().toUtc().toIso8601String();
+    final payload = <String, dynamic>{
+      'operation_id': operationId,
+      if (kind == 'supplier') 'supplier_name': draft['name'],
+      if (kind == 'customer') 'customer_name': draft['name'],
+      'expected_delivery_at': draft['delivery'],
+      'items': draft['items'],
+      if (kind == 'supplier') 'deposit_amount': draft['deposit'],
+      if (kind == 'customer') ...{
+        'deposit_amount': draft['deposit'],
+        'deposit_method': draft['method'],
+      },
+    };
+    final details = {
+      'id': operationId,
+      'operation_id': operationId,
+      if (kind == 'supplier') 'supplier_name': draft['name'],
+      if (kind == 'customer') 'customer_name': draft['name'],
+      'expected_delivery_at': draft['delivery'],
+      'items': draft['items'],
+      'total_amount': draft['total'],
+      if (kind == 'supplier') 'deposit_amount': draft['deposit'],
+      if (kind == 'customer') ...{
+        'amount_paid': draft['deposit'],
+        'payments': <dynamic>[],
+      },
+      'status': 'pending',
+      'created_at': now,
+      'updated_at': now,
+    };
+    await LocalStore.instance.queueTrackedOrder(
+      type: kind,
+      eventType: '${kind}_order.create',
+      operationId: operationId,
+      payload: payload,
+      displayName: draft['name'] as String,
+      expectedDeliveryAt: draft['delivery'] as String?,
+      totalAmount: draft['total'] as int,
+      amountPaid: draft['deposit'] as int,
+      status: 'pending',
+      details: details,
+    );
+    await _flushAndRefresh();
+  }
+
+  Future<void> _editOrder(Map<String, Object?> row) async {
+    final id = row['id'] as String;
+    final kind = row['order_type'] as String;
+    final details =
+        jsonDecode(row['details_json'] as String) as Map<String, dynamic>;
+    final name = TextEditingController(text: row['display_name'] as String);
+    final deposit = TextEditingController(text: '${row['amount_paid']}');
+    DateTime? delivery = _readDate(row['expected_delivery_at'] as String?);
+    final changes = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, refresh) => AlertDialog(
+          title: const Text('Modifier la commande en attente'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: name,
+                decoration: InputDecoration(
+                  labelText: kind == 'supplier' ? 'Fournisseur' : 'Client',
+                ),
+              ),
+              OutlinedButton.icon(
+                onPressed: () async {
+                  final date = await _chooseDeliveryDate(delivery);
+                  if (date != null) refresh(() => delivery = date);
+                },
+                icon: const Icon(Icons.event),
+                label: Text(
+                  delivery == null
+                      ? 'Aucune date prévue'
+                      : 'Livraison le ${MaterialLocalizations.of(context).formatShortDate(delivery!)}',
+                ),
+              ),
+              if (kind == 'supplier')
+                TextField(
+                  controller: deposit,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Acompte fournisseur (FCFA)',
+                  ),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Annuler'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final amount = int.tryParse(deposit.text.trim());
+                if (name.text.trim().isEmpty ||
+                    (kind == 'supplier' &&
+                        (amount == null ||
+                            amount < 0 ||
+                            amount > (row['total_amount'] as int))))
+                  return;
+                final body = <String, dynamic>{
+                  if (kind == 'supplier')
+                    'supplier_name': name.text.trim()
+                  else
+                    'customer_name': name.text.trim(),
+                  'expected_delivery_at': delivery?.toUtc().toIso8601String(),
+                  if (kind == 'supplier') 'deposit_amount': amount,
+                };
+                Navigator.pop(dialogContext, body);
+              },
+              child: const Text('Enregistrer'),
+            ),
+          ],
+        ),
+      ),
+    );
+    name.dispose();
+    deposit.dispose();
+    if (changes == null) return;
+    final updated = {
+      ...details,
+      ...changes,
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    };
+    await LocalStore.instance.queueTrackedOrderAction(
+      orderId: id,
+      type: kind,
+      eventType: '${kind}_order.update',
+      payload: changes,
+      status: 'pending',
+      details: updated,
+    );
+    await _flushAndRefresh();
+  }
+
+  Future<void> _addCustomerPayment(Map<String, Object?> row) async {
+    final details =
+        jsonDecode(row['details_json'] as String) as Map<String, dynamic>;
+    final amount = TextEditingController();
+    var method = 'cash';
+    final result = await showDialog<(int, String)?>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, refresh) => AlertDialog(
+          title: const Text('Enregistrer un acompte'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: amount,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Montant reçu (FCFA)',
+                ),
+              ),
+              DropdownButtonFormField<String>(
+                initialValue: method,
+                items: const [
+                  DropdownMenuItem(value: 'cash', child: Text('Espèces')),
+                  DropdownMenuItem(
+                    value: 'orange_money',
+                    child: Text('Orange Money'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'moov_money',
+                    child: Text('Moov Money'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'telecel_money',
+                    child: Text('Telecel Money'),
+                  ),
+                  DropdownMenuItem(value: 'other', child: Text('Autre')),
+                ],
+                onChanged: (value) => refresh(() => method = value ?? 'cash'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Annuler'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final value = int.tryParse(amount.text.trim());
+                final remaining =
+                    (row['total_amount'] as int) - (row['amount_paid'] as int);
+                if (value == null || value <= 0 || value > remaining) return;
+                Navigator.pop(dialogContext, (value, method));
+              },
+              child: const Text('Enregistrer'),
+            ),
+          ],
+        ),
+      ),
+    );
+    amount.dispose();
+    if (result == null) return;
+    final paymentId = _uuid.v4();
+    final payments = List<dynamic>.from(details['payments'] as List? ?? [])
+      ..add({
+        'operation_id': paymentId,
+        'amount': result.$1,
+        'payment_method': result.$2,
+        'paid_at': DateTime.now().toUtc().toIso8601String(),
+      });
+    await LocalStore.instance.queueTrackedOrderAction(
+      orderId: row['id'] as String,
+      type: 'customer',
+      eventType: 'customer_order.payment',
+      payload: {
+        'operation_id': paymentId,
+        'amount': result.$1,
+        'payment_method': result.$2,
+      },
+      status: 'pending',
+      details: {
+        ...details,
+        'payments': payments,
+        'amount_paid': (row['amount_paid'] as int) + result.$1,
+      },
+      amountPaid: (row['amount_paid'] as int) + result.$1,
+    );
+    await _flushAndRefresh();
+  }
+
+  Future<void> _completeOrder(Map<String, Object?> row) async {
+    final kind = row['order_type'] as String;
+    final id = row['id'] as String;
+    var payment = 0;
+    var method = 'cash';
+    if (kind == 'customer') {
+      final amount = TextEditingController(
+        text: '${(row['total_amount'] as int) - (row['amount_paid'] as int)}',
+      );
+      final result = await showDialog<(int, String)?>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (context, refresh) => AlertDialog(
+            title: const Text('Livrer et enregistrer la vente'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: amount,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Montant reçu à la livraison (FCFA)',
+                  ),
+                ),
+                DropdownButtonFormField<String>(
+                  initialValue: method,
+                  items: const [
+                    DropdownMenuItem(value: 'cash', child: Text('Espèces')),
+                    DropdownMenuItem(
+                      value: 'orange_money',
+                      child: Text('Orange Money'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'moov_money',
+                      child: Text('Moov Money'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'telecel_money',
+                      child: Text('Telecel Money'),
+                    ),
+                    DropdownMenuItem(value: 'other', child: Text('Autre')),
+                  ],
+                  onChanged: (value) => refresh(() => method = value ?? 'cash'),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Annuler'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  final value = int.tryParse(amount.text.trim());
+                  final due =
+                      (row['total_amount'] as int) -
+                      (row['amount_paid'] as int);
+                  if (value == null || value < 0 || value > due) return;
+                  Navigator.pop(dialogContext, (value, method));
+                },
+                child: const Text('Confirmer la livraison'),
+              ),
+            ],
+          ),
+        ),
+      );
+      amount.dispose();
+      if (result == null) return;
+      payment = result.$1;
+      method = result.$2;
+    }
+    final details =
+        jsonDecode(row['details_json'] as String) as Map<String, dynamic>;
+    await LocalStore.instance.queueTrackedOrderAction(
+      orderId: id,
+      type: kind,
+      eventType: kind == 'supplier'
+          ? 'supplier_order.receive'
+          : 'customer_order.deliver',
+      payload: kind == 'supplier'
+          ? <String, dynamic>{}
+          : {'delivery_payment': payment, 'payment_method': method},
+      status: kind == 'supplier' ? 'received' : 'delivered',
+      details: {
+        ...details,
+        'status': kind == 'supplier' ? 'received' : 'delivered',
+      },
+      amountPaid: kind == 'customer'
+          ? (row['amount_paid'] as int) + payment
+          : null,
+    );
+    await _flushAndRefresh();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final canSupplier = widget.canReadSupplier;
+    final canCustomer = widget.canReadCustomer;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Commandes'),
+        actions: [
+          IconButton(
+            onPressed: () => _refreshOrders(flush: true),
+            tooltip: 'Actualiser et synchroniser',
+            icon: const Icon(Icons.sync),
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          if (canSupplier && canCustomer)
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(
+                    value: 'supplier',
+                    label: Text('Fournisseurs'),
+                    icon: Icon(Icons.local_shipping_outlined),
+                  ),
+                  ButtonSegment(
+                    value: 'customer',
+                    label: Text('Clients'),
+                    icon: Icon(Icons.person_outline),
+                  ),
+                ],
+                selected: {_kind},
+                onSelectionChanged: (value) {
+                  setState(() => _kind = value.first);
+                  _refreshOrders();
+                },
+              ),
+            ),
+          if (_message != null)
+            MaterialBanner(
+              content: Text(_message!),
+              actions: [
+                TextButton(
+                  onPressed: () => setState(() => _message = null),
+                  child: const Text('Fermer'),
+                ),
+              ],
+            ),
+          Expanded(
+            child: _loading
+                ? const Center(child: CircularProgressIndicator())
+                : _orders.isEmpty
+                ? Center(
+                    child: Text(
+                      _kind == 'supplier'
+                          ? 'Aucune commande fournisseur.'
+                          : 'Aucune commande client.',
+                    ),
+                  )
+                : RefreshIndicator(
+                    onRefresh: () => _refreshOrders(flush: true),
+                    child: ListView.builder(
+                      padding: const EdgeInsets.fromLTRB(12, 4, 12, 96),
+                      itemCount: _orders.length,
+                      itemBuilder: (context, index) {
+                        final row = _orders[index];
+                        final pending = row['status'] == 'pending';
+                        final synced = row['synced'] == 1;
+                        final date = _readDate(
+                          row['expected_delivery_at'] as String?,
+                        );
+                        final paid = row['amount_paid'] as int;
+                        final total = row['total_amount'] as int;
+                        return Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        row['display_name'] as String,
+                                        style: Theme.of(
+                                          context,
+                                        ).textTheme.titleMedium,
+                                      ),
+                                    ),
+                                    Chip(label: Text(row['status'] as String)),
+                                  ],
+                                ),
+                                Text(
+                                  'Total estimé : $total FCFA · ${_kind == 'supplier' ? 'Acompte payé' : 'Déjà reçu'} : $paid FCFA',
+                                ),
+                                Text('Reste : ${total - paid} FCFA'),
+                                if (date != null)
+                                  Text(
+                                    'Livraison prévue : ${MaterialLocalizations.of(context).formatMediumDate(date.toLocal())}',
+                                  ),
+                                if (!synced)
+                                  const Padding(
+                                    padding: EdgeInsets.only(top: 6),
+                                    child: Text(
+                                      'En attente de synchronisation',
+                                      style: TextStyle(color: Colors.orange),
+                                    ),
+                                  ),
+                                if (pending &&
+                                    (_kind == 'supplier'
+                                        ? widget.canWriteSupplier
+                                        : widget.canWriteCustomer))
+                                  Wrap(
+                                    spacing: 4,
+                                    children: [
+                                      TextButton.icon(
+                                        onPressed: () => _editOrder(row),
+                                        icon: const Icon(Icons.edit_outlined),
+                                        label: const Text('Modifier'),
+                                      ),
+                                      if (_kind == 'customer')
+                                        TextButton.icon(
+                                          onPressed: () =>
+                                              _addCustomerPayment(row),
+                                          icon: const Icon(
+                                            Icons.payments_outlined,
+                                          ),
+                                          label: const Text('Acompte'),
+                                        ),
+                                      FilledButton.tonalIcon(
+                                        onPressed: () => _completeOrder(row),
+                                        icon: Icon(
+                                          _kind == 'supplier'
+                                              ? Icons.inventory_2_outlined
+                                              : Icons.local_shipping_outlined,
+                                        ),
+                                        label: Text(
+                                          _kind == 'supplier'
+                                              ? 'Réceptionner'
+                                              : 'Livrer',
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+          ),
+        ],
+      ),
+      floatingActionButton:
+          (_kind == 'supplier'
+              ? widget.canWriteSupplier
+              : widget.canWriteCustomer)
+          ? FloatingActionButton.extended(
+              onPressed: () => _createOrder(_kind),
+              icon: const Icon(Icons.add),
+              label: Text(
+                _kind == 'supplier' ? 'Commander' : 'Nouvelle commande client',
+              ),
+            )
+          : null,
+    );
+  }
+}
+
+class NotificationsPage extends StatefulWidget {
+  const NotificationsPage({required this.apiBase, super.key});
+  final String apiBase;
+  @override
+  State<NotificationsPage> createState() => _NotificationsPageState();
+}
+
+class _NotificationsPageState extends State<NotificationsPage> {
+  List<Map<String, dynamic>> _items = [];
+  bool _loading = true;
+  String? _error;
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final token = Supabase.instance.client.auth.currentSession?.accessToken;
+      if (token == null || widget.apiBase.isEmpty)
+        throw StateError('Connectez-vous pour consulter les notifications.');
+      final base = widget.apiBase.replaceFirst(RegExp(r'/+$'), '');
+      final response = await http
+          .get(
+            Uri.parse('$base/api/v1/notifications'),
+            headers: {'Authorization': 'Bearer $token'},
+          )
+          .timeout(const Duration(seconds: 8));
+      if (response.statusCode != 200)
+        throw StateError('Lecture refusée (${response.statusCode}).');
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      _items = (body['items'] as List).cast<Map<String, dynamic>>();
+    } catch (error) {
+      _error = error.toString();
+    }
+    if (mounted) setState(() => _loading = false);
+  }
+
+  Future<void> _markRead(String id) async {
+    final token = Supabase.instance.client.auth.currentSession?.accessToken;
+    if (token == null) return;
+    final base = widget.apiBase.replaceFirst(RegExp(r'/+$'), '');
+    await http.post(
+      Uri.parse('$base/api/v1/notifications/$id/read'),
+      headers: {'Authorization': 'Bearer $token'},
+    );
+    await _load();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: const Text('Notifications'),
+      actions: [IconButton(onPressed: _load, icon: const Icon(Icons.refresh))],
+    ),
+    body: _loading
+        ? const Center(child: CircularProgressIndicator())
+        : _error != null
+        ? Center(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Text('Notifications indisponibles : $_error'),
+            ),
+          )
+        : _items.isEmpty
+        ? const Center(child: Text('Aucune notification.'))
+        : ListView.builder(
+            itemCount: _items.length,
+            itemBuilder: (context, index) {
+              final item = _items[index];
+              final read = item['is_read'] == true;
+              return ListTile(
+                leading: Icon(
+                  read
+                      ? Icons.notifications_none
+                      : Icons.notifications_active_outlined,
+                ),
+                title: Text(item['title'] as String? ?? 'Information'),
+                subtitle: Text(
+                  '${item['body'] ?? ''}\n${item['created_at'] ?? ''}',
+                ),
+                isThreeLine: true,
+                onTap: read ? null : () => _markRead(item['id'] as String),
+              );
+            },
+          ),
   );
 }
 

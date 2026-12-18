@@ -320,6 +320,96 @@ class PurchaseItem(Base):
     unit_cost: Mapped[int] = mapped_column(Integer, nullable=False)
 
 
+class SupplierOrder(Base):
+    """Supplier order tracked separately until receipt adds stock."""
+    __tablename__ = "supplier_orders"
+    __table_args__ = (
+        CheckConstraint("status IN ('pending','received','cancelled')", name="supplier_orders_status_check"),
+        CheckConstraint("deposit_amount >= 0", name="supplier_orders_deposit_nonnegative"),
+        Index("ix_supplier_orders_workspace_status_delivery", "workspace_id", "status", "expected_delivery_at"),
+        UniqueConstraint("workspace_id", "operation_id", name="uq_supplier_orders_workspace_operation"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=new_id)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("profiles.id"), nullable=False)
+    created_by: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("profiles.id"), nullable=False)
+    operation_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    supplier_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    expected_delivery_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    deposit_amount: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="pending", server_default="pending", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+    received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    purchase_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("purchases.id"))
+    items: Mapped[list["SupplierOrderItem"]] = relationship(cascade="all, delete-orphan")
+
+
+class SupplierOrderItem(Base):
+    __tablename__ = "supplier_order_items"
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=new_id)
+    order_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("supplier_orders.id", ondelete="CASCADE"), nullable=False, index=True)
+    product_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("products.id"), nullable=False)
+    product_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    quantity: Mapped[Decimal] = mapped_column(Numeric(14, 3), nullable=False)
+    unit_cost: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+class CustomerOrder(Base):
+    """Customer request kept outside accounting sales until the goods are delivered."""
+    __tablename__ = "customer_orders"
+    __table_args__ = (
+        CheckConstraint("status IN ('pending','delivered','cancelled')", name="customer_orders_status_check"),
+        CheckConstraint("total_amount >= 0", name="customer_orders_total_nonnegative"),
+        UniqueConstraint("workspace_id", "operation_id", name="uq_customer_orders_workspace_operation"),
+        Index("ix_customer_orders_workspace_status_delivery", "workspace_id", "status", "expected_delivery_at"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=new_id)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("profiles.id"), nullable=False)
+    created_by: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("profiles.id"), nullable=False)
+    operation_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    customer_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    total_amount: Mapped[int] = mapped_column(Integer, nullable=False)
+    expected_delivery_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    due_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(16), default="pending", server_default="pending", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    sale_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("sales.id"))
+    items: Mapped[list["CustomerOrderItem"]] = relationship(cascade="all, delete-orphan")
+    payments: Mapped[list["CustomerOrderPayment"]] = relationship(cascade="all, delete-orphan")
+
+
+class CustomerOrderItem(Base):
+    __tablename__ = "customer_order_items"
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=new_id)
+    order_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("customer_orders.id", ondelete="CASCADE"), nullable=False, index=True)
+    product_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("products.id"), nullable=False)
+    product_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    quantity: Mapped[Decimal] = mapped_column(Numeric(14, 3), nullable=False)
+    unit_price: Mapped[int] = mapped_column(Integer, nullable=False)
+    unit_cost: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
+class CustomerOrderPayment(Base):
+    __tablename__ = "customer_order_payments"
+    __table_args__ = (
+        CheckConstraint("amount > 0", name="customer_order_payments_amount_positive"),
+        UniqueConstraint("workspace_id", "operation_id", name="uq_customer_order_payments_workspace_operation"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=new_id)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    order_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("customer_orders.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("profiles.id"), nullable=False)
+    created_by: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("profiles.id"), nullable=False)
+    operation_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    amount: Mapped[int] = mapped_column(Integer, nullable=False)
+    payment_method: Mapped[PaymentMethod] = mapped_column(Enum(PaymentMethod, name="payment_method"), nullable=False)
+    paid_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
 class OperationCancellation(Base):
     """Append-only record for a sale/purchase cancellation and any confirmed cash refund."""
     __tablename__ = "operation_cancellations"
@@ -381,6 +471,42 @@ class StockLevelAlertRead(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("profiles.id", ondelete="CASCADE"), primary_key=True)
     alert_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("stock_level_alerts.id", ondelete="CASCADE"), primary_key=True)
     read_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class PushDevice(Base):
+    """FCM registration for an authenticated app installation."""
+    __tablename__ = "push_devices"
+    __table_args__ = (UniqueConstraint("token", name="uq_push_devices_token"),)
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=new_id)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False, index=True)
+    token: Mapped[str] = mapped_column(Text, nullable=False)
+    platform: Mapped[str] = mapped_column(String(16), nullable=False)
+    active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class AppNotification(Base):
+    """Per-user in-app notification and reliable push outbox row."""
+    __tablename__ = "app_notifications"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "user_id", "dedupe_key", name="uq_app_notifications_dedupe"),
+        Index("ix_app_notifications_user_created", "user_id", "created_at"),
+        Index("ix_app_notifications_push_pending", "push_sent_at", "created_at"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=new_id)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
+    dedupe_key: Mapped[str] = mapped_column(String(200), nullable=False)
+    kind: Mapped[str] = mapped_column(String(40), nullable=False)
+    title: Mapped[str] = mapped_column(String(120), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    data: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    push_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    push_attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    push_error: Mapped[str | None] = mapped_column(String(240))
 
 
 class Expense(Base):

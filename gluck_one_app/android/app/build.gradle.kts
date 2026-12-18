@@ -1,7 +1,14 @@
 plugins {
     id("com.android.application")
+    id("com.google.gms.google-services")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+googleServices {
+    // Keep local builds usable in checkouts where the owner has not supplied
+    // the project-specific config file.
+    missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN
 }
 
 val releaseKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")

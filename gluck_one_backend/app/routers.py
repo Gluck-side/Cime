@@ -5,7 +5,7 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.auth import AuthenticatedPrincipal, AuthenticatedProfile, CurrentProfile
@@ -13,12 +13,16 @@ from app.config import settings
 from app.db import get_db
 from app.models import (Expense, OperationCancellation, PlatformSetting, Product, Profile,
                         RevokedAuthSession,
-                        Purchase, PurchaseItem, Sale, SaleItem, SalePayment, StockMovement)
+                        Purchase, PurchaseItem, Sale, SaleItem, SalePayment, StockMovement,
+                        SupplierOrder, SupplierOrderItem, CustomerOrder,
+                        CustomerOrderItem, CustomerOrderPayment, PaymentMethod)
 from app.notifications import reconcile_stock_alert
 from app.plans import assert_limit
 from app.schemas import (ExpenseCreate, ExpenseRead, ExpenseUpdate, ProductCreate, ProductRead,
                          OperationCancellationCreate, ProductUpdate, PurchaseCreate, PurchaseRead,
                          SaleCreate, SaleRead, SalePaymentCreate, SalePaymentRead,
+                         SupplierOrderCreate, SupplierOrderUpdate,
+                         CustomerOrderCreate, CustomerOrderUpdate, CustomerOrderPaymentCreate,
                          StockAdjustment, SummaryRead, TemporaryPasswordChange)
 from app.workspace_routes import ActiveWorkspace, require_workspace_permission
 
@@ -247,11 +251,11 @@ def create_sale(payload: SaleCreate, profile: CurrentProfile, workspace: ActiveW
     db.add(sale)
     db.flush()
     for product, line, unit_price in prepared:
-        product.stock_quantity = Decimal(product.stock_quantity) - line.quantity
-        reconcile_stock_alert(db, product)
         db.add(SaleItem(workspace_id=workspace.id, created_by=profile.id, sale_id=sale.id,
             product_id=product.id, product_name=product.name,
             quantity=line.quantity, unit_price=unit_price, unit_cost=product.average_cost))
+        product.stock_quantity = Decimal(product.stock_quantity) - line.quantity
+        reconcile_stock_alert(db, product)
         db.add(StockMovement(user_id=profile.id, workspace_id=workspace.id, created_by=profile.id,
             product_id=product.id, operation_id=uuid.uuid4(),
             kind="sale", quantity_delta=-line.quantity, unit_cost=product.average_cost))
@@ -278,6 +282,394 @@ def _sale_payment_read(payment: SalePayment, sale: Sale) -> SalePaymentRead:
     return SalePaymentRead(id=payment.id, operation_id=payment.operation_id,
         sale_id=payment.sale_id, amount=payment.amount, payment_method=payment.payment_method,
         paid_at=payment.paid_at, balance_due=sale.total_amount-sale.amount_paid)
+
+
+def _supplier_order_read(order: SupplierOrder) -> dict:
+    items = [{"product_id": str(item.product_id), "product_name": item.product_name,
+              "quantity": str(item.quantity), "unit_cost": item.unit_cost}
+             for item in order.items]
+    total = sum(int(Decimal(item["quantity"]) * item["unit_cost"]) for item in items)
+    return {"id": str(order.id), "operation_id": str(order.operation_id),
+        "supplier_name": order.supplier_name,
+        "expected_delivery_at": order.expected_delivery_at.isoformat() if order.expected_delivery_at else None,
+        "deposit_amount": order.deposit_amount, "total_amount": total,
+        "balance_due": total-order.deposit_amount, "status": order.status,
+        "created_at": order.created_at.isoformat(),
+        "updated_at": order.updated_at.isoformat(),
+        "received_at": order.received_at.isoformat() if order.received_at else None,
+        "purchase_id": str(order.purchase_id) if order.purchase_id else None,
+        "items": items}
+
+
+def _customer_order_read(order: CustomerOrder) -> dict:
+    payments = [{"id": str(p.id), "operation_id": str(p.operation_id),
+                 "amount": p.amount, "payment_method": p.payment_method.value,
+                 "paid_at": p.paid_at.isoformat()} for p in order.payments]
+    items = [{"product_id": str(item.product_id), "product_name": item.product_name,
+              "quantity": str(item.quantity), "unit_price": item.unit_price}
+             for item in order.items]
+    paid = sum(row["amount"] for row in payments)
+    return {"id": str(order.id), "operation_id": str(order.operation_id),
+        "customer_name": order.customer_name, "total_amount": order.total_amount,
+        "amount_paid": paid, "balance_due": order.total_amount-paid,
+        "expected_delivery_at": order.expected_delivery_at.isoformat() if order.expected_delivery_at else None,
+        "due_date": order.due_date.isoformat() if order.due_date else None,
+        "status": order.status, "created_at": order.created_at.isoformat(),
+        "updated_at": order.updated_at.isoformat(),
+        "delivered_at": order.delivered_at.isoformat() if order.delivered_at else None,
+        "sale_id": str(order.sale_id) if order.sale_id else None,
+        "items": items, "payments": payments}
+
+
+def _prepare_supplier_order_items(payload_items, profile, workspace, db):
+    prepared = []
+    total = 0
+    for line in payload_items:
+        product = db.scalar(select(Product).where(Product.id == line.product_id,
+            Product.workspace_id == workspace.id, Product.archived.is_(False)).with_for_update())
+        if product is None:
+            raise HTTPException(404, "Un produit de la commande est introuvable.")
+        total += int(line.quantity * line.unit_cost)
+        prepared.append((product, line))
+    return prepared, total
+
+
+@router.get("/supplier-orders")
+def list_supplier_orders(profile: CurrentProfile, workspace: ActiveWorkspace,
+                         db: Session = Depends(get_db), limit: int = Query(default=100, ge=1, le=500)):
+    require_workspace_permission(workspace, "purchases.read")
+    rows = db.scalars(select(SupplierOrder).where(SupplierOrder.workspace_id == workspace.id)
+        .order_by(SupplierOrder.created_at.desc()).limit(limit)).all()
+    return [_supplier_order_read(row) for row in rows]
+
+
+@router.post("/supplier-orders", status_code=201)
+def create_supplier_order(payload: SupplierOrderCreate, profile: CurrentProfile,
+                          workspace: ActiveWorkspace, db: Session = Depends(get_db)):
+    require_workspace_permission(workspace, "purchases.write")
+    existing = db.scalar(select(SupplierOrder).where(
+        SupplierOrder.workspace_id == workspace.id,
+        SupplierOrder.operation_id == payload.operation_id))
+    if existing:
+        return _supplier_order_read(existing)
+    assert_limit(profile, db, "operations", workspace.id)
+    prepared, total = _prepare_supplier_order_items(payload.items, profile, workspace, db)
+    if payload.deposit_amount > total:
+        raise HTTPException(422, "L’acompte dépasse le montant estimé de la commande.")
+    order = SupplierOrder(id=payload.operation_id, workspace_id=workspace.id, user_id=profile.id,
+        created_by=profile.id, operation_id=payload.operation_id,
+        supplier_name=payload.supplier_name.strip(),
+        expected_delivery_at=payload.expected_delivery_at,
+        deposit_amount=payload.deposit_amount)
+    db.add(order)
+    db.flush()
+    for product, line in prepared:
+        db.add(SupplierOrderItem(order_id=order.id, product_id=product.id,
+            product_name=product.name, quantity=line.quantity, unit_cost=line.unit_cost))
+    db.commit()
+    db.refresh(order)
+    return _supplier_order_read(order)
+
+
+@router.patch("/supplier-orders/{order_id}")
+def update_supplier_order(order_id: uuid.UUID, payload: SupplierOrderUpdate,
+                          profile: CurrentProfile, workspace: ActiveWorkspace,
+                          db: Session = Depends(get_db)):
+    require_workspace_permission(workspace, "purchases.write")
+    order = db.scalar(select(SupplierOrder).where(
+        SupplierOrder.id == order_id, SupplierOrder.workspace_id == workspace.id).with_for_update())
+    if order is None:
+        raise HTTPException(404, "Commande fournisseur introuvable.")
+    if order.status != "pending":
+        raise HTTPException(409, "Une commande ne peut être modifiée qu’avant sa réception.")
+    changes = payload.model_dump(exclude_unset=True)
+    prepared = None
+    total = sum(int(item.quantity * item.unit_cost) for item in order.items)
+    if "items" in changes and changes["items"] is not None:
+        prepared, total = _prepare_supplier_order_items(payload.items, profile, workspace, db)
+    deposit = changes.get("deposit_amount", order.deposit_amount)
+    if deposit > total:
+        raise HTTPException(422, "L’acompte dépasse le montant estimé de la commande.")
+    if "supplier_name" in changes and changes["supplier_name"] is not None:
+        order.supplier_name = changes["supplier_name"].strip()
+    if "expected_delivery_at" in changes:
+        order.expected_delivery_at = changes["expected_delivery_at"]
+    if "deposit_amount" in changes and changes["deposit_amount"] is not None:
+        order.deposit_amount = changes["deposit_amount"]
+    if prepared is not None:
+        order.items.clear()
+        db.flush()
+        for product, line in prepared:
+            order.items.append(SupplierOrderItem(product_id=product.id,
+                product_name=product.name, quantity=line.quantity, unit_cost=line.unit_cost))
+    db.commit()
+    db.refresh(order)
+    return _supplier_order_read(order)
+
+
+@router.post("/supplier-orders/{order_id}/receive")
+def receive_supplier_order(order_id: uuid.UUID, profile: CurrentProfile,
+                           workspace: ActiveWorkspace, db: Session = Depends(get_db)):
+    require_workspace_permission(workspace, "purchases.write")
+    order = db.scalar(select(SupplierOrder).where(
+        SupplierOrder.id == order_id, SupplierOrder.workspace_id == workspace.id).with_for_update())
+    if order is None:
+        raise HTTPException(404, "Commande fournisseur introuvable.")
+    if order.status == "received" and order.purchase_id:
+        return {"status": "received", "purchase_id": str(order.purchase_id), "duplicate": True}
+    if order.status != "pending":
+        raise HTTPException(409, "Cette commande n’est plus en attente de réception.")
+    prepared = []
+    total = 0
+    for line in order.items:
+        product = db.scalar(select(Product).where(Product.id == line.product_id,
+            Product.workspace_id == workspace.id, Product.archived.is_(False)).with_for_update())
+        if product is None:
+            raise HTTPException(409, "Un produit de cette commande est introuvable ou archivé.")
+        total += int(line.quantity * line.unit_cost)
+        prepared.append((product, line))
+    if order.deposit_amount > total:
+        raise HTTPException(409, "L’acompte enregistré dépasse le montant final; corrigez la commande avant réception.")
+    assert_limit(profile, db, "operations", workspace.id)
+    now = datetime.now(timezone.utc)
+    purchase = Purchase(user_id=profile.id, workspace_id=workspace.id, created_by=profile.id,
+        operation_id=order.operation_id, supplier_name=order.supplier_name,
+        total_amount=total, amount_paid=order.deposit_amount, occurred_at=now)
+    db.add(purchase)
+    db.flush()
+    for product, line in prepared:
+        old_qty = Decimal(product.stock_quantity)
+        new_qty = old_qty + line.quantity
+        if new_qty:
+            product.average_cost = int((old_qty * product.average_cost + line.quantity * line.unit_cost) / new_qty)
+        product.purchase_price = line.unit_cost
+        product.stock_quantity = new_qty
+        reconcile_stock_alert(db, product)
+        db.add(PurchaseItem(workspace_id=workspace.id, created_by=profile.id,
+            purchase_id=purchase.id, product_id=product.id,
+            product_name=product.name, quantity=line.quantity, unit_cost=line.unit_cost))
+        db.add(StockMovement(user_id=profile.id, workspace_id=workspace.id, created_by=profile.id,
+            product_id=product.id, operation_id=uuid.uuid4(), kind="purchase",
+            quantity_delta=line.quantity, unit_cost=line.unit_cost,
+            note=f"Réception commande fournisseur {order.id}"))
+    order.status = "received"
+    order.received_at = now
+    order.purchase_id = purchase.id
+    db.commit()
+    return {"status": "received", "purchase_id": str(purchase.id), "duplicate": False}
+
+
+@router.post("/supplier-orders/{order_id}/cancel")
+def cancel_supplier_order(order_id: uuid.UUID, profile: CurrentProfile,
+                          workspace: ActiveWorkspace, db: Session = Depends(get_db)):
+    require_workspace_permission(workspace, "purchases.write")
+    order = db.scalar(select(SupplierOrder).where(
+        SupplierOrder.id == order_id, SupplierOrder.workspace_id == workspace.id).with_for_update())
+    if order is None:
+        raise HTTPException(404, "Commande fournisseur introuvable.")
+    if order.status == "cancelled":
+        return {"status": "cancelled", "duplicate": True}
+    if order.status != "pending":
+        raise HTTPException(409, "Une commande déjà reçue ne peut pas être annulée ici.")
+    order.status = "cancelled"
+    db.commit()
+    return {"status": "cancelled", "duplicate": False,
+        "message": "Commande annulée. Un éventuel remboursement d’acompte doit être consigné séparément."}
+
+
+@router.get("/customer-orders")
+def list_customer_orders(profile: CurrentProfile, workspace: ActiveWorkspace,
+                         db: Session = Depends(get_db), limit: int = Query(default=100, ge=1, le=500)):
+    require_workspace_permission(workspace, "sales.read")
+    rows = db.scalars(select(CustomerOrder).where(CustomerOrder.workspace_id == workspace.id)
+        .order_by(CustomerOrder.created_at.desc()).limit(limit)).all()
+    return [_customer_order_read(row) for row in rows]
+
+
+@router.post("/customer-orders", status_code=201)
+def create_customer_order(payload: CustomerOrderCreate, profile: CurrentProfile,
+                          workspace: ActiveWorkspace, db: Session = Depends(get_db)):
+    require_workspace_permission(workspace, "sales.write")
+    existing = db.scalar(select(CustomerOrder).where(
+        CustomerOrder.workspace_id == workspace.id,
+        CustomerOrder.operation_id == payload.operation_id))
+    if existing:
+        return _customer_order_read(existing)
+    assert_limit(profile, db, "operations", workspace.id)
+    prepared = []
+    total = 0
+    for line in payload.items:
+        product = db.scalar(select(Product).where(Product.id == line.product_id,
+            Product.workspace_id == workspace.id, Product.archived.is_(False)))
+        if product is None:
+            raise HTTPException(404, "Un produit de la commande est introuvable.")
+        unit_price = line.unit_price if line.unit_price is not None else product.retail_price
+        total += int(line.quantity * unit_price)
+        prepared.append((product, line, unit_price))
+    if payload.deposit_amount > total:
+        raise HTTPException(422, "L’acompte dépasse le montant total de la commande.")
+    order = CustomerOrder(id=payload.operation_id, user_id=profile.id, workspace_id=workspace.id,
+        created_by=profile.id, operation_id=payload.operation_id,
+        customer_name=payload.customer_name.strip(), total_amount=total,
+        expected_delivery_at=payload.expected_delivery_at,
+        due_date=payload.due_date or payload.expected_delivery_at)
+    db.add(order)
+    db.flush()
+    for product, line, unit_price in prepared:
+        db.add(CustomerOrderItem(order_id=order.id, product_id=product.id,
+            product_name=product.name, quantity=line.quantity,
+            unit_price=unit_price, unit_cost=product.average_cost))
+    if payload.deposit_amount > 0:
+        db.add(CustomerOrderPayment(workspace_id=workspace.id, order_id=order.id,
+            user_id=profile.id, created_by=profile.id, operation_id=payload.operation_id,
+            amount=payload.deposit_amount, payment_method=payload.deposit_method))
+    db.commit()
+    db.refresh(order)
+    return _customer_order_read(order)
+
+
+@router.patch("/customer-orders/{order_id}")
+def update_customer_order(order_id: uuid.UUID, payload: CustomerOrderUpdate,
+                          profile: CurrentProfile, workspace: ActiveWorkspace,
+                          db: Session = Depends(get_db)):
+    require_workspace_permission(workspace, "sales.write")
+    order = db.scalar(select(CustomerOrder).where(
+        CustomerOrder.id == order_id, CustomerOrder.workspace_id == workspace.id).with_for_update())
+    if order is None:
+        raise HTTPException(404, "Commande client introuvable.")
+    if order.status != "pending":
+        raise HTTPException(409, "Cette commande n’est plus modifiable.")
+    changes = payload.model_dump(exclude_unset=True)
+    if "customer_name" in changes and changes["customer_name"] is not None:
+        order.customer_name = changes["customer_name"].strip()
+    if "expected_delivery_at" in changes:
+        previous_delivery = order.expected_delivery_at
+        next_delivery = changes["expected_delivery_at"]
+        if order.due_date == previous_delivery:
+            order.due_date = next_delivery
+        order.expected_delivery_at = next_delivery
+    if "due_date" in changes:
+        order.due_date = changes["due_date"]
+    db.commit()
+    db.refresh(order)
+    return _customer_order_read(order)
+
+
+@router.post("/customer-orders/{order_id}/payments", status_code=201)
+def add_customer_order_payment(order_id: uuid.UUID, payload: CustomerOrderPaymentCreate,
+                               profile: CurrentProfile, workspace: ActiveWorkspace,
+                               db: Session = Depends(get_db)):
+    require_workspace_permission(workspace, "sales.write")
+    order = db.scalar(select(CustomerOrder).where(
+        CustomerOrder.id == order_id, CustomerOrder.workspace_id == workspace.id).with_for_update())
+    if order is None:
+        raise HTTPException(404, "Commande client introuvable.")
+    existing = db.scalar(select(CustomerOrderPayment).where(
+        CustomerOrderPayment.workspace_id == workspace.id,
+        CustomerOrderPayment.operation_id == payload.operation_id))
+    if existing:
+        if existing.order_id != order.id:
+            raise HTTPException(409, "Cette opération de paiement est déjà utilisée pour une autre commande.")
+        return {"id": str(existing.id), "amount": existing.amount, "duplicate": True}
+    if order.status != "pending":
+        raise HTTPException(409, "Un acompte ne peut plus être ajouté après livraison ou annulation.")
+    paid = db.scalar(select(func.coalesce(func.sum(CustomerOrderPayment.amount), 0)).where(
+        CustomerOrderPayment.order_id == order.id)) or 0
+    balance = order.total_amount - int(paid)
+    if payload.amount > balance:
+        raise HTTPException(422, f"Le paiement dépasse le solde de {balance} FCFA.")
+    payment = CustomerOrderPayment(workspace_id=workspace.id, order_id=order.id,
+        user_id=profile.id, created_by=profile.id, operation_id=payload.operation_id,
+        amount=payload.amount, payment_method=payload.payment_method)
+    db.add(payment)
+    db.commit()
+    return {"id": str(payment.id), "amount": payment.amount, "duplicate": False}
+
+
+@router.post("/customer-orders/{order_id}/deliver")
+def deliver_customer_order(order_id: uuid.UUID, profile: CurrentProfile,
+                            workspace: ActiveWorkspace, db: Session = Depends(get_db),
+                            delivery_payment: int = Query(default=0, ge=0),
+                            payment_method: str = Query(default="cash")):
+    require_workspace_permission(workspace, "sales.write")
+    order = db.scalar(select(CustomerOrder).where(
+        CustomerOrder.id == order_id, CustomerOrder.workspace_id == workspace.id).with_for_update())
+    if order is None:
+        raise HTTPException(404, "Commande client introuvable.")
+    if order.status == "delivered" and order.sale_id:
+        return {"status": "delivered", "sale_id": str(order.sale_id), "duplicate": True}
+    if order.status != "pending":
+        raise HTTPException(409, "Cette commande n’est plus en attente de livraison.")
+    try:
+        method = PaymentMethod(payment_method)
+    except ValueError as exc:
+        raise HTTPException(422, "Mode de paiement invalide.") from exc
+    payments = db.scalars(select(CustomerOrderPayment).where(
+        CustomerOrderPayment.order_id == order.id).order_by(CustomerOrderPayment.paid_at).with_for_update()).all()
+    paid_before = sum(payment.amount for payment in payments)
+    if delivery_payment > order.total_amount - paid_before:
+        raise HTTPException(422, "Le paiement à la livraison dépasse le solde de la commande.")
+    delivery_order_payment = None
+    if delivery_payment:
+        delivery_order_payment = CustomerOrderPayment(workspace_id=workspace.id, order_id=order.id,
+            user_id=profile.id, created_by=profile.id, operation_id=uuid.uuid4(),
+            amount=delivery_payment, payment_method=method)
+        db.add(delivery_order_payment)
+        paid_before += delivery_payment
+    balance = order.total_amount - paid_before
+    if balance:
+        assert_limit(profile, db, "credits", workspace.id)
+    assert_limit(profile, db, "operations", workspace.id)
+    lines = db.scalars(select(CustomerOrderItem).where(
+        CustomerOrderItem.order_id == order.id).order_by(CustomerOrderItem.product_id).with_for_update()).all()
+    products: dict[uuid.UUID, Product] = {}
+    needed: dict[uuid.UUID, Decimal] = {}
+    for line in lines:
+        product = db.scalar(select(Product).where(Product.id == line.product_id,
+            Product.workspace_id == workspace.id, Product.archived.is_(False)).with_for_update())
+        if product is None:
+            raise HTTPException(409, "Un produit de cette commande est introuvable ou archivé.")
+        products[product.id] = product
+        needed[product.id] = needed.get(product.id, Decimal("0")) + Decimal(line.quantity)
+    for product_id, quantity in needed.items():
+        if Decimal(products[product_id].stock_quantity) < quantity:
+            raise HTTPException(409, f"Stock insuffisant pour livrer {products[product_id].name}.")
+    now = datetime.now(timezone.utc)
+    sale = Sale(workspace_id=workspace.id, user_id=profile.id, created_by=profile.id,
+        operation_id=order.operation_id, occurred_at=now, customer_name=order.customer_name,
+        due_date=order.due_date or (now if balance else None), total_amount=order.total_amount,
+        amount_paid=paid_before,
+        payment_method=method if delivery_payment else (payments[-1].payment_method if payments else PaymentMethod.cash))
+    db.add(sale)
+    db.flush()
+    for line in lines:
+        product = products[line.product_id]
+        product.stock_quantity = Decimal(product.stock_quantity) - Decimal(line.quantity)
+        reconcile_stock_alert(db, product)
+        db.add(SaleItem(workspace_id=workspace.id, created_by=profile.id,
+            sale_id=sale.id, product_id=product.id, product_name=line.product_name,
+            quantity=line.quantity, unit_price=line.unit_price, unit_cost=line.unit_cost))
+        db.add(StockMovement(user_id=profile.id, workspace_id=workspace.id, created_by=profile.id,
+            product_id=product.id, operation_id=uuid.uuid4(), kind="sale",
+            quantity_delta=-Decimal(line.quantity), unit_cost=line.unit_cost,
+            note=f"Livraison commande client {order.id}"))
+    for payment in payments:
+        db.add(SalePayment(workspace_id=workspace.id, sale_id=sale.id,
+            user_id=payment.user_id, created_by=payment.created_by,
+            operation_id=payment.operation_id, amount=payment.amount,
+            payment_method=payment.payment_method, note="Paiement avant/à la livraison de la commande"))
+    if delivery_order_payment is not None:
+        db.add(SalePayment(workspace_id=workspace.id, sale_id=sale.id,
+            user_id=profile.id, created_by=profile.id,
+            operation_id=delivery_order_payment.operation_id, amount=delivery_payment,
+            payment_method=method, note="Paiement reçu à la livraison"))
+    order.status = "delivered"
+    order.delivered_at = now
+    order.sale_id = sale.id
+    db.commit()
+    return {"status": "delivered", "sale_id": str(sale.id),
+        "delivered_at": now.isoformat(), "amount_paid": paid_before,
+        "balance_due": balance, "duplicate": False}
 
 
 @router.post("/sales/{sale_id}/payments", response_model=SalePaymentRead, status_code=201)

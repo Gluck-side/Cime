@@ -21,7 +21,7 @@ from app.notifications import router as notifications_router
 app = FastAPI(title="CIME API", version="0.1.0")
 app.add_middleware(CORSMiddleware, allow_origins=settings().cors_origins,
     allow_credentials=True, allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type", "X-Webhook-Hash"])
+    allow_headers=["Authorization", "Content-Type", "X-Webhook-Hash", "X-Workspace-ID"])
 app.include_router(router)
 app.include_router(admin_router)
 app.include_router(assistant_router)
@@ -69,6 +69,13 @@ REQUIRED_READINESS_TABLES = {
     "marketplace_business_profiles",
     "stock_level_alerts",
     "stock_level_alert_reads",
+    "supplier_orders",
+    "supplier_order_items",
+    "customer_orders",
+    "customer_order_items",
+    "customer_order_payments",
+    "push_devices",
+    "app_notifications",
 }
 
 

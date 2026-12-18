@@ -46,3 +46,7 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Firebase Android config is generated per Firebase project and should not be committed
+/android/app/google-services.json
+/android/app/src/*/google-services.json

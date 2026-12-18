@@ -21,6 +21,6 @@ L'inscription Flutter au jeton FCM et la demande de permission Android sont main
 
 ## Déploiement
 
-État au 18 décembre 2026 : le backend est déployé sur le service Render `CIME-PRODUCT` (commit `e1889bc`) et la migration additive des commandes/notifications est appliquée sur Supabase `Cime-PRODUCT`. Les secrets `FIREBASE_SERVICE_ACCOUNT_JSON` et `NOTIFICATION_DISPATCH_SECRET` ne sont pas configurés dans Render; Vault et le job Cron ne sont donc pas activés. Le compte de service FCM reste côté serveur; aucune clé privée Firebase ne doit entrer dans Flutter ou dans Git.
+État au 18 décembre 2026 : le backend est déployé sur le service Render `CIME-PRODUCT` (commit `e1889bc`) et la migration additive des commandes/notifications est appliquée sur Supabase `Cime-PRODUCT`. `pg_cron`, `pg_net` et Vault sont disponibles; aucun job Cron n'est créé. Les secrets `FIREBASE_SERVICE_ACCOUNT_JSON` et `NOTIFICATION_DISPATCH_SECRET` ne sont pas configurés dans Render/Vault. Le compte de service FCM reste côté serveur; aucune clé privée Firebase ne doit entrer dans Flutter ou dans Git.
 
 Les fichiers `requirements.lock` et `requirements-dev.lock` incluent `firebase-admin`; ils ont été régénérés pendant la préparation.

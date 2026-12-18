@@ -2,7 +2,7 @@
 
 Cette préparation permet à Supabase d'appeler le backend CIME toutes les 15 minutes. Le backend recherche les commandes à rappeler, crée les notifications idempotentes et tente leur envoi via FCM. Le job continue à tourner même si l'application est fermée.
 
-> État au 18 décembre 2026 : le code backend est déployé sur Render et les tables nécessaires sont créées par une migration additive. Aucun secret n'a été configuré dans Render/Vault et aucun job Cron n'a été créé. L'envoi FCM en arrière-plan reste donc en attente de ces paramètres.
+> État au 18 décembre 2026 : le code backend est déployé sur Render, les tables ont été ajoutées et les extensions `pg_cron`, `pg_net` et Vault sont actives. Aucun secret Render/Vault ni job Cron n'est configuré; l'envoi FCM en arrière-plan attend ces paramètres.
 
 ## Prérequis côté serveur
 

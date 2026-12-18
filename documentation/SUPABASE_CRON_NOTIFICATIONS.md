@@ -2,7 +2,7 @@
 
 Cette préparation permet à Supabase d'appeler le backend CIME toutes les 15 minutes. Le backend recherche les commandes à rappeler, crée les notifications idempotentes et tente leur envoi via FCM. Le job continue à tourner même si l'application est fermée.
 
-> Ce document est une procédure à exécuter par le propriétaire du projet. Aucun job ni secret n'a été créé dans Supabase. Le code backend n'a pas été déployé.
+> État au 18 décembre 2026 : le code backend est déployé sur Render et les tables nécessaires sont créées par une migration additive. Aucun secret n'a été configuré dans Render/Vault et aucun job Cron n'a été créé. L'envoi FCM en arrière-plan reste donc en attente de ces paramètres.
 
 ## Prérequis côté serveur
 
@@ -24,7 +24,7 @@ Dans le tableau de bord du projet Supabase concerné, ouvrir **Integrations → 
 
 Saisir les valeurs directement dans Vault, pas dans le dépôt, le code Flutter, ni un script partagé. Vérifier que les extensions `pg_cron`, `pg_net` et `vault` sont disponibles/activées.
 
-## Créer le job (après déploiement du backend)
+## Créer le job (après configuration des secrets)
 
 Exécuter ce SQL une seule fois dans le SQL Editor :
 

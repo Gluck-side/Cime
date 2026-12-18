@@ -21,6 +21,6 @@ L'inscription Flutter au jeton FCM et la demande de permission Android sont main
 
 ## Déploiement
 
-Cette branche ne déploie rien et n'a modifié ni Supabase ni Render. Avant activation, la migration additive `20261217100000_order_workflows` doit être relue et appliquée dans l'environnement voulu, puis le Web Service doit être déployé. Supabase Cron doit être activé séparément selon `documentation/SUPABASE_CRON_NOTIFICATIONS.md`. Le compte de service FCM reste côté serveur; aucune clé privée Firebase ne doit entrer dans Flutter ou dans Git.
+État au 18 décembre 2026 : le backend est déployé sur le service Render `CIME-PRODUCT` (commit `e1889bc`) et la migration additive des commandes/notifications est appliquée sur Supabase `Cime-PRODUCT`. Les secrets `FIREBASE_SERVICE_ACCOUNT_JSON` et `NOTIFICATION_DISPATCH_SECRET` ne sont pas configurés dans Render; Vault et le job Cron ne sont donc pas activés. Le compte de service FCM reste côté serveur; aucune clé privée Firebase ne doit entrer dans Flutter ou dans Git.
 
 Les fichiers `requirements.lock` et `requirements-dev.lock` incluent `firebase-admin`; ils ont été régénérés pendant la préparation.

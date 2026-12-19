@@ -29,12 +29,16 @@
     {
       "platform": "windows",
       "label": "Windows",
-      "status": "unavailable",
-      "version": null,
+      "status": "published",
+      "version": "0.1.4.0",
+      "deliveryMethod": "microsoft_store",
+      "actionLabel": "Installer depuis Microsoft Store",
       "fileName": null,
-      "url": null,
+      "url": "https://apps.microsoft.com/detail/9p4ttvtq7rz2?hl=fr-FR&gl=BF",
       "sha256": null,
       "signature": null,
+      "sizeBytes": null,
+      "releasedAt": "2026-12-19",
       "minimumVersion": "Windows 10 ou plus récent",
       "architectures": [
         "x64"

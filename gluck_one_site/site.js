@@ -227,7 +227,7 @@ async function renderPublishedDownloads(target) {
       link.href = release.url;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
-      link.textContent = 'Télécharger ' + item.label + ' ' + item.version;
+      link.textContent = release.actionLabel || ('Télécharger ' + item.label + ' ' + item.version);
       action?.replaceWith(link);
       const version = card.querySelector('[data-release-version]');
       const size = card.querySelector('[data-release-size]');
@@ -290,7 +290,7 @@ async function renderPublishedDownloads(target) {
       }
     }
     if (published && status)
-      status.textContent = 'La version Android de CIME est disponible ci-dessous.';
+      status.textContent = 'Les versions disponibles de CIME sont listées ci-dessous.';
   } catch (_) {
     if (status) status.textContent = 'Le catalogue de versions ne peut pas être chargé. Aucun ancien build de développement n’est proposé.';
   }

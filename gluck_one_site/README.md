@@ -1,6 +1,6 @@
 # Site institutionnel CIME
 
-Vitrine statique, FAQ, assistance, informations légales et portail de téléchargement. Le site ne contient ni l’application complète, ni l’API, ni les binaires Android/Windows. Le portail redirige vers un stockage externe de versions publiées.
+Vitrine statique, FAQ, assistance, informations légales et portail de téléchargement. Le site ne contient ni l’application complète ni l’API. L’APK Android signé est servi depuis `releases/`; l’installation Windows renvoie vers la fiche officielle Microsoft Store.
 
 ## Vitrine publique et préversion
 
@@ -16,9 +16,9 @@ Les documents de conditions et de confidentialité sont configurables depuis la 
 
 ## Portail de téléchargement
 
-downloads.json est le manifeste des versions. Le portail n’affiche un lien que si une entrée est publiée et contient une version, un nom de fichier, une URL HTTPS externe, une empreinte SHA-256 de 64 caractères et une signature dont l’état est vérifié. Les binaires ne doivent pas être copiés dans le dossier du site. Héberger les paquets dans une release GitHub ou un stockage de livraison contrôlé, puis mettre à jour les URL et métadonnées du manifeste après vérification des fichiers signés.
+downloads.json est le manifeste des versions. Une entrée Android publiée doit contenir le nom du fichier, l’URL HTTPS, l’empreinte SHA-256 et une signature vérifiée. Une entrée Windows distribuée par Microsoft Store utilise `deliveryMethod: microsoft_store` et doit pointer vers une fiche `apps.microsoft.com/detail/...` en HTTPS; Microsoft gère la signature et l’installation du package Store. Les packages Windows destinés à une installation directe ne doivent être publiés qu’après vérification de leur signature et de leur provenance.
 
-La configuration actuelle ne publie aucun binaire. Les builds locaux non signés et les paquets de démonstration ne doivent pas être proposés aux clients.
+Les builds locaux non signés et les paquets de démonstration ne doivent pas être proposés aux clients.
 
 ## Consentement et mesure d’audience
 

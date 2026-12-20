@@ -1,7 +1,7 @@
 {
   "channel": "production",
-  "version": "0.1.0+8",
-  "releasedAt": "2026-12-19",
+  "version": "0.1.0+10",
+  "releasedAt": "2026-12-23",
   "releaseNotesUrl": null,
   "deliveryHost": "Render static site",
   "downloads": [
@@ -9,16 +9,17 @@
       "platform": "android",
       "label": "Android",
       "status": "published",
-      "version": "0.1.0+8",
-      "fileName": "CIME-Android-PRODUCTION-v8-Android7-16.apk",
-      "url": "https://cime-vitrine.onrender.com/releases/CIME-Android-PRODUCTION-v8-Android7-16.apk",
-      "sha256": "01ac8fdb472346d5ddf7e614dde3e155b07c9b415dd1263c7b2dd6d3a3b042ba",
+      "version": "0.1.0+10",
+      "fileName": "CIME-Android-PRODUCTION-v10-Android7-16.apk",
+      "url": "https://cime-vitrine.onrender.com/releases/CIME-Android-PRODUCTION-v10-Android7-16.apk",
+      "sha256": "28D38429462B8142BFB403C6B8337A48E972A94C39DB856E25D3673A30757A17",
       "signature": {
         "status": "verified",
-        "method": "apksigner"
+        "method": "apksigner",
+        "certificateSha256": "f615ac26d20b478b034763439536e23b89e2e8bdd9cea02074dcdaf6bf9ec990"
       },
-      "sizeBytes": 75774450,
-      "releasedAt": "2026-12-19",
+      "sizeBytes": 75872754,
+      "releasedAt": "2026-12-23",
       "minimumVersion": "Android 7.0 (API 24)",
       "architectures": [
         "ARMv7",

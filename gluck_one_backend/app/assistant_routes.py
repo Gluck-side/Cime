@@ -8,10 +8,13 @@ from sqlalchemy.orm import Session
 from app.assistant_provider import LocalRulesProvider, get_vigie_provider
 from app.auth import CurrentProfile
 from app.assistant import extract_numbers, normalize
+from app.assistant_orders import parse_order_request
 from app.db import get_db
 from app.models import Product, Sale, SaleItem
 from app.plans import require_feature
-from app.routers import adjust_stock, create_expense, create_purchase, create_sale, record_sale_payment
+from app.routers import (adjust_stock, create_customer_order, create_expense,
+                         create_purchase, create_sale, create_supplier_order,
+                         record_sale_payment)
 from app.schemas import (AssistantConfirmRequest, AssistantParseRequest,
                          AssistantParseResponse)
 from app.workspace_routes import ActiveWorkspace, require_workspace_permission
@@ -25,6 +28,41 @@ def parse_text(payload: AssistantParseRequest, profile: CurrentProfile, workspac
                db: Session = Depends(get_db)):
     require_workspace_permission(workspace, "products.read")
     require_feature(profile, db, "vigie_text", workspace.id)
+    # Keep multi-turn order requests on the deterministic server path. The
+    # app sends its recent user turns so a short answer (for example a name)
+    # can complete the draft without the model inventing business values.
+    order_context = "\n".join([
+        *(turn.content for turn in payload.history if turn.role == "user"),
+        payload.text,
+    ])[-6000:]
+    if re.search(r"\b(?:commande|commander|command[eé])\b", normalize(order_context)):
+        order_products = list(db.scalars(select(Product).where(
+            Product.workspace_id == workspace.id,
+            Product.archived.is_(False))).all())
+        order = parse_order_request(order_context, order_products)
+        if order is not None:
+            if order["type"] == "unknown":
+                question = order.get("question", "Précisez les détails de la commande.")
+                proposal = {
+                    "type": "unknown", "product_id": None, "product": None,
+                    "quantity": "1", "unit": None, "unit_price": None,
+                    "total": None, "amount_paid": None,
+                    "customer_name": None, "supplier_name": None,
+                    "expected_delivery_at": None, "deposit_amount": None,
+                    "confidence": 0.35, "ambiguities": [question],
+                    "clarification": question,
+                }
+                return {"response_kind": "conversation",
+                    "requires_confirmation": False, "proposal": proposal,
+                    "saved": False, "message": question, "reply": question,
+                    "assistant": {"name": "VIGIE", "provider": "local_rules",
+                                  "external": False}}
+            order["clarification"] = None
+            return {"response_kind": "action_proposal",
+                "requires_confirmation": True, "proposal": order, "saved": False,
+                "message": "Vérifiez la commande proposée. Rien n’a été enregistré.",
+                "assistant": {"name": "VIGIE", "provider": "local_rules",
+                              "external": False}}
     # Accent-insensitive matching matters for dictated French ("régler sa
     # dette"). Keep this deterministic/local: no external assistant call is
     # needed to propose a customer payment.
@@ -240,4 +278,11 @@ def confirm_operation(payload: AssistantConfirmRequest, profile: CurrentProfile,
         payment = payload.sale_payment
         return {"type": "sale_payment", "result": record_sale_payment(
             payment.sale_id, payment, profile, workspace, db)}
+    if payload.customer_order:
+        return {"type": "customer_order", "result": create_customer_order(
+            payload.customer_order, profile, workspace, db)}
+    if payload.supplier_order:
+        return {"type": "supplier_order", "result": create_supplier_order(
+            payload.supplier_order, profile, workspace, db)}
     raise HTTPException(422, "Aucune opération à confirmer.")
+

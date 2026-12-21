@@ -25,7 +25,7 @@ from app.models import (AdminAuditLog, AdminPermissionGrant, PaymentStatus, Prof
 from app.plans import (DEFAULT_PLANS, FEATURE_REGISTRY, effective_plan,
                        effective_price, feature_catalog, plan_catalog,
                        plan_is_purchasable,
-                       plan_snapshot, price_for_duration, quota_usage,
+                       normalize_plan_features, plan_snapshot, price_for_duration, quota_usage,
                        state_for_user, state_for_workspace,
                        unavailable_plan_features)
 from app.schemas import (AdminAccessUpdate, AdminActionJustification, AdminActivation, AdminPaymentDecision,
@@ -1222,7 +1222,7 @@ def create_plan(payload: PlanCreate, admin: AdminPlansManage, db: Session = Depe
     normalized_payload = payload.model_dump()
     code = normalized_payload.pop("code")
     archived = normalized_payload.pop("archived")
-    normalized_payload["features"] = dict(payload.features)
+    normalized_payload["features"] = normalize_plan_features(payload.features)
     unavailable = unavailable_plan_features(normalized_payload["features"])
     if unavailable:
         raise HTTPException(422, {"code": "feature_not_available",
@@ -1253,7 +1253,7 @@ def update_plan(code: str, payload: PlanUpsert, admin: AdminPlansManage, db: Ses
         raise HTTPException(422, {"code": "unknown_feature",
             "message": "La formule contient un identifiant de fonctionnalité inconnu."})
     base_features = DEFAULT_PLANS[code].features if code in DEFAULT_PLANS else {}
-    configured_features = {**base_features, **payload.features}
+    configured_features = normalize_plan_features({**base_features, **payload.features})
     unavailable = unavailable_plan_features(configured_features)
     if unavailable:
         raise HTTPException(422, {"code": "feature_not_available",
@@ -1603,3 +1603,4 @@ def reset_pin(user_id: uuid.UUID, payload: AdminActionJustification,
     # The temporary password is returned once; never persist or log it.
     return {"user_id": str(user.id), "temporary_password": temporary_password,
         "must_change_pin": True}
+

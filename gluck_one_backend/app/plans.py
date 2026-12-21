@@ -117,6 +117,9 @@ DEFAULTED_PLAN_FEATURES = {
     "multi_workspace", "workspace_restaurant", "workspace_hospitality", "vigie_text",
     "workspace_import_export", "workspace_association", "workspace_delivery",
 }
+# VIGIE text preparation is part of the base service. Paid/administrative
+# limits for external AI usage are enforced separately by vigie_quota.py.
+CORE_PLAN_FEATURES = {"vigie_text"}
 MINIMUM_PLAN_FEATURES = {
     "workspace_association": "basic",
     "workspace_delivery": "basic",
@@ -146,9 +149,8 @@ class PlanState:
 
 
 def _as_plan(row: SubscriptionPlan) -> Plan:
-    # Once a plan row is persisted, its feature map is authoritative: an
-    # administrator must be able to turn a default feature off explicitly.
-    # Defaults are used only when a legacy row has a SQL NULL feature map.
+    # Persisted feature maps remain authoritative except for core features,
+    # which are normalized below and cannot be disabled by plan configuration.
     defaults = DEFAULT_PLANS.get(row.code)
     feature_rights = (dict(row.features) if row.features is not None
         else dict(defaults.features) if defaults else {})
@@ -158,10 +160,7 @@ def _as_plan(row: SubscriptionPlan) -> Plan:
         for feature_id in DEFAULTED_PLAN_FEATURES:
             if feature_id not in feature_rights:
                 feature_rights[feature_id] = defaults.features.get(feature_id, False)
-    feature_rights = {
-        feature_id: bool(enabled) and FEATURE_REGISTRY.get(feature_id, {}).get("technical_status") == "available"
-        for feature_id, enabled in feature_rights.items()
-    }
+    feature_rights = normalize_plan_features(feature_rights)
     return Plan(row.code, row.label, row.monthly_price, row.max_products,
         row.max_operations_month, row.max_open_credits, row.history_days,
         row.voice_minutes, feature_rights, row.max_members,
@@ -171,9 +170,21 @@ def _as_plan(row: SubscriptionPlan) -> Plan:
         dict(row.vigie_quotas or {}))
 
 
+def normalize_plan_features(features: dict | None) -> dict[str, bool]:
+    """Normalize feature rights and preserve VIGIE text as a core entitlement."""
+    normalized = {
+        feature_id: bool(enabled) and FEATURE_REGISTRY.get(feature_id, {}).get("technical_status") == "available"
+        for feature_id, enabled in (features or {}).items()
+    }
+    for feature_id in CORE_PLAN_FEATURES:
+        if FEATURE_REGISTRY.get(feature_id, {}).get("technical_status") == "available":
+            normalized[feature_id] = True
+    return normalized
+
+
 def plan_snapshot(plan: Plan) -> dict:
     """Persist the commercial offer and entitlements granted at purchase time."""
-    result = {**plan.__dict__, "features": dict(plan.features)}
+    result = {**plan.__dict__, "features": normalize_plan_features(plan.features)}
     for key in ("promo_starts_at", "promo_ends_at"):
         if result[key] is not None:
             result[key] = result[key].isoformat()
@@ -193,11 +204,7 @@ def plan_from_snapshot(snapshot: dict) -> Plan:
         for feature_id in DEFAULTED_PLAN_FEATURES:
             if feature_id not in features:
                 features[feature_id] = defaults.features.get(feature_id, False)
-    features = {
-        feature_id: bool(enabled) and FEATURE_REGISTRY.get(feature_id, {}).get("technical_status") == "available"
-        for feature_id, enabled in features.items()
-    }
-    values["features"] = features
+    values["features"] = normalize_plan_features(features)
     return Plan(**values)
 
 
@@ -440,3 +447,4 @@ def require_feature(profile, db: Session, feature: str, workspace_id=None) -> Pl
         required = next((plan.label for plan in DEFAULT_PLANS.values() if plan.features.get(feature)), "formule supérieure")
         raise HTTPException(403, {"code": "plan_required", "message": f"Cette fonction nécessite la formule {required}.", "feature": feature})
     return state
+

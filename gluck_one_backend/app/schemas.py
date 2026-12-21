@@ -502,7 +502,8 @@ class AssistantParseRequest(BaseModel):
 
 class AssistantProposal(BaseModel):
     """Provider-neutral, validated shape returned by VIGIE before user review."""
-    type: Literal["sale", "purchase", "expense", "stock_adjust", "sale_payment", "unknown"]
+    type: Literal["sale", "purchase", "expense", "stock_adjust", "sale_payment",
+                  "customer_order", "supplier_order", "unknown"]
     product_id: str | None
     product: str | None
     quantity: str = Field(min_length=1, max_length=40)
@@ -512,6 +513,10 @@ class AssistantProposal(BaseModel):
     amount_paid: int | None = Field(default=None, ge=0)
     sale_id: uuid.UUID | None = None
     customer_name: str | None = None
+    supplier_name: str | None = None
+    expected_delivery_at: datetime | None = None
+    deposit_amount: int | None = Field(default=None, ge=0)
+    clarification: str | None = Field(default=None, max_length=1000)
     balance_due: int | None = Field(default=None, ge=0)
     candidates: list[dict] = Field(default_factory=list, max_length=20)
     confidence: float = Field(ge=0, le=1)
@@ -543,16 +548,19 @@ class AssistantSalePayment(SalePaymentCreate):
 
 
 class AssistantConfirmRequest(BaseModel):
-    operation_type: str = Field(pattern="^(sale|purchase|expense|stock_adjust|sale_payment)$")
+    operation_type: str = Field(pattern="^(sale|purchase|expense|stock_adjust|sale_payment|customer_order|supplier_order)$")
     sale: SaleCreate | None = None
     sale_payment: AssistantSalePayment | None = None
     purchase: PurchaseCreate | None = None
     expense: ExpenseCreate | None = None
     stock_adjustment: AssistantStockAdjustment | None = None
+    customer_order: CustomerOrderCreate | None = None
+    supplier_order: SupplierOrderCreate | None = None
 
     @model_validator(mode="after")
     def exactly_one_operation(self):
-        selected = [self.sale, self.sale_payment, self.purchase, self.expense, self.stock_adjustment]
+        selected = [self.sale, self.sale_payment, self.purchase, self.expense,
+                    self.stock_adjustment, self.customer_order, self.supplier_order]
         if sum(value is not None for value in selected) != 1:
             raise ValueError("Une seule opération confirmée est requise.")
         if (self.operation_type == "sale") != (self.sale is not None):
@@ -565,6 +573,10 @@ class AssistantConfirmRequest(BaseModel):
             raise ValueError("Le contenu confirmé doit correspondre au type annoncé.")
         if (self.operation_type == "stock_adjust") != (self.stock_adjustment is not None):
             raise ValueError("Le contenu confirmé doit correspondre au type annoncé.")
+        if (self.operation_type == "customer_order") != (self.customer_order is not None):
+            raise ValueError("La commande client doit correspondre au type annoncé.")
+        if (self.operation_type == "supplier_order") != (self.supplier_order is not None):
+            raise ValueError("La commande fournisseur doit correspondre au type annoncé.")
         return self
 
 
@@ -577,3 +589,4 @@ class SyncOperation(BaseModel):
 
 class SyncPushRequest(BaseModel):
     operations: list[SyncOperation] = Field(min_length=1, max_length=100)
+

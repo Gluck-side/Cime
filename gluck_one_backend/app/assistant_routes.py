@@ -6,7 +6,6 @@ from app.assistant import parse_operation
 from app.auth import CurrentProfile
 from app.db import get_db
 from app.models import Product
-from app.plans import require_feature
 from app.routers import create_expense, create_purchase, create_sale
 from app.schemas import AssistantConfirmRequest, AssistantParseRequest
 from app.workspace_routes import ActiveWorkspace, require_workspace_permission
@@ -18,7 +17,6 @@ router = APIRouter(prefix="/api/v1/assistant", tags=["assistant GLUCK AI"])
 def parse_text(payload: AssistantParseRequest, profile: CurrentProfile, workspace: ActiveWorkspace,
                db: Session = Depends(get_db)):
     require_workspace_permission(workspace, "products.read")
-    require_feature(profile, db, "voice_input", workspace.id)
     products = list(db.scalars(select(Product).where(Product.workspace_id == workspace.id,
         Product.archived.is_(False))).all())
     return {"proposal": parse_operation(payload.text, products), "saved": False,
@@ -28,7 +26,6 @@ def parse_text(payload: AssistantParseRequest, profile: CurrentProfile, workspac
 @router.post("/confirm")
 def confirm_operation(payload: AssistantConfirmRequest, profile: CurrentProfile,
                       workspace: ActiveWorkspace, db: Session = Depends(get_db)):
-    require_feature(profile, db, "voice_input", workspace.id)
     if payload.sale:
         return {"type": "sale", "result": create_sale(payload.sale, profile, workspace, db)}
     if payload.purchase:

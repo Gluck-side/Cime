@@ -113,7 +113,10 @@ def push_operations(batch: SyncPushRequest, profile: CurrentProfile, workspace: 
             message = detail.get("message", str(detail)) if isinstance(detail, dict) else str(detail)
             code = detail.get("code", "operation_rejected") if isinstance(detail, dict) else "operation_rejected"
             results.append({"operation_id": str(event.operation_id), "status": status,
-                "acknowledged": False, "code": code, "message": message})
+                # A conflict is durably recorded above. Acknowledge it to the
+                # client so it leaves the retry queue; the conflict remains
+                # available through the pull endpoint for review/resolution.
+                "acknowledged": status == "conflict", "code": code, "message": message})
         except Exception:
             db.rollback()
             results.append({"operation_id": str(event.operation_id), "status": "rejected",

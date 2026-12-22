@@ -571,17 +571,35 @@ def add_customer_order_payment(order_id: uuid.UUID, payload: CustomerOrderPaymen
         if existing.order_id != order.id:
             raise HTTPException(409, "Cette opération de paiement est déjà utilisée pour une autre commande.")
         return {"id": str(existing.id), "amount": existing.amount, "duplicate": True}
-    if order.status != "pending":
-        raise HTTPException(409, "Un acompte ne peut plus être ajouté après livraison ou annulation.")
+    if order.status == "cancelled":
+        raise HTTPException(409, "Un règlement ne peut pas être ajouté à une commande annulée.")
     paid = db.scalar(select(func.coalesce(func.sum(CustomerOrderPayment.amount), 0)).where(
         CustomerOrderPayment.order_id == order.id)) or 0
     balance = order.total_amount - int(paid)
     if payload.amount > balance:
         raise HTTPException(422, f"Le paiement dépasse le solde de {balance} FCFA.")
+    delivered_sale = None
+    if order.status == "delivered":
+        if order.sale_id is None:
+            raise HTTPException(409, "La vente liée à cette commande livrée est introuvable.")
+        delivered_sale = db.scalar(select(Sale).where(
+            Sale.id == order.sale_id, Sale.workspace_id == workspace.id).with_for_update())
+        if delivered_sale is None or delivered_sale.cancelled_at is not None:
+            raise HTTPException(409, "La vente liée à cette commande n’accepte plus de règlement.")
+        sale_balance = delivered_sale.total_amount - delivered_sale.amount_paid
+        if payload.amount > sale_balance:
+            raise HTTPException(422,
+                f"Le paiement dépasse le solde de la vente ({sale_balance} FCFA).")
     payment = CustomerOrderPayment(workspace_id=workspace.id, order_id=order.id,
         user_id=profile.id, created_by=profile.id, operation_id=payload.operation_id,
         amount=payload.amount, payment_method=payload.payment_method)
     db.add(payment)
+    if delivered_sale is not None:
+        delivered_sale.amount_paid += payload.amount
+        db.add(SalePayment(workspace_id=workspace.id, sale_id=delivered_sale.id,
+            user_id=profile.id, created_by=profile.id, operation_id=payload.operation_id,
+            amount=payload.amount, payment_method=payload.payment_method,
+            note=f"Règlement commande client {order.id}"))
     db.commit()
     return {"id": str(payment.id), "amount": payment.amount, "duplicate": False}
 

@@ -77,17 +77,31 @@ def push_operations(batch: SyncPushRequest, profile: CurrentProfile, workspace: 
             results.append({"operation_id": str(event.operation_id), "status": "rejected",
                 "acknowledged": False, "code": "future_timestamp", "message": "La date de l’opération est dans le futur."})
             continue
-        existing = _existing(event.type, event.operation_id, workspace.id, db)
+        # A payment has its own idempotency ID in the payload, distinct from
+        # the outbox event ID used to correlate the push result. Preserve and
+        # check that payment ID so retries cannot create a duplicate payment.
+        effective_operation_id = event.operation_id
+        if event.type == "customer_order.payment":
+            try:
+                effective_operation_id = uuid.UUID(str(event.payload["operation_id"]))
+            except (KeyError, TypeError, ValueError):
+                results.append({"operation_id": str(event.operation_id), "status": "rejected",
+                    "acknowledged": False, "code": "invalid_payment_id",
+                    "message": "L’identifiant du paiement est invalide."})
+                continue
+        existing = _existing(event.type, effective_operation_id, workspace.id, db)
         if existing:
             results.append({"operation_id": str(event.operation_id), "status": "duplicate",
                 "acknowledged": True, "server_id": str(existing.id)})
             continue
         payload = dict(event.payload)
-        if "operation_id" in payload and payload["operation_id"] != str(event.operation_id):
+        if (event.type != "customer_order.payment" and "operation_id" in payload
+                and payload["operation_id"] != str(event.operation_id)):
             results.append({"operation_id": str(event.operation_id), "status": "rejected",
                 "acknowledged": False, "code": "id_mismatch", "message": "L’identifiant de l’opération ne correspond pas au lot."})
             continue
-        payload["operation_id"] = str(event.operation_id)
+        if event.type != "customer_order.payment":
+            payload["operation_id"] = str(event.operation_id)
         payload["occurred_at"] = event_time.isoformat()
         grandfathered = _is_grandfathered(workspace.id, event_time, db)
         try:
@@ -299,3 +313,4 @@ def pull_changes(profile: CurrentProfile, workspace: ActiveWorkspace, db: Sessio
             "occurred_at": e.occurred_at.isoformat(), "created_at": e.created_at.isoformat()} for e in expenses],
         "conflicts": [{"operation_id": str(c.operation_id), "entity_type": c.entity_type,
             "reason": c.reason, "status": c.status} for c in conflicts]}
+

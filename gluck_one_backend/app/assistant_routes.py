@@ -39,8 +39,25 @@ def parse_text(payload: AssistantParseRequest, profile: CurrentProfile, workspac
             Product.archived.is_(False))).all())
         order = parse_order_request(order_context, order_products)
         if order is not None:
+            # Ask the configured cloud model first while its quota is available.
+            # Keep the deterministic parser authoritative for order fields and
+            # confirmation; the model only handles conversational clarification.
+            reservation = reserve_external_text(workspace.id, db)
+            provider = (get_vigie_provider(reservation.provider, reservation.model)
+                        if reservation.event_id is not None else LocalRulesProvider())
+            cloud_reply = None
+            if provider.external:
+                try:
+                    cloud_reply = provider.chat(order_context, [
+                        turn.model_dump() for turn in payload.history
+                    ])
+                    finish_external_text(reservation.event_id, succeeded=True, db=db)
+                except Exception:
+                    finish_external_text(reservation.event_id, succeeded=False, db=db)
+                    provider = LocalRulesProvider()
             if order["type"] == "unknown":
                 question = order.get("question", "Précisez les détails de la commande.")
+                reply = cloud_reply or question
                 proposal = {
                     "type": "unknown", "product_id": None, "product": None,
                     "quantity": "1", "unit": None, "unit_price": None,
@@ -52,15 +69,15 @@ def parse_text(payload: AssistantParseRequest, profile: CurrentProfile, workspac
                 }
                 return {"response_kind": "conversation",
                     "requires_confirmation": False, "proposal": proposal,
-                    "saved": False, "message": question, "reply": question,
-                    "assistant": {"name": "VIGIE", "provider": "local_rules",
-                                  "external": False}}
+                    "saved": False, "message": reply, "reply": reply,
+                    "assistant": {"name": "VIGIE", "provider": provider.provider_id,
+                                  "external": provider.external}}
             order["clarification"] = None
             return {"response_kind": "action_proposal",
                 "requires_confirmation": True, "proposal": order, "saved": False,
                 "message": "Vérifiez la commande proposée. Rien n’a été enregistré.",
-                "assistant": {"name": "VIGIE", "provider": "local_rules",
-                              "external": False}}
+                "assistant": {"name": "VIGIE", "provider": provider.provider_id,
+                              "external": provider.external}}
     # Accent-insensitive matching matters for dictated French ("régler sa
     # dette"). Keep this deterministic/local: no external assistant call is
     # needed to propose a customer payment.

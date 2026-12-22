@@ -11,7 +11,6 @@ from app.assistant import extract_numbers, normalize
 from app.assistant_orders import parse_order_request
 from app.db import get_db
 from app.models import Product, Sale, SaleItem
-from app.plans import require_feature
 from app.routers import (adjust_stock, create_customer_order, create_expense,
                          create_purchase, create_sale, create_supplier_order,
                          record_sale_payment)
@@ -27,7 +26,6 @@ router = APIRouter(prefix="/api/v1/assistant", tags=["assistant VIGIE"])
 def parse_text(payload: AssistantParseRequest, profile: CurrentProfile, workspace: ActiveWorkspace,
                db: Session = Depends(get_db)):
     require_workspace_permission(workspace, "products.read")
-    require_feature(profile, db, "vigie_text", workspace.id)
     # Keep multi-turn order requests on the deterministic server path. The
     # app sends its recent user turns so a short answer (for example a name)
     # can complete the draft without the model inventing business values.
@@ -263,7 +261,6 @@ def parse_text(payload: AssistantParseRequest, profile: CurrentProfile, workspac
 @router.post("/confirm")
 def confirm_operation(payload: AssistantConfirmRequest, profile: CurrentProfile,
                       workspace: ActiveWorkspace, db: Session = Depends(get_db)):
-    require_feature(profile, db, "vigie_text", workspace.id)
     if payload.sale:
         return {"type": "sale", "result": create_sale(payload.sale, profile, workspace, db)}
     if payload.purchase:

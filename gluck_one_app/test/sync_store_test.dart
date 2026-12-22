@@ -204,6 +204,7 @@ void main() {
     await store.syncWithTransport(
       apiBase: 'https://api.example.test/',
       accessToken: 'test-access-token',
+      workspaceId: 'workspace-test-id',
       transport: transport,
     );
 
@@ -213,6 +214,8 @@ void main() {
           request.headers['Authorization'] == 'Bearer test-access-token'),
       isTrue,
     );
+    expect(requests.every((request) =>
+        request.headers['X-Workspace-ID'] == 'workspace-test-id'), isTrue);
     expect(requests.last.url.queryParameters['limit'], '500');
     expect(await store.pendingCount(), 0);
     expect(await store.lastPullAt, '2026-11-03T10:30:00+00:00');

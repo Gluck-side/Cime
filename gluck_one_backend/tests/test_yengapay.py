@@ -4,7 +4,6 @@ import json
 import uuid
 from decimal import Decimal
 
-import httpx
 import pytest
 
 from sqlalchemy import select, func
@@ -16,6 +15,11 @@ from app.yengapay import amount_matches, valid_checkout_url, verify_webhook_sign
 
 def signature(body: bytes, secret: str) -> str:
     return hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+
+
+def signed_payload(payload: dict, secret: str) -> str:
+    canonical = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
+    return signature(canonical, secret)
 
 
 def test_webhook_signature_uses_constant_time_digest_check():
@@ -96,27 +100,13 @@ def test_signed_webhook_rejects_amount_that_is_not_exact_xof(client, database, m
     settings.cache_clear()
 
 
-def test_provider_transport_failure_keeps_payment_pending_and_returns_reference(
+def test_paydunya_transport_failure_keeps_payment_pending_and_returns_reference(
         client, database, monkeypatch):
-    monkeypatch.setenv("YENGAPAY_API_KEY", "sandbox-test-key")
-    monkeypatch.setenv("YENGAPAY_ORGANIZATION_ID", "sandbox-group")
-    monkeypatch.setenv("YENGAPAY_PROJECT_ID", "sandbox-project")
     settings.cache_clear()
-
-    class FailingClient:
-        def __init__(self, timeout):
-            self.timeout = timeout
-
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *_args):
-            return None
-
-        async def post(self, *_args, **_kwargs):
-            raise httpx.ConnectError("sandbox transport unavailable")
-
-    monkeypatch.setattr("app.yengapay.httpx.AsyncClient", FailingClient)
+    from app.paydunya import PayDunyaTransportError
+    async def fail_to_create(**_kwargs):
+        raise PayDunyaTransportError("Sandbox transport unavailable")
+    monkeypatch.setattr("app.payment_routes.create_invoice", fail_to_create)
     response = client.post("/api/v1/subscription/payment-intents", json={"plan_code": "basic", "months": 1})
     assert response.status_code == 503
     assert response.json()["detail"]["code"] == "payment_status_unknown"
@@ -124,51 +114,34 @@ def test_provider_transport_failure_keeps_payment_pending_and_returns_reference(
     db = database()
     payment = db.scalar(select(SubscriptionPayment).where(SubscriptionPayment.reference == reference))
     assert payment is not None and payment.status is PaymentStatus.pending
+    assert payment.payment_method == "paydunya"
+    assert payment.workspace_id is not None
     assert payment.provider_payment_id is None
     db.close()
     settings.cache_clear()
 
 
-def test_synthetic_payment_intent_response_is_validated_without_provider_network(
+def test_paydunya_sandbox_invoice_response_is_validated_without_provider_network(
         client, database, monkeypatch):
-    monkeypatch.setenv("YENGAPAY_API_KEY", "synthetic-test-key")
-    monkeypatch.setenv("YENGAPAY_ORGANIZATION_ID", "synthetic-group")
-    monkeypatch.setenv("YENGAPAY_PROJECT_ID", "synthetic-project")
     settings.cache_clear()
-
-    class SyntheticClient:
-        def __init__(self, timeout):
-            self.timeout = timeout
-
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *_args):
-            return None
-
-        async def post(self, url, headers, json):
-            assert url.endswith("/groups/synthetic-group/payment-intent/synthetic-project")
-            assert headers["x-api-key"] == "synthetic-test-key"
-            assert json["paymentAmount"] == 3000
-            return httpx.Response(201, json={
-                "id": "synthetic-provider-id",
-                "checkoutPageUrlWithPaymentToken": "https://checkout.yengapay.com/checkout/synthetic-token",
-                "paymentAmount": 3000,
-                "currency": "XOF",
-                "status": "PENDING",
-            })
-
-    monkeypatch.setattr("app.yengapay.httpx.AsyncClient", SyntheticClient)
+    async def synthetic_invoice(**kwargs):
+        assert kwargs["amount"] == 3000
+        assert kwargs["plan_code"] == "basic"
+        return {"token": "test_synthetic_token",
+            "checkout_url": "https://app.paydunya.com/sandbox-checkout/invoice/test_synthetic_token"}
+    monkeypatch.setattr("app.payment_routes.create_invoice", synthetic_invoice)
     response = client.post("/api/v1/subscription/payment-intents",
         json={"plan_code": "basic", "months": 1})
     assert response.status_code == 200
     assert response.json()["status"] == "PENDING"
-    assert response.json()["provider_payment_id"] == "synthetic-provider-id"
+    assert response.json()["provider_payment_id"] == "test_synthetic_token"
     db = database()
     payment = db.scalar(select(SubscriptionPayment).where(
         SubscriptionPayment.reference == response.json()["reference"]))
     assert payment is not None and payment.status is PaymentStatus.pending
-    assert payment.checkout_url == "https://checkout.yengapay.com/checkout/synthetic-token"
+    assert payment.payment_method == "paydunya"
+    assert payment.workspace_id is not None
+    assert payment.checkout_url == "https://app.paydunya.com/sandbox-checkout/invoice/test_synthetic_token"
     db.close()
     settings.cache_clear()
 
@@ -193,6 +166,110 @@ def test_signed_non_success_yengapay_event_does_not_activate_subscription(
         "content-type": "application/json", "x-webhook-hash": signature(body, secret)})
     assert response.status_code == 200
     assert response.json()["processed"] is False
+    db = database()
+    payment = db.scalar(select(SubscriptionPayment).where(SubscriptionPayment.reference == reference))
+    assert payment is not None and payment.status is PaymentStatus.pending
+    assert db.scalar(select(func.count()).select_from(Subscription).where(
+        Subscription.user_id == user_id)) == 0
+    db.close()
+    settings.cache_clear()
+
+
+def test_official_root_webhook_verifies_json_stringify_and_gross_amount(
+        client, database, monkeypatch):
+    secret = "webhook-test-secret"
+    monkeypatch.setenv("YENGAPAY_WEBHOOK_SECRET", secret)
+    settings.cache_clear()
+    reference = f"GLUCK-official-{uuid.uuid4()}"
+    user_id = uuid.uuid4()
+    db = database()
+    db.add(SubscriptionPayment(user_id=user_id, amount=3000, payment_method="yengapay",
+        reference=reference, plan_code="basic", months=1,
+        provider_payment_id="intent-official-1", status=PaymentStatus.pending))
+    db.commit()
+    db.close()
+    payload = {
+        "transId": "transaction-official-1", "apiEnv": "test",
+        "paymentStatus": "DONE", "paymentIntentId": "intent-official-1",
+        "paymentAmount": 2925, "paymentFees": 75, "paymentGrossAmount": 3000,
+        "reference": reference, "currency": "XOF",
+    }
+    body = json.dumps(payload, ensure_ascii=False, indent=2).encode()
+    response = client.post("/api/v1/webhooks/yengapay", content=body, headers={
+        "content-type": "application/json", "x-webhook-hash": signed_payload(payload, secret)})
+    assert response.status_code == 200, response.text
+    assert response.json()["processed"] is True
+    duplicate = client.post("/api/v1/webhooks/yengapay", content=body, headers={
+        "content-type": "application/json", "x-webhook-hash": signed_payload(payload, secret)})
+    assert duplicate.status_code == 200 and duplicate.json()["duplicate"] is True
+    db = database()
+    payment = db.scalar(select(SubscriptionPayment).where(SubscriptionPayment.reference == reference))
+    assert payment is not None and payment.status is PaymentStatus.verified
+    assert db.scalar(select(func.count()).select_from(Subscription).where(
+        Subscription.user_id == user_id)) == 1
+    db.close()
+    settings.cache_clear()
+
+
+def test_official_webhook_rejects_wrong_gross_even_when_net_matches_quote(
+        client, database, monkeypatch):
+    secret = "webhook-test-secret"
+    monkeypatch.setenv("YENGAPAY_WEBHOOK_SECRET", secret)
+    settings.cache_clear()
+    reference = f"GLUCK-gross-{uuid.uuid4()}"
+    user_id = uuid.uuid4()
+    db = database()
+    db.add(SubscriptionPayment(user_id=user_id, amount=3000, payment_method="yengapay",
+        reference=reference, plan_code="basic", months=1,
+        provider_payment_id="intent-gross-1", status=PaymentStatus.pending))
+    db.commit()
+    db.close()
+    payload = {
+        "transId": "transaction-gross-1", "paymentStatus": "DONE",
+        "paymentIntentId": "intent-gross-1", "paymentAmount": 3000,
+        "paymentGrossAmount": 2900, "reference": reference, "currency": "XOF",
+    }
+    response = client.post("/api/v1/webhooks/yengapay",
+        content=json.dumps(payload, indent=1).encode(), headers={
+            "content-type": "application/json", "x-webhook-hash": signed_payload(payload, secret)})
+    assert response.status_code == 422
+    db = database()
+    payment = db.scalar(select(SubscriptionPayment).where(SubscriptionPayment.reference == reference))
+    assert payment is not None and payment.status is PaymentStatus.pending
+    assert db.scalar(select(func.count()).select_from(Subscription).where(
+        Subscription.user_id == user_id)) == 0
+    db.close()
+    settings.cache_clear()
+
+
+@pytest.mark.parametrize(("field", "value", "expected_status"), [
+    ("reference", "GLUCK-OTHER-ORDER", 404),
+    ("paymentIntentId", "intent-other", 404),
+    ("currency", "USD", 422),
+])
+def test_official_webhook_rejects_wrong_reference_intent_or_currency(
+        client, database, monkeypatch, field, value, expected_status):
+    secret = "webhook-test-secret"
+    monkeypatch.setenv("YENGAPAY_WEBHOOK_SECRET", secret)
+    settings.cache_clear()
+    reference = f"GLUCK-integrity-{uuid.uuid4()}"
+    user_id = uuid.uuid4()
+    db = database()
+    db.add(SubscriptionPayment(user_id=user_id, amount=3000, payment_method="yengapay",
+        reference=reference, plan_code="basic", months=1,
+        provider_payment_id="intent-integrity-1", status=PaymentStatus.pending))
+    db.commit()
+    db.close()
+    payload = {
+        "transId": "transaction-integrity-1", "paymentStatus": "DONE",
+        "paymentIntentId": "intent-integrity-1", "paymentAmount": 2925,
+        "paymentGrossAmount": 3000, "reference": reference, "currency": "XOF",
+    }
+    payload[field] = value
+    response = client.post("/api/v1/webhooks/yengapay",
+        content=json.dumps(payload, indent=1).encode(), headers={
+            "content-type": "application/json", "x-webhook-hash": signed_payload(payload, secret)})
+    assert response.status_code == expected_status
     db = database()
     payment = db.scalar(select(SubscriptionPayment).where(SubscriptionPayment.reference == reference))
     assert payment is not None and payment.status is PaymentStatus.pending

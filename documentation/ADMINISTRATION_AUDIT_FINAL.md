@@ -102,3 +102,9 @@ L’administration est désormais un centre de supervision **partiel et connect�
 ## Sauvegarde des fichiers
 
 Avant modification, les fichiers concernés ont été copiés dans `backups/admin_center_20261102/`; leurs sommes SHA-256 sont dans `MANIFEST_BEFORE_ADMIN_CHANGES.csv`. Aucune base de données utilisateur, configuration existante, clé secrète ni archive de livraison n’a été modifiée.
+
+## Mise à jour — centre Super Administrateur paiements — 3 novembre 2026
+
+Le panneau ajoute une vue PayDunya Sandbox réelle (prestataire sélectionné, activation des nouvelles demandes, présence booléenne des credentials, état non vérifié, méthodes non confirmées) et une action activable uniquement par `super_admin`. Le changement est persisté côté backend, audité et bloque toute nouvelle facture PayDunya lorsqu’il est désactivé. Aucune clé n’est envoyée au frontend; aucun test réseau ou paiement Sandbox n’est simulé.
+
+Validations locales de ce lot : backend complet **147 passés**; Admin `pnpm run build` réussi. La migration est ajoutée localement à Alembic et Supabase, mais n’est pas appliquée au staging. L’application distante a été refusée par l’auto-review, qui demande une confirmation directe pour cette application DDL précise; aucune autre voie n’a été utilisée. Le compte rendu détaillé est dans `CENTRE_SUPER_ADMIN_PAIEMENTS_2026-11-03.md`.

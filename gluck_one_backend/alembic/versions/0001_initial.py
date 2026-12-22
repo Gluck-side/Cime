@@ -13,6 +13,11 @@ def upgrade():
     sql_path = project_root / "database" / "migrations" / "0001_initial.sql"
     for statement in sql_path.read_text(encoding="utf-8").split(";"):
         if statement.strip():
+            # The source migration contains JSON literals such as `"offline":true`.
+            # SQLAlchemy's text() parser treats the colon as a bind marker, which
+            # breaks both online execution and `alembic upgrade --sql`. Escape
+            # JSON boolean separators before passing the statement to Alembic.
+            statement = statement.replace(":true", r"\:true").replace(":false", r"\:false")
             op.execute(statement)
 
 def downgrade():

@@ -14,11 +14,14 @@ from app.payment_routes import router as payment_router
 from app.workspace_routes import router as workspace_router
 from app.support_routes import router as support_router
 from app.domain_routes import router as domain_router
+from app.marketplace_routes import router as marketplace_router
+from app.twilio_routes import router as twilio_router
+from app.notifications import router as notifications_router
 
-app = FastAPI(title="GLUCK ONE API", version="0.1.0")
+app = FastAPI(title="CIME API", version="0.1.0")
 app.add_middleware(CORSMiddleware, allow_origins=settings().cors_origins,
     allow_credentials=True, allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type", "X-Webhook-Hash"])
+    allow_headers=["Authorization", "Content-Type", "X-Webhook-Hash", "X-Workspace-ID"])
 app.include_router(router)
 app.include_router(admin_router)
 app.include_router(assistant_router)
@@ -27,14 +30,52 @@ app.include_router(payment_router)
 app.include_router(workspace_router)
 app.include_router(support_router)
 app.include_router(domain_router)
+app.include_router(marketplace_router)
+app.include_router(twilio_router)
+app.include_router(notifications_router)
 
 REQUIRED_READINESS_TABLES = {
+    "admin_audit_log",
+    "admin_permission_grants",
+    "expenses",
     "profiles",
+    "revoked_auth_sessions",
+    "products",
+    "purchase_items",
+    "purchases",
+    "sale_items",
+    "sale_payments",
+    "operation_cancellations",
+    "sales",
+    "stock_movements",
+    "subscription_payments",
     "workspaces",
+    "subscriptions",
     "workspace_members",
+    "sync_conflicts",
     "workspace_domain_records",
     "subscription_plans",
     "payment_provider_settings",
+    "platform_settings",
+    "workspace_invitations",
+    "workspace_role_permissions",
+    "workspace_settings",
+    "workspace_types",
+    "vigie_runtime_config",
+    "vigie_usage_events",
+    "marketplace_listings",
+    "marketplace_conversations",
+    "marketplace_messages",
+    "marketplace_business_profiles",
+    "stock_level_alerts",
+    "stock_level_alert_reads",
+    "supplier_orders",
+    "supplier_order_items",
+    "customer_orders",
+    "customer_order_items",
+    "customer_order_payments",
+    "push_devices",
+    "app_notifications",
 }
 
 

@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
@@ -18,14 +18,15 @@ from app.db import get_db
 from app.models import (AdminAuditLog, Profile, Workspace, WorkspaceInvitation,
                         WorkspaceMember, WorkspaceRolePermission, WorkspaceSettings,
                         WorkspaceType)
-from app.plans import STANDARD_OR_HIGHER_PLAN_CODES, state_for_workspace
+from app.plans import (BASIC_OR_HIGHER_PLAN_CODES, MINIMUM_PLAN_FEATURES,
+                       STANDARD_OR_HIGHER_PLAN_CODES, state_for_workspace)
 
 
 ROLE_PERMISSIONS = {
     "admin": {"workspace.read", "workspace.members.read", "workspace.members.manage",
               "workspace.settings.manage", "products.read", "products.write",
               "sales.read", "sales.write", "purchases.read", "purchases.write",
-              "stock.read", "stock.write", "expenses.read", "expenses.write",
+              "stock.read", "stock.write", "expenses.read", "expenses.write", "expenses.update",
               "subscriptions.read", "subscriptions.manage"},
     "manager": {"workspace.read", "workspace.members.read", "workspace.members.manage",
                 "workspace.settings.manage", "products.read", "products.write",
@@ -35,7 +36,7 @@ ROLE_PERMISSIONS = {
     "cashier": {"workspace.read", "sales.read", "sales.write", "sales.catalog.read", "stock.read"},
     "seller": {"workspace.read", "sales.read", "sales.write", "sales.catalog.read", "stock.read"},
     "stock_manager": {"workspace.read", "products.read", "products.write", "purchases.read",
-                      "purchases.write", "stock.read", "stock.write"},
+                      "purchases.write", "stock.read", "stock.write", "expenses.read", "expenses.update"},
     "member": {"workspace.read", "products.read", "sales.read", "purchases.read",
                "stock.read", "expenses.read"},
     "viewer": {"workspace.read", "products.read", "sales.read", "purchases.read",
@@ -56,6 +57,8 @@ class WorkspaceContext:
 
 
 WORKSPACE_TYPE_FEATURES = {
+    "association": "workspace_association",
+    "delivery": "workspace_delivery",
     "restaurant": "workspace_restaurant",
     "hospitality": "workspace_hospitality",
     "import_export": "workspace_import_export",
@@ -66,14 +69,26 @@ class WorkspaceCreate(BaseModel):
     name: str = Field(min_length=2, max_length=120)
     workspace_type: str = Field(
         default="business",
-        pattern="^(business|family|agriculture|livestock|restaurant|hospitality|import_export)$",
+        pattern="^(business|family|association|agriculture|livestock|restaurant|hospitality|import_export|delivery)$",
     )
 
 
 class InvitationCreate(BaseModel):
-    phone_number: str = Field(pattern=r"^\+[1-9][0-9]{7,14}$")
+    email: str | None = Field(default=None, max_length=320)
+    phone_number: str | None = Field(default=None, pattern=r"^\+[1-9][0-9]{7,14}$")
     role: str = Field(pattern="^(admin|manager|cashier|seller|stock_manager|member|viewer)$")
     expires_in_hours: int = Field(default=168, ge=1, le=720)
+
+    @model_validator(mode="after")
+    def validate_target(self):
+        if (self.email is None) == (self.phone_number is None):
+            raise ValueError("Indiquez exactement une adresse e-mail ou un numéro de téléphone.")
+        if self.email is not None:
+            value = self.email.strip().lower()
+            if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", value):
+                raise ValueError("Saisissez une adresse e-mail valide.")
+            self.email = value
+        return self
 
 
 class InvitationToken(BaseModel):
@@ -89,9 +104,11 @@ router = APIRouter(prefix="/api/v1/workspaces", tags=["espaces de travail"])
 
 def _seed_workspace_catalog(db: Session) -> None:
     types = (("personal", "Personnel"), ("family", "Famille"),
-             ("business", "Entreprise"), ("agriculture", "Agriculture"),
+             ("business", "Entreprise"), ("association", "Association / tontine"),
+             ("agriculture", "Agriculture"),
              ("livestock", "Élevage"), ("restaurant", "Restauration"),
-             ("hospitality", "Hôtellerie"), ("import_export", "Import-export"))
+             ("hospitality", "Hôtellerie"), ("import_export", "Import-export"),
+             ("delivery", "Livraison"))
     for code, label in types:
         if db.get(WorkspaceType, code) is None:
             db.add(WorkspaceType(code=code, label=label, enabled=True))
@@ -162,6 +179,10 @@ def resolve_workspace(profile: CurrentProfile, db: Session = Depends(get_db),
     permissions = frozenset(db.scalars(select(WorkspaceRolePermission.permission_key).where(
         WorkspaceRolePermission.role == membership.role,
         WorkspaceRolePermission.allowed.is_(True))).all())
+    if membership.role == "admin":
+        permissions |= frozenset({"expenses.update"})
+    elif membership.role == "stock_manager":
+        permissions |= frozenset({"expenses.read", "expenses.update"})
     return WorkspaceContext(workspace.id, workspace.owner_user_id, membership.role,
                             False, permissions)
 
@@ -306,9 +327,14 @@ def list_workspaces(profile: CurrentProfile, db: Session = Depends(get_db)):
             WorkspaceMember.workspace_id == row.id, WorkspaceMember.user_id == profile.id,
             WorkspaceMember.status == "active"))
         role = "owner" if owner else membership.role
-        permissions = (sorted(ROLE_PERMISSIONS["admin"]) if owner else sorted(
+        permissions = (set(ROLE_PERMISSIONS["admin"]) if owner else set(
             db.scalars(select(WorkspaceRolePermission.permission_key).where(
                 WorkspaceRolePermission.role == role, WorkspaceRolePermission.allowed.is_(True))).all()))
+        if role == "admin":
+            permissions.add("expenses.update")
+        elif role == "stock_manager":
+            permissions.update({"expenses.read", "expenses.update"})
+        permissions = sorted(permissions)
         result.append({"id": str(row.id), "name": row.name, "type": row.workspace_type,
                        "owner": owner, "role": role, "permissions": permissions})
     return result
@@ -329,12 +355,21 @@ def create_workspace(payload: WorkspaceCreate, profile: CurrentProfile,
             "feature": "multi_workspace",
             "message": "La création d’espaces supplémentaires est disponible à partir de la formule Basique."})
     required_feature = WORKSPACE_TYPE_FEATURES.get(payload.workspace_type)
-    if required_feature and not any(
-            state.plan.code in STANDARD_OR_HIGHER_PLAN_CODES
-            and state.plan.features.get(required_feature, False)
-            for state in owned_states):
+    if required_feature:
+        minimum_plan = MINIMUM_PLAN_FEATURES.get(required_feature, "standard")
+        allowed_plans = (BASIC_OR_HIGHER_PLAN_CODES if minimum_plan == "basic"
+                         else STANDARD_OR_HIGHER_PLAN_CODES)
+        entitled = any(state.plan.code in allowed_plans
+                       and state.plan.features.get(required_feature, False)
+                       for state in owned_states)
+    else:
+        entitled = True
+    if required_feature and not entitled:
         raise HTTPException(403, {"code": "plan_required", "feature": required_feature,
-            "message": "Cette catégorie d’espace nécessite une formule qui active ce droit, disponible à partir de Standard."})
+            "minimum_plan": minimum_plan,
+            "message": ("Cet espace nécessite la formule Basique ou supérieure."
+                if minimum_plan == "basic" else
+                "Cette catégorie d’espace nécessite une formule qui active ce droit, disponible à partir de Standard.")})
     workspace = Workspace(workspace_type=payload.workspace_type, name=payload.name.strip(),
                           owner_user_id=profile.id, created_by=profile.id)
     db.add(workspace)
@@ -359,10 +394,21 @@ def list_workspace_members(workspace_id: uuid.UUID, profile: CurrentProfile,
         WorkspaceMember.status.in_(("active", "invited", "suspended")))).all()
     users = {item.id: item for item in db.scalars(select(Profile).where(
         Profile.id.in_([row.user_id for row in rows]))).all()} if rows else {}
+    member_emails = {}
+    if rows:
+        accepted_invites = db.scalars(select(WorkspaceInvitation).where(
+            WorkspaceInvitation.workspace_id == context.id,
+            WorkspaceInvitation.status == "accepted",
+            WorkspaceInvitation.accepted_by.in_([row.user_id for row in rows]),
+            WorkspaceInvitation.email.is_not(None),
+        ).order_by(WorkspaceInvitation.created_at.desc())).all()
+        for invite in accepted_invites:
+            member_emails.setdefault(invite.accepted_by, invite.email)
     return [{"id": str(row.id), "user_id": str(row.user_id), "role": row.role,
              "status": row.status, "joined_at": row.joined_at,
              "full_name": users[row.user_id].full_name,
              "phone_number": users[row.user_id].phone_number,
+             "email": member_emails.get(row.user_id),
              "is_owner": row.user_id == context.owner_user_id} for row in rows]
 
 
@@ -393,7 +439,7 @@ def list_workspace_invitations(workspace_id: uuid.UUID, profile: CurrentProfile,
         WorkspaceInvitation.workspace_id == context.id).order_by(
             WorkspaceInvitation.created_at.desc())).all()
     db.commit()
-    return [{"id": str(row.id), "phone_number": row.phone_number,
+    return [{"id": str(row.id), "phone_number": row.phone_number, "email": row.email,
              "role": row.role, "status": row.status, "expires_at": row.expires_at,
              "created_at": row.created_at} for row in rows]
 
@@ -404,9 +450,12 @@ def create_workspace_invitation(workspace_id: uuid.UUID, payload: InvitationCrea
     context = _fresh_write_context(workspace_id, profile, db, "workspace.members.manage")
     _check_assignable_role(context, payload.role)
     now = datetime.now(timezone.utc)
+    email = payload.email
     phone = _normalize_phone(payload.phone_number)
-    target_key = phone
-    existing_user = db.scalar(select(Profile).where(Profile.phone_number == phone))
+    target_key = email if email else phone
+    existing_user = None
+    if phone:
+        existing_user = db.scalar(select(Profile).where(Profile.phone_number == phone))
     if existing_user is not None:
         existing_member = db.scalar(select(WorkspaceMember).where(
             WorkspaceMember.workspace_id == context.id,
@@ -422,6 +471,23 @@ def create_workspace_invitation(workspace_id: uuid.UUID, payload: InvitationCrea
         if blocked_member is not None:
             raise HTTPException(409, {"code": "workspace_member_suspended",
                                       "message": "Ce membre est suspendu. Réactivez ou révoquez son adhésion avant de l’inviter."})
+    elif email:
+        previous_email_invite = db.scalar(select(WorkspaceInvitation).where(
+            WorkspaceInvitation.workspace_id == context.id,
+            WorkspaceInvitation.email == email,
+            WorkspaceInvitation.status == "accepted",
+        ).order_by(WorkspaceInvitation.created_at.desc()))
+        if previous_email_invite and previous_email_invite.accepted_by:
+            existing_member = db.scalar(select(WorkspaceMember).where(
+                WorkspaceMember.workspace_id == context.id,
+                WorkspaceMember.user_id == previous_email_invite.accepted_by,
+                WorkspaceMember.status.in_(("active", "suspended"))))
+            if existing_member is not None:
+                code = "workspace_member_suspended" if existing_member.status == "suspended" else "already_workspace_member"
+                message = ("Ce membre est suspendu. Réactivez ou révoquez son adhésion avant de l’inviter."
+                           if existing_member.status == "suspended" else
+                           "Ce compte est déjà membre de cet espace.")
+                raise HTTPException(409, {"code": code, "message": message})
     _require_invitation_capacity(context.id, db, now)
     duplicate = db.scalar(select(WorkspaceInvitation.id).where(
         WorkspaceInvitation.workspace_id == context.id,
@@ -430,25 +496,32 @@ def create_workspace_invitation(workspace_id: uuid.UUID, payload: InvitationCrea
         WorkspaceInvitation.expires_at > now))
     if duplicate is not None:
         raise HTTPException(409, {"code": "workspace_invitation_pending",
-                                  "message": "Une invitation non expirée existe déjà pour ce numéro."})
+                                  "message": "Une invitation non expirée existe déjà pour cette adresse ou ce numéro."})
     # Reuse a removed membership row; never delete the profile or its personal space.
     token = secrets.token_urlsafe(32)
     invitation = WorkspaceInvitation(workspace_id=context.id, invited_by=profile.id,
-        phone_number=phone, target_key=target_key, role=payload.role,
+        email=email, phone_number=phone, target_key=target_key, role=payload.role,
         token_hash=_hash_invitation_token(token), status="pending",
         expires_at=now + timedelta(hours=payload.expires_in_hours))
     db.add(invitation)
     try:
         db.flush()
     except IntegrityError as exc:
+        constraint_name = getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
+        sqlite_unique_target = (
+            "UNIQUE constraint failed: workspace_invitations.workspace_id, "
+            "workspace_invitations.target_key" in str(exc.orig)
+        )
         db.rollback()
-        raise HTTPException(409, {"code": "workspace_invitation_pending",
-            "message": "Une invitation non expirée existe déjà pour ce numéro."}) from exc
+        if constraint_name == "uq_workspace_invitation_pending_target" or sqlite_unique_target:
+            raise HTTPException(409, {"code": "workspace_invitation_pending",
+                "message": "Une invitation non expirée existe déjà pour cette adresse ou ce numéro."}) from exc
+        raise
     _write_audit(db, context, profile.id, "workspace.invitation.created", str(invitation.id),
-        new_value={"phone_number": phone, "role": payload.role,
+        new_value={"email": email, "phone_number": phone, "role": payload.role,
                    "expires_at": invitation.expires_at.isoformat()})
     db.commit()
-    return {"id": str(invitation.id), "phone_number": phone, "role": payload.role,
+    return {"id": str(invitation.id), "email": email, "phone_number": phone, "role": payload.role,
             "status": invitation.status, "expires_at": invitation.expires_at,
             "token": token, "delivery": "manual_copy_required"}
 
@@ -481,7 +554,8 @@ def renew_workspace_invitation(workspace_id: uuid.UUID, invitation_id: uuid.UUID
         old_value={"status": "expired" if expires <= now else "pending"},
         new_value={"status": "pending", "expires_at": invitation.expires_at.isoformat()})
     db.commit()
-    return {"id": str(invitation.id), "phone_number": invitation.phone_number,
+    return {"id": str(invitation.id), "email": invitation.email,
+            "phone_number": invitation.phone_number,
             "role": invitation.role, "status": invitation.status,
             "expires_at": invitation.expires_at, "token": token,
             "delivery": "manual_copy_required"}
@@ -534,9 +608,16 @@ def _respond_to_workspace_invitation(token: str, profile: Profile, db: Session,
     if invitation is None or invitation.status != "pending" or invitation.token_hash != digest:
         raise HTTPException(409, {"code": "workspace_invitation_not_pending",
                                   "message": "Cette invitation n’est plus en attente."})
-    if _normalize_phone(invitation.phone_number) != _normalize_phone(profile.phone_number):
+    if invitation.email:
+        current_email = (getattr(profile, "auth_email", None) or "").strip().lower()
+        identity_matches = current_email == invitation.email.strip().lower()
+        identity_message = "Connectez-vous avec l’adresse e-mail visée par cette invitation."
+    else:
+        identity_matches = _normalize_phone(invitation.phone_number) == _normalize_phone(profile.phone_number)
+        identity_message = "Connectez-vous avec le numéro visé par cette invitation."
+    if not identity_matches:
         raise HTTPException(403, {"code": "workspace_invitation_identity_mismatch",
-                                  "message": "Connectez-vous avec le numéro visé par cette invitation."})
+                                  "message": identity_message})
     now = datetime.now(timezone.utc)
     expires = invitation.expires_at
     if expires.tzinfo is None:

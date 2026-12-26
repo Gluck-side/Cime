@@ -22,7 +22,7 @@ const PERMISSIONS=[
   ['reports.read','Voir les rapports complets'],['reports.read_assigned','Voir ses résultats'],
   ['settings.manage','Gérer la configuration'],['team.read','Voir l’équipe'],['team.manage','Gérer l’équipe'],
 ] as const;
-const blank=(cimeTemplate=true)=>({key:cimeTemplate?'cime':'',name:cimeTemplate?'CIME':'',language:'fr',status:'draft' as const,
+const blank=(cimeTemplate=true)=>({key:cimeTemplate?'cime':'',name:cimeTemplate?'CIME':'',language:'fr',status:'draft' as 'draft'|'active'|'paused',
   industries:cimeTemplate?'Commerçants (chaussures, friperies, petits commerces)':'',cities:cimeTemplate?'Ouagadougou (phase 1), Bobo-Dioulasso (phase 2)':'',daily_new_limit:10,
   channel_label:cimeTemplate?'WhatsApp Business CIME · Sandbox en staging':'Non configuré',
   source_urls:cimeTemplate?'https://cime-vitrine.onrender.com':'',

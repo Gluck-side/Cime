@@ -5,7 +5,7 @@ from sqlalchemy.dialects import postgresql
 
 
 revision = "20261216123000_stock_level_alerts"
-down_revision = "20261202100000_vigie_runtime_quotas"
+down_revision = "20261202_vigie_runtime_quotas"
 branch_labels = None
 depends_on = None
 

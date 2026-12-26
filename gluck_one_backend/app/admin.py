@@ -8,7 +8,7 @@ from typing import Annotated
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import ValidationError
+from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import delete, func, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -21,7 +21,8 @@ from app.legal_defaults import DEFAULT_LEGAL_DOCUMENTS
 from app.models import (AdminAuditLog, AdminPermissionGrant, PaymentStatus, Profile, Role, Subscription,
                         PaymentProviderSetting, PlatformSetting, SubscriptionPayment, SubscriptionPlan, SubscriptionStatus,
                         VigieRuntimeConfig, VigieUsageEvent,
-                        Workspace, WorkspaceInvitation, WorkspaceMember)
+                        ProspectingActivity, Workspace, WorkspaceInvitation, WorkspaceMember,
+                        WorkspaceSettings, WorkspaceType)
 from app.plans import (DEFAULT_PLANS, FEATURE_REGISTRY, effective_plan,
                        effective_price, feature_catalog, plan_catalog,
                        plan_is_purchasable,
@@ -37,6 +38,9 @@ from app.schemas import (AdminAccessUpdate, AdminActionJustification, AdminActiv
                          SubscriptionPaymentRequest)
 from app.workspace_routes import (ActiveWorkspace, ensure_personal_workspace,
                                   require_workspace_permission)
+from app.workspace_routes import _seed_workspace_catalog
+from app.prospecting_routes import (ACTIVITY_PERMISSIONS, ROLE_LABELS_DEFAULT,
+                                    ROLE_PERMISSIONS_DEFAULT)
 from app.twilio_whatsapp import configured as twilio_whatsapp_configured
 from app.vigie_models import DEFAULT_VIGIE_MODEL, effective_vigie_model
 from sqlalchemy.exc import IntegrityError
@@ -1049,11 +1053,141 @@ def list_users(admin: AdminUsersRead, db: Session = Depends(get_db), limit: int 
              "created_at": row.created_at} for row in rows]
 
 
+class ProspectingActivityCreate(BaseModel):
+    key: str = Field(min_length=2, max_length=48, pattern=r"^[a-z0-9][a-z0-9_-]*$")
+    name: str = Field(min_length=2, max_length=120)
+    language: str = Field(default="fr", max_length=24)
+    target_profile: dict = Field(default_factory=dict)
+    offers: list[dict] = Field(default_factory=list)
+    source_urls: list[str] = Field(default_factory=list)
+    knowledge_text: str = Field(default="", max_length=12000)
+    daily_new_limit: int = Field(default=10, ge=0, le=1000)
+    channel_label: str = Field(default="Non configuré", max_length=80)
+    role_labels: dict[str, str] | None = None
+    role_permissions: dict[str, list[str]] | None = None
+
+
+class ProspectingActivityUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=120)
+    status: str | None = None
+    language: str | None = Field(default=None, max_length=24)
+    target_profile: dict | None = None
+    offers: list[dict] | None = None
+    source_urls: list[str] | None = None
+    knowledge_text: str | None = Field(default=None, max_length=12000)
+    daily_new_limit: int | None = Field(default=None, ge=0, le=1000)
+    channel_label: str | None = Field(default=None, max_length=80)
+    role_labels: dict[str, str] | None = None
+    role_permissions: dict[str, list[str]] | None = None
+
+
+def _prospecting_activity_data(activity: ProspectingActivity) -> dict:
+    return {"id": str(activity.id), "workspace_id": str(activity.workspace_id),
+        "key": activity.key, "name": activity.name, "status": activity.status,
+        "language": activity.language, "target_profile": activity.target_profile,
+        "offers": activity.offers, "source_urls": activity.source_urls,
+        "knowledge_text": activity.knowledge_text, "daily_new_limit": activity.daily_new_limit,
+        "channel_label": activity.channel_label, "mode": activity.mode,
+        "role_labels": activity.role_labels, "role_permissions": activity.role_permissions,
+        "created_at": activity.created_at, "updated_at": activity.updated_at}
+
+
+def _validate_prospecting_roles(role_labels: dict | None, role_permissions: dict | None) -> None:
+    role_keys = set(ROLE_LABELS_DEFAULT)
+    if role_labels is not None:
+        if set(role_labels) - role_keys or any(not isinstance(value, str) or not value.strip() or len(value) > 80
+                for value in role_labels.values()):
+            raise HTTPException(422, "Les libellés doivent correspondre aux quatre rôles de prospection.")
+    if role_permissions is not None:
+        if set(role_permissions) - role_keys:
+            raise HTTPException(422, "Un rôle de prospection est inconnu.")
+        for permissions in role_permissions.values():
+            if len(permissions) != len(set(permissions)) or set(permissions) - ACTIVITY_PERMISSIONS:
+                raise HTTPException(422, "Une permission de prospection est inconnue ou répétée.")
+
+
+@router.get("/admin/prospecting/activities")
+def list_prospecting_activities(admin: SuperAdminProfile, db: Session = Depends(get_db)):
+    return [_prospecting_activity_data(row) for row in db.scalars(
+        select(ProspectingActivity).order_by(ProspectingActivity.created_at, ProspectingActivity.id)).all()]
+
+
+@router.post("/admin/prospecting/activities", status_code=201)
+def create_prospecting_activity(payload: ProspectingActivityCreate,
+        admin: SuperAdminProfile, db: Session = Depends(get_db)):
+    if db.scalar(select(ProspectingActivity.id).where(ProspectingActivity.key == payload.key)):
+        raise HTTPException(409, "Cette clé d’activité existe déjà.")
+    _validate_prospecting_roles(payload.role_labels, payload.role_permissions)
+    _seed_workspace_catalog(db)
+    if db.get(WorkspaceType, "prospecting") is None:
+        db.add(WorkspaceType(code="prospecting", label="Prospection CIME", enabled=True))
+        db.flush()
+    workspace = Workspace(workspace_type="prospecting", name=payload.name.strip(),
+                          owner_user_id=admin.id, created_by=admin.id)
+    db.add(workspace)
+    db.flush()
+    db.add(WorkspaceMember(workspace_id=workspace.id, user_id=admin.id,
+        role="admin", status="active", invited_by=admin.id, joined_at=datetime.now(timezone.utc)))
+    db.add(WorkspaceSettings(workspace_id=workspace.id))
+    activity = ProspectingActivity(workspace_id=workspace.id, key=payload.key,
+        name=payload.name.strip(), language=payload.language,
+        target_profile=payload.target_profile, offers=payload.offers,
+        source_urls=payload.source_urls, knowledge_text=payload.knowledge_text,
+        daily_new_limit=payload.daily_new_limit, channel_label=payload.channel_label,
+        mode="draft", role_labels={**ROLE_LABELS_DEFAULT, **(payload.role_labels or {})},
+        role_permissions={**ROLE_PERMISSIONS_DEFAULT, **(payload.role_permissions or {})})
+    db.add(activity)
+    db.flush()
+    db.add(AdminAuditLog(workspace_id=workspace.id, actor_id=admin.id,
+        action="prospecting.activity.created", target_id=str(activity.id),
+        justification="Création d’un espace de prospection isolé.",
+        new_value={"key": activity.key, "name": activity.name, "mode": activity.mode}))
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, "La clé ou l’espace de prospection existe déjà.") from exc
+    db.refresh(activity)
+    return _prospecting_activity_data(activity)
+
+
+@router.patch("/admin/prospecting/activities/{activity_id}")
+def update_prospecting_activity(activity_id: uuid.UUID, payload: ProspectingActivityUpdate,
+        admin: SuperAdminProfile, db: Session = Depends(get_db)):
+    activity = db.get(ProspectingActivity, activity_id)
+    if activity is None:
+        raise HTTPException(404, "Activité de prospection introuvable.")
+    db.scalar(select(Workspace).where(Workspace.id == activity.workspace_id).with_for_update())
+    activity = db.scalar(select(ProspectingActivity).where(
+        ProspectingActivity.id == activity_id).with_for_update())
+    if activity is None:
+        raise HTTPException(404, "Activité de prospection introuvable.")
+    values = payload.model_dump(exclude_unset=True)
+    if values.get("status", activity.status) not in {"draft", "active", "paused"}:
+        raise HTTPException(422, "Statut d’activité invalide.")
+    if "role_labels" in values or "role_permissions" in values:
+        _validate_prospecting_roles(values.get("role_labels"), values.get("role_permissions"))
+        values["role_labels"] = {**(activity.role_labels or {}), **values.get("role_labels", {})}
+        values["role_permissions"] = {**(activity.role_permissions or {}), **values.get("role_permissions", {})}
+    previous = {key: getattr(activity, key) for key in values}
+    for key, value in values.items():
+        setattr(activity, key, value)
+    activity.updated_at = datetime.now(timezone.utc)
+    db.add(AdminAuditLog(workspace_id=activity.workspace_id, actor_id=admin.id,
+        action="prospecting.activity.updated", target_id=str(activity.id),
+        justification="Mise à jour de la configuration de prospection.",
+        old_value=previous, new_value=values))
+    db.commit()
+    db.refresh(activity)
+    return _prospecting_activity_data(activity)
+
+
 @router.get("/admin/workspaces")
 def list_workspaces_admin(admin: AdminWorkspacesRead, db: Session = Depends(get_db), limit: int = 200):
     limit = max(1, min(limit, 500))
     rows = db.execute(select(Workspace, Profile)
         .join(Profile, Profile.id == Workspace.owner_user_id)
+        .where(Workspace.workspace_type != "prospecting")
         .order_by(Workspace.created_at.desc(), Workspace.id.desc())
         .limit(limit)).all()
     result = []

@@ -15,7 +15,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.auth import CurrentProfile
 from app.db import get_db
-from app.models import (AdminAuditLog, Profile, Workspace, WorkspaceInvitation,
+from app.models import (AdminAuditLog, Profile, ProspectingActivity, Workspace, WorkspaceInvitation,
                         WorkspaceMember, WorkspaceRolePermission, WorkspaceSettings,
                         WorkspaceType)
 from app.plans import (BASIC_OR_HIGHER_PLAN_CODES, MINIMUM_PLAN_FEATURES,
@@ -108,7 +108,7 @@ def _seed_workspace_catalog(db: Session) -> None:
              ("agriculture", "Agriculture"),
              ("livestock", "Élevage"), ("restaurant", "Restauration"),
              ("hospitality", "Hôtellerie"), ("import_export", "Import-export"),
-             ("delivery", "Livraison"))
+             ("delivery", "Livraison"), ("prospecting", "Prospection CIME"))
     for code, label in types:
         if db.get(WorkspaceType, code) is None:
             db.add(WorkspaceType(code=code, label=label, enabled=True))
@@ -176,18 +176,33 @@ def resolve_workspace(profile: CurrentProfile, db: Session = Depends(get_db),
         WorkspaceMember.status == "active"))
     if membership is None:
         raise HTTPException(404, "Espace introuvable.")
-    permissions = frozenset(db.scalars(select(WorkspaceRolePermission.permission_key).where(
-        WorkspaceRolePermission.role == membership.role,
-        WorkspaceRolePermission.allowed.is_(True))).all())
-    if membership.role == "admin":
-        permissions |= frozenset({"expenses.update"})
-    elif membership.role == "stock_manager":
-        permissions |= frozenset({"expenses.read", "expenses.update"})
+    permissions = _member_permissions(workspace, membership.role, db)
     return WorkspaceContext(workspace.id, workspace.owner_user_id, membership.role,
                             False, permissions)
 
 
 ActiveWorkspace = Annotated[WorkspaceContext, Depends(resolve_workspace)]
+
+
+def _member_permissions(workspace: Workspace, role: str, db: Session) -> frozenset[str]:
+    if workspace.workspace_type == "prospecting":
+        activity = db.scalar(select(ProspectingActivity).where(
+            ProspectingActivity.workspace_id == workspace.id))
+        configured = activity.role_permissions if activity else {}
+        role_permissions = set(configured.get(role, [])) if isinstance(configured, dict) else set()
+        mapping = {"activity.read": "workspace.read",
+                   "team.read": "workspace.members.read",
+                   "team.manage": "workspace.members.manage",
+                   "settings.manage": "workspace.settings.manage"}
+        return frozenset(mapping[key] for key in role_permissions if key in mapping)
+    permissions = frozenset(db.scalars(select(WorkspaceRolePermission.permission_key).where(
+        WorkspaceRolePermission.role == role,
+        WorkspaceRolePermission.allowed.is_(True))).all())
+    if role == "admin":
+        permissions |= frozenset({"expenses.update"})
+    elif role == "stock_manager":
+        permissions |= frozenset({"expenses.read", "expenses.update"})
+    return permissions
 
 
 def require_workspace_permission(context: WorkspaceContext, permission: str) -> None:
@@ -212,9 +227,7 @@ def _fresh_write_context(workspace_id: uuid.UUID, profile: Profile, db: Session,
             WorkspaceMember.status == "active").with_for_update())
         if member is None:
             raise HTTPException(404, "Espace introuvable.")
-        permissions = frozenset(db.scalars(select(WorkspaceRolePermission.permission_key).where(
-            WorkspaceRolePermission.role == member.role,
-            WorkspaceRolePermission.allowed.is_(True))).all())
+        permissions = _member_permissions(workspace, member.role, db)
         context = WorkspaceContext(workspace.id, workspace.owner_user_id, member.role,
                                    False, permissions)
     require_workspace_permission(context, permission)
@@ -243,11 +256,17 @@ def _expire_pending_invitations(workspace_id: uuid.UUID, db: Session,
 def _seat_usage(workspace_id: uuid.UUID, db: Session, now: datetime) -> tuple[int | None, int]:
     """Return configured seats and active/reserved member count."""
     _expire_pending_invitations(workspace_id, db, now)
-    state = state_for_workspace(workspace_id, db)
-    limit = state.plan.max_members
-    owner_counts = state.plan.owner_counts_toward_member_limit
-    if limit is None or owner_counts is None:
-        limit = None
+    workspace = db.get(Workspace, workspace_id)
+    if workspace is None:
+        raise HTTPException(404, "Espace introuvable.")
+    if workspace.workspace_type == "prospecting":
+        limit, owner_counts = None, False
+    else:
+        state = state_for_workspace(workspace_id, db)
+        limit = state.plan.max_members
+        owner_counts = state.plan.owner_counts_toward_member_limit
+        if limit is None or owner_counts is None:
+            limit = None
     members_query = select(func.count()).select_from(WorkspaceMember).where(
         WorkspaceMember.workspace_id == workspace_id,
         WorkspaceMember.status == "active")
@@ -263,9 +282,12 @@ def _seat_usage(workspace_id: uuid.UUID, db: Session, now: datetime) -> tuple[in
 
 
 def _require_invitation_capacity(workspace_id: uuid.UUID, db: Session,
-                                 now: datetime, *, already_reserved: bool = False) -> tuple[int, int]:
+                                 now: datetime, *, already_reserved: bool = False) -> tuple[int | None, int]:
     limit, used = _seat_usage(workspace_id, db, now)
     if limit is None:
+        workspace = db.get(Workspace, workspace_id)
+        if workspace and workspace.workspace_type == "prospecting":
+            return None, used
         raise HTTPException(409, {"code": "member_limit_unconfigured",
             "message": "Le quota de membres de cette formule n’est pas défini. Aucune nouvelle invitation ne peut être activée."})
     effective_used = max(0, used - (1 if already_reserved else 0))
@@ -285,10 +307,23 @@ def _write_audit(db: Session, context: WorkspaceContext, actor_id: uuid.UUID,
         old_value=old_value, new_value=new_value))
 
 
-def _check_assignable_role(context: WorkspaceContext, role: str) -> None:
+def _check_assignable_role(context: WorkspaceContext, role: str, *,
+                           prospecting_activity: bool = False) -> None:
+    if prospecting_activity and role not in {"admin", "manager", "seller", "member"}:
+        raise HTTPException(422, "Choisissez l’un des quatre rôles de l’activité de prospection.")
     if role not in ROLE_PERMISSIONS or role == "owner":
         raise HTTPException(422, "Rôle d’espace inconnu.")
     if context.is_owner:
+        return
+    if prospecting_activity:
+        # Activity administrators can assign any of the four prospecting roles.
+        # A delegated team manager can manage the team without promoting anyone
+        # to activity administrator.
+        if context.role == "admin":
+            return
+        if role == "admin":
+            raise HTTPException(403, {"code": "workspace_role_assignment_denied",
+                "message": "Seul le Super Administrateur ou l’Administrateur de l’activité peut attribuer ce rôle."})
         return
     if context.role == "admin" and role not in {"cashier", "seller", "stock_manager", "member", "viewer"}:
         raise HTTPException(403, {"code": "workspace_role_assignment_denied",
@@ -299,11 +334,19 @@ def _check_assignable_role(context: WorkspaceContext, role: str) -> None:
 
 
 def _verify_target_manager(context: WorkspaceContext, actor: Profile,
-                           target: WorkspaceMember) -> None:
+                           target: WorkspaceMember, *,
+                           prospecting_activity: bool = False) -> None:
     if target.user_id == context.owner_user_id:
         raise HTTPException(409, {"code": "workspace_owner_protected",
                                   "message": "Le propriétaire ne peut pas être retiré par cette opération."})
     if context.is_owner:
+        return
+    if prospecting_activity:
+        if context.role == "admin":
+            return
+        if target.role == "admin":
+            raise HTTPException(403, {"code": "workspace_member_management_denied",
+                "message": "Seul le Super Administrateur ou l’Administrateur de l’activité peut modifier ce membre."})
         return
     if context.role == "manager" and target.role in {"admin", "manager"}:
         raise HTTPException(403, {"code": "workspace_member_management_denied",
@@ -318,8 +361,10 @@ def list_workspaces(profile: CurrentProfile, db: Session = Depends(get_db)):
     ensure_personal_workspace(profile.id, profile.full_name or "", db)
     member_ids = select(WorkspaceMember.workspace_id).where(
         WorkspaceMember.user_id == profile.id, WorkspaceMember.status == "active")
-    rows = db.scalars(select(Workspace).where(or_(Workspace.owner_user_id == profile.id,
-        Workspace.id.in_(member_ids))).order_by(Workspace.created_at)).all()
+    rows = db.scalars(select(Workspace).where(
+        Workspace.workspace_type != "prospecting",
+        or_(Workspace.owner_user_id == profile.id, Workspace.id.in_(member_ids))
+    ).order_by(Workspace.created_at)).all()
     result = []
     for row in rows:
         owner = row.owner_user_id == profile.id
@@ -448,7 +493,9 @@ def list_workspace_invitations(workspace_id: uuid.UUID, profile: CurrentProfile,
 def create_workspace_invitation(workspace_id: uuid.UUID, payload: InvitationCreate,
                                 profile: CurrentProfile, db: Session = Depends(get_db)):
     context = _fresh_write_context(workspace_id, profile, db, "workspace.members.manage")
-    _check_assignable_role(context, payload.role)
+    workspace = db.get(Workspace, context.id)
+    _check_assignable_role(context, payload.role,
+        prospecting_activity=bool(workspace and workspace.workspace_type == "prospecting"))
     now = datetime.now(timezone.utc)
     email = payload.email
     phone = _normalize_phone(payload.phone_number)
@@ -670,13 +717,15 @@ def update_workspace_member_role(workspace_id: uuid.UUID, member_id: uuid.UUID,
                                  payload: MemberRoleUpdate, profile: CurrentProfile,
                                  db: Session = Depends(get_db)):
     context = _fresh_write_context(workspace_id, profile, db, "workspace.members.manage")
-    _check_assignable_role(context, payload.role)
+    workspace = db.get(Workspace, context.id)
+    prospecting_activity = bool(workspace and workspace.workspace_type == "prospecting")
+    _check_assignable_role(context, payload.role, prospecting_activity=prospecting_activity)
     member = db.scalar(select(WorkspaceMember).where(
         WorkspaceMember.id == member_id,
         WorkspaceMember.workspace_id == context.id).with_for_update())
     if member is None or member.status != "active":
         raise HTTPException(404, "Membre actif introuvable.")
-    _verify_target_manager(context, profile, member)
+    _verify_target_manager(context, profile, member, prospecting_activity=prospecting_activity)
     old_role = member.role
     member.role = payload.role
     _write_audit(db, context, profile.id, "workspace.member.role_changed",
@@ -691,12 +740,14 @@ def update_workspace_member_role(workspace_id: uuid.UUID, member_id: uuid.UUID,
 def revoke_workspace_member(workspace_id: uuid.UUID, member_id: uuid.UUID,
                             profile: CurrentProfile, db: Session = Depends(get_db)):
     context = _fresh_write_context(workspace_id, profile, db, "workspace.members.manage")
+    workspace = db.get(Workspace, context.id)
+    prospecting_activity = bool(workspace and workspace.workspace_type == "prospecting")
     member = db.scalar(select(WorkspaceMember).where(
         WorkspaceMember.id == member_id,
         WorkspaceMember.workspace_id == context.id).with_for_update())
     if member is None or member.status not in {"active", "suspended"}:
         raise HTTPException(404, "Membre actif introuvable.")
-    _verify_target_manager(context, profile, member)
+    _verify_target_manager(context, profile, member, prospecting_activity=prospecting_activity)
     old_status = member.status
     member.status = "removed"
     _write_audit(db, context, profile.id, "workspace.member.revoked",

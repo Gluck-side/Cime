@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createClient, type Session } from '@supabase/supabase-js';
 import './style.css';
+import { ProspectingManager } from './ProspectingManager';
+import { ProspectingWorkspace } from './ProspectingWorkspace';
 
 const env = import.meta.env;
 const apiBase = (env.VITE_API_BASE_URL || '').replace(/\/$/, '');
@@ -32,12 +34,12 @@ type PaymentProvider = {provider:string;active_provider:string|null;enabled_for_
 type LegalDocument = {kind:'terms'|'privacy';title:string;content:string|null;updated_at:string|null};
 type ActivitySettings = {cancellation_window_hours:number;default_cancellation_window_hours:number;maximum_hours:number};
 type ReadinessStatus = 'VALIDÉ'|'AVERTISSEMENT'|'BLOQUÉ'|'NON VÉRIFIÉ';
-type Tab = 'overview'|'launch'|'integrations'|'payment_configuration'|'subscriptions'|'plans'|'users'|'workspaces'|'payments'|'audit'|'platform'|'admin_access';
+type Tab = 'overview'|'launch'|'integrations'|'payment_configuration'|'subscriptions'|'plans'|'users'|'workspaces'|'prospecting'|'payments'|'audit'|'platform'|'admin_access';
 const PAYMENT_PAGE_SIZE = 50;
 const TAB_PERMISSION:Record<Tab,string|null> = {
   overview:'dashboard.read',launch:null,integrations:'integrations.read',
   payment_configuration:'payment_provider.read',subscriptions:'subscriptions.read',
-  plans:'plans.read',users:'users.read',workspaces:'workspaces.read',
+  plans:'plans.read',users:'users.read',workspaces:'workspaces.read',prospecting:null,
   payments:'payments.read',audit:'audit.read',platform:'platform.read',admin_access:null,
 };
 function profileHasPermission(profile:AdminProfile|null,permission:string|null) {
@@ -89,6 +91,7 @@ function App() {
   const [twilioRecipient, setTwilioRecipient] = useState('');
   const [twilioSending, setTwilioSending] = useState(false);
   const [accessDenied, setAccessDenied] = useState(false);
+  const [prospectingUser, setProspectingUser] = useState(false);
   const [activationUser, setActivationUser] = useState<User|null>(null);
   const [activationWorkspaceId, setActivationWorkspaceId] = useState('');
   const [planCode, setPlanCode] = useState('basic');
@@ -134,6 +137,7 @@ function App() {
       access=await request<AdminProfile>('/admin/access/me');
       setAdminProfile(access);
       setAccessDenied(false);
+      setProspectingUser(false);
     } catch(error) {
       if(error instanceof ApiError&&error.status===401) {
         setNotice('La session a expiré ou a été révoquée. Reconnectez-vous.');
@@ -142,6 +146,16 @@ function App() {
         return;
       }
       if(error instanceof ApiError&&error.status===403) {
+        try {
+          const activities=await request<unknown[]>('/prospecting/activities');
+          if(activities.length) {
+            setAdminProfile(null);
+            setProspectingUser(true);
+            setAccessDenied(false);
+            setBusy(false);
+            return;
+          }
+        } catch { /* Keep the normal access-denied response when no activity is available. */ }
         setAccessDenied(true);
         setNotice('Ce compte authentifié ne possède pas un rôle administrateur.');
         setBusy(false);
@@ -195,6 +209,8 @@ function App() {
       case 'workspaces':
         add('Espaces de travail','/admin/workspaces',setWorkspaces);
         break;
+      case 'prospecting':
+        break;
       case 'payments':
         jobs.push({label:'Paiements',promise:request<Payment[]>(paymentQuery(paymentFilters,0)),apply:value=>{
           const page=value as Payment[];
@@ -247,13 +263,14 @@ function App() {
     if(!adminProfile) return;
     const allowed = (Object.keys(TAB_PERMISSION) as Tab[]).filter(id =>
       id==='admin_access' ? adminProfile.role==='super_admin' :
-      id==='launch' ? adminProfile.role==='super_admin' : profileHasPermission(adminProfile,TAB_PERMISSION[id]));
+      id==='launch'||id==='prospecting' ? adminProfile.role==='super_admin' : profileHasPermission(adminProfile,TAB_PERMISSION[id]));
     if(!allowed.includes(tab)&&allowed.length) setTab(allowed[0]);
   },[adminProfile,tab]);
 
   async function login(event:React.FormEvent) {
     event.preventDefault();
     if (!supabase) return;
+    setAccessDenied(false);setProspectingUser(false);
     setBusy(true); setNotice('');
     const {error} = await supabase.auth.signInWithPassword({email,password});
     if (error) setNotice(error.message);
@@ -467,7 +484,7 @@ function App() {
   }
 
   if (!configured) return <main className="setup"><img className="brand-mark" src="/brand_symbol.png" alt="Logo CIME"/><h1>CIME <b>ADMIN</b></h1><p>Configurez les accès de l’environnement autorisé pour ouvrir la vraie console.</p><p>Aucune clé secrète ne doit être placée dans le frontend.</p></main>;
-  if (!session || accessDenied) return <main className="login"><section className="login-card">
+  if (!session || (accessDenied&&!prospectingUser)) return <main className="login"><section className="login-card">
     <img className="brand-mark" src="/brand_symbol.png" alt="Logo CIME"/><h1>CIME <b>ADMIN</b></h1>
     <p>{accessDenied?'Accès refusé : rôle administrateur requis.':'Console d’administration sécurisée'}</p>
     {accessDenied ? <button onClick={()=>{void supabase!.auth.signOut();setAccessDenied(false);}}>Changer de compte</button> : <form onSubmit={login}>
@@ -477,17 +494,18 @@ function App() {
     </form>}
     {notice&&<p className="notice">{notice}</p>}
   </section></main>;
+  if(prospectingUser)return <ProspectingWorkspace request={request} signOut={()=>void supabase!.auth.signOut()}/>;
 
   const tabs:{id:Tab;label:string;icon:string}[] = [
     {id:'overview',label:'Vue générale',icon:'⌂'}, {id:'launch',label:'Préparation lancement',icon:'✓'}, {id:'integrations',label:'Intégrations',icon:'◎'},
     {id:'payment_configuration',label:'Prestataire de paiement',icon:'¤'},
     {id:'subscriptions',label:'Abonnements',icon:'◷'}, {id:'plans',label:'Formules',icon:'◇'},
-    {id:'users',label:'Utilisateurs',icon:'♙'}, {id:'workspaces',label:'Entreprises',icon:'▦'}, {id:'payments',label:'Paiements',icon:'↔'},
+    {id:'users',label:'Utilisateurs',icon:'♙'}, {id:'workspaces',label:'Entreprises',icon:'▦'}, {id:'prospecting',label:'Prospection',icon:'⌕'}, {id:'payments',label:'Paiements',icon:'↔'},
     {id:'audit',label:'Journal admin',icon:'≡'}, {id:'platform',label:'Paramètres plateforme',icon:'⚙'},
     {id:'admin_access',label:'Accès administrateurs',icon:'♧'},
   ];
-  const visibleTabs=tabs.filter(item=>item.id==='admin_access'?adminProfile?.role==='super_admin':item.id==='launch'?adminProfile?.role==='super_admin':profileHasPermission(adminProfile,TAB_PERMISSION[item.id]));
-  const titles:Record<Tab,string> = {overview:'Vue générale',launch:'Préparation au lancement',integrations:'Intégrations et services',payment_configuration:'Configuration des paiements',subscriptions:'Abonnements',plans:'Formules et quotas',users:'Comptes utilisateurs',workspaces:'Entreprises et équipes',payments:'Historique des paiements',audit:'Journal des actions',platform:'Paramètres plateforme',admin_access:'Accès administrateurs'};
+  const visibleTabs=tabs.filter(item=>item.id==='admin_access'||item.id==='launch'||item.id==='prospecting'?adminProfile?.role==='super_admin':profileHasPermission(adminProfile,TAB_PERMISSION[item.id]));
+  const titles:Record<Tab,string> = {overview:'Vue générale',launch:'Préparation au lancement',integrations:'Intégrations et services',payment_configuration:'Configuration des paiements',subscriptions:'Abonnements',plans:'Formules et quotas',users:'Comptes utilisateurs',workspaces:'Entreprises et équipes',prospecting:'Activités de prospection',payments:'Historique des paiements',audit:'Journal des actions',platform:'Paramètres plateforme',admin_access:'Accès administrateurs'};
   return <div className="layout">
     <aside><div className="brand"><img className="brand-mark" src="/brand_symbol.png" alt=""/><strong>CIME<br/><small>CENTRE DE PILOTAGE</small></strong></div>
       <nav>{visibleTabs.map(item=><button className={tab===item.id?'selected':''} onClick={()=>setTab(item.id)} key={item.id}><span className="nav-icon">{item.icon}</span>{item.label}</button>)}</nav>
@@ -564,6 +582,7 @@ function App() {
       {tab==='plans'&&<><div className="info-banner">Prix, promotions, plafonds et droits sont modifiables par le Super Administrateur ou par les administrateurs auxquels le droit « Gestion des formules » a été accordé. Une nouvelle souscription reçoit la nouvelle configuration; les abonnements déjà vendus conservent leurs conditions enregistrées. Délai de grâce : <strong>{graceDays??'—'} jours</strong>.</div><section className="plan-grid">{can('plans.manage')?<><PlanEditor key="new-plan" plan={draftPlan} features={features} onSave={createPlan} canManageSeats create/>{plans.map(plan=><PlanEditor key={plan.code} plan={plan} features={features} onSave={savePlan} canManageSeats/>)}</>:plans.map(plan=><PlanSummary key={plan.code} plan={plan} features={features}/>)}</section>{!can('plans.manage')&&<p className="muted">Consultation seule : le droit de modification n’est pas accordé à ce compte.</p>}</>}
       {tab==='users'&&<section className="panel table-wrap"><table><thead><tr><th>Nom</th><th>Téléphone</th><th>Rôle backend</th><th>Inscription</th><th>Action</th></tr></thead><tbody>{users.map(user=><tr key={user.id}><td>{user.full_name||'—'}</td><td>{user.phone_number||'—'}</td><td><StatusBadge value={user.role}/></td><td>{formatDate(user.created_at)}</td><td className="actions">{can('subscriptions.manage')&&can('plans.read')&&can('workspaces.read')&&user.role==='merchant'&&<button className="small" onClick={()=>{setActivationUser(user);setActivationWorkspaceId(workspaces.find(space=>space.owner_user_id===user.id&&space.type==='personal')?.id||'');setPlanCode('basic');setMonths(1);setAmount(plans.find(plan=>plan.code==='basic')?.monthly_price||3000);}}>Abonner</button>}{can('users.auth_support')&&user.id!==adminProfile?.id&&(user.role!=='super_admin'&&(adminProfile?.role==='super_admin'||user.role!=='admin'))&&<button className="small secondary" onClick={()=>void resetPin(user)}>Réinitialiser accès</button>}</td></tr>)}</tbody></table>{users.length===0&&<Empty>Aucun compte disponible.</Empty>}<p className="muted">Les actions sensibles exigent un droit dédié, une justification et un contrôle côté serveur. Les comptes propriétaire et administrateurs ne peuvent être réinitialisés que par le Super Administrateur.</p></section>}
       {tab==='workspaces'&&<section className="panel table-wrap"><p className="muted">Vue de supervision. Les changements de membres restent sous le contrôle du propriétaire de chaque espace; les quotas non définis restent bloqués.</p><table><thead><tr><th>Entreprise</th><th>Propriétaire</th><th>Abonnement</th><th>Membres actifs</th><th>Invitations en attente</th><th>Limite configurée</th></tr></thead><tbody>{workspaces.map(item=><tr key={item.id}><td><strong>{item.name}</strong><small>{item.type} · {item.id}</small></td><td>{item.owner_name||'—'}<small>{item.owner_phone||item.owner_user_id}</small></td><td>{item.plan_code} · {item.subscription_status}</td><td>{item.active_members}</td><td>{item.pending_invitations}</td><td>{item.max_members===null?'Non configurée':`${item.max_members} · propriétaire ${item.owner_counts_toward_member_limit===true?'inclus':item.owner_counts_toward_member_limit===false?'exclu':'à définir'}`}</td></tr>)}</tbody></table>{workspaces.length===0&&<Empty>Aucun espace enregistré.</Empty>}</section>}
+      {tab==='prospecting'&&adminProfile?.role==='super_admin'&&<ProspectingManager request={request}/>}
       {tab==='payments'&&<section className="panel table-wrap"><p className="muted">Les résultats proviennent de l’API admin. PayDunya confirme le statut côté backend avant activation. Le journal d’audit disponible n’est pas un flux exhaustif des notifications du fournisseur. Les demandes manuelles doivent être rapprochées extérieurement avant approbation.</p>
         <form className="payment-filters" onSubmit={event=>void searchPayments(event)}>
           <label>Référence<input value={paymentFilters.reference} maxLength={120} onChange={event=>setPaymentFilters({...paymentFilters,reference:event.target.value})} placeholder="Rechercher une référence"/></label>

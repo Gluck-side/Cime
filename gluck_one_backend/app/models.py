@@ -48,6 +48,62 @@ class WorkspaceType(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
+class ProspectingActivity(Base):
+    """One isolated prospecting program backed by a dedicated internal workspace."""
+    __tablename__ = "prospecting_activities"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", name="uq_prospecting_activity_workspace"),
+        UniqueConstraint("key", name="uq_prospecting_activity_key"),
+        CheckConstraint("status IN ('draft','active','paused')", name="prospecting_activity_status_check"),
+        CheckConstraint("mode IN ('draft','limited')", name="prospecting_activity_mode_check"),
+        CheckConstraint("daily_new_limit BETWEEN 0 AND 1000", name="prospecting_activity_daily_limit_check"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=new_id)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False, index=True)
+    key: Mapped[str] = mapped_column(String(48), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="draft", nullable=False)
+    language: Mapped[str] = mapped_column(String(24), default="fr", nullable=False)
+    target_profile: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    offers: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    source_urls: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    knowledge_text: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    daily_new_limit: Mapped[int] = mapped_column(Integer, default=10, nullable=False)
+    channel_label: Mapped[str] = mapped_column(String(80), default="Non configuré", nullable=False)
+    mode: Mapped[str] = mapped_column(String(16), default="draft", nullable=False)
+    role_labels: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    role_permissions: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class ProspectingLead(Base):
+    """A professional prospect whose data and permissions stay inside one activity."""
+    __tablename__ = "prospecting_leads"
+    __table_args__ = (
+        UniqueConstraint("activity_id", "phone", name="uq_prospecting_lead_activity_phone"),
+        CheckConstraint("contact_status IN ('unknown','granted','opted_out')", name="prospecting_lead_contact_status_check"),
+        CheckConstraint("pipeline_status IN ('new','to_qualify','qualified','appointment','installed','customer','not_interested')", name="prospecting_lead_pipeline_status_check"),
+        Index("ix_prospecting_leads_activity_assignment_updated", "activity_id", "assigned_to", "updated_at"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=new_id)
+    activity_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("prospecting_activities.id", ondelete="CASCADE"), nullable=False, index=True)
+    created_by: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("profiles.id"), nullable=False, index=True)
+    assigned_to: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("profiles.id"), index=True)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    phone: Mapped[str] = mapped_column(String(24), nullable=False)
+    business_type: Mapped[str | None] = mapped_column(String(100))
+    city: Mapped[str | None] = mapped_column(String(100))
+    source: Mapped[str | None] = mapped_column(String(300))
+    source_url: Mapped[str | None] = mapped_column(String(1000))
+    contact_status: Mapped[str] = mapped_column(String(20), default="unknown", nullable=False)
+    contact_evidence: Mapped[str | None] = mapped_column(Text)
+    pipeline_status: Mapped[str] = mapped_column(String(24), default="new", nullable=False)
+    notes: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
 class Workspace(Base):
     __tablename__ = "workspaces"
     __table_args__ = (Index("uq_workspaces_personal_owner", "owner_user_id", unique=True,

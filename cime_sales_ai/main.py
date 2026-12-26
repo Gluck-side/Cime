@@ -18,7 +18,7 @@ SessionLocal=sessionmaker(engine,expire_on_commit=False)
 auth=HTTPBasic()
 CONSENT={"unknown","granted","opted_out"}
 STAGES={"new","to_qualify","qualified","customer","not_interested"}
-KNOWLEDGE={"name":"CIME","tagline":"G�rer simplement. D�cider mieux.","features":["Produits et stocks","Ventes et achats","D�penses","Commandes et livraisons","Notifications","�quipe","Rapports","Android et Windows"],"plans":[{"name":"D�couverte","price":0,"details":"Gratuit, jusqu'� 5 produits, fonctions de base"},{"name":"Basique","price":3000,"details":"2 membres, 300 produits, 1 500 op�rations/mois"},{"name":"Standard","price":7500,"details":"5 membres, 1 000 produits, 5 000 op�rations/mois"},{"name":"Complet","price":15000,"details":"10 membres, produits et op�rations illimit�s"}],"annual":"12 mois au prix de 10 mensualit�s","website":"https://cime-vitrine.onrender.com/index.html","offers":"https://cime-vitrine.onrender.com/index.html#offres","downloads":"https://cime-vitrine.onrender.com/telechargements.html","faq":"https://cime-vitrine.onrender.com/faq.html","support":"https://cime-vitrine.onrender.com/assistance.html"}
+KNOWLEDGE={"name":"CIME","tagline":"Gérer simplement. Décider mieux.","features":["Produits et stocks","Ventes et achats","Dépenses","Commandes et livraisons","Notifications","Équipe","Rapports","Android et Windows"],"plans":[{"name":"Découverte","price":0,"details":"Gratuit, jusqu'à 5 produits, fonctions de base"},{"name":"Basique","price":3000,"details":"2 membres, 300 produits, 1 500 opérations/mois"},{"name":"Standard","price":7500,"details":"5 membres, 1 000 produits, 5 000 opérations/mois"},{"name":"Complet","price":15000,"details":"10 membres, produits et opérations illimités"}],"annual":"12 mois au prix de 10 mensualités","website":"https://cime-vitrine.onrender.com/index.html","offers":"https://cime-vitrine.onrender.com/index.html#offres","downloads":"https://cime-vitrine.onrender.com/telechargements.html","faq":"https://cime-vitrine.onrender.com/faq.html","support":"https://cime-vitrine.onrender.com/assistance.html"}
 class Base(DeclarativeBase): pass
 class Activity(Base):
  __tablename__="activities"
@@ -32,7 +32,7 @@ class Activity(Base):
  source_urls:Mapped[str]=mapped_column(Text,default="[]",nullable=False)
  knowledge_text:Mapped[str]=mapped_column(Text,default="",nullable=False)
  daily_limit:Mapped[int]=mapped_column(Integer,default=10,nullable=False)
- channel_label:Mapped[str]=mapped_column(String(80),default="Non configur�",nullable=False)
+ channel_label:Mapped[str]=mapped_column(String(80),default="Non configuré",nullable=False)
  mode:Mapped[str]=mapped_column(String(20),default="draft",nullable=False)
  created_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
  updated_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc),onupdate=lambda:datetime.now(timezone.utc))
@@ -59,9 +59,9 @@ async def lifespan(app):
   cols={x["name"] for x in inspect(engine).get_columns("prospects")}
   if "activity_id" not in cols: conn.execute(text("ALTER TABLE prospects ADD COLUMN activity_id INTEGER NOT NULL DEFAULT 1"))
   seeds=[
-   ("cime","CIME","active","fr",{"industries":["chaussures","friperies","petits commerces"],"cities":["Ouagadougou","Bobo-Dioulasso"]},json.loads(json.dumps(KNOWLEDGE["plans"],ensure_ascii=False)),["https://cime-vitrine.onrender.com/index.html","https://cime-vitrine.onrender.com/faq.html"],"CIME r�unit produits et stocks, ventes, achats, d�penses, commandes et livraisons, notifications, �quipe et rapports. D�couverte gratuite. Basique 3 000 FCFA/mois (2 membres, 300 produits, 1 500 op�rations/mois); Standard 7 500 FCFA/mois (5 membres, 1 000 produits, 5 000 op�rations/mois); Complet 15 000 FCFA/mois (10 membres, produits et op�rations illimit�s). Annuel : 12 mois au prix de 10 mensualit�s. Disponible sur Android et Windows.",10,"WhatsApp Business CIME","draft"),
-   ("agriculture","Agriculture","draft","fr",{},[],[],"",10,"Non configur�","draft"),
-   ("livestock","�levage","draft","fr",{},[],[],"",10,"Non configur�","draft")]
+   ("cime","CIME","active","fr",{"industries":["chaussures","friperies","petits commerces"],"cities":["Ouagadougou","Bobo-Dioulasso"]},json.loads(json.dumps(KNOWLEDGE["plans"],ensure_ascii=False)),["https://cime-vitrine.onrender.com/index.html","https://cime-vitrine.onrender.com/faq.html"],"CIME réunit produits et stocks, ventes, achats, dépenses, commandes et livraisons, notifications, équipe et rapports. Découverte gratuite. Basique 3 000 FCFA/mois (2 membres, 300 produits, 1 500 opérations/mois); Standard 7 500 FCFA/mois (5 membres, 1 000 produits, 5 000 opérations/mois); Complet 15 000 FCFA/mois (10 membres, produits et opérations illimités). Annuel : 12 mois au prix de 10 mensualités. Disponible sur Android et Windows.",10,"WhatsApp Business CIME","draft"),
+   ("agriculture","Agriculture","draft","fr",{},[],[],"",10,"Non configuré","draft"),
+   ("livestock","Élevage","draft","fr",{},[],[],"",10,"Non configuré","draft")]
   for key,name,status,lang,target,offers,sources,knowledge,limit,channel,mode in seeds:
    if conn.execute(text("SELECT id FROM activities WHERE key=:k"),{"k":key}).first() is None:
     conn.execute(text("INSERT INTO activities (key,name,status,language,target_profile,offers,source_urls,knowledge_text,daily_limit,channel_label,mode) VALUES (:k,:n,:s,:l,:t,:o,:u,:b,:d,:c,:m)"),{"k":key,"n":name,"s":status,"l":lang,"t":json.dumps(target,ensure_ascii=False),"o":json.dumps(offers,ensure_ascii=False),"u":json.dumps(sources,ensure_ascii=False),"b":knowledge,"d":limit,"c":channel,"m":mode})
@@ -83,7 +83,7 @@ def phone(raw):
  n=s[1:] if s.startswith("+") else s
  if len(n)==8:return "+226"+n
  if len(n)==11 and n.startswith("226"):return "+"+n
- raise ValueError("Num�ro invalide : saisir 8 chiffres burkinab� ou un num�ro international.")
+ raise ValueError("Numéro invalide : saisir 8 chiffres burkinabè ou un numéro international.")
 class New(BaseModel):
  activity_id:int=1
  name:str=Field(min_length=1,max_length=160)
@@ -117,7 +117,7 @@ class ActivityIn(BaseModel):
  source_urls:list[str]=Field(default_factory=list)
  knowledge_text:str=Field(default="",max_length=12000)
  daily_limit:int=Field(default=10,ge=0,le=1000)
- channel_label:str=Field(default="Non configur�",max_length=80)
+ channel_label:str=Field(default="Non configuré",max_length=80)
  mode:str="draft"
 class ActivityPatch(BaseModel):
  name:Optional[str]=None
@@ -132,7 +132,7 @@ class ActivityPatch(BaseModel):
  mode:Optional[str]=None
 def get_activity(d:Session,activity_id:int):
  a=d.get(Activity,activity_id)
- if not a: raise HTTPException(404,"Activit� introuvable")
+ if not a: raise HTTPException(404,"Activité introuvable")
  return a
 def contacts_created_today(d:Session,activity_id:int):
  start=datetime.now(timezone.utc).replace(hour=0,minute=0,second=0,microsecond=0)
@@ -144,7 +144,7 @@ def activities(_=Depends(admin),d:Session=Depends(dbdep)):
 @app.post("/api/activities")
 def create_activity(x:ActivityIn,_=Depends(admin),d:Session=Depends(dbdep)):
  if x.status not in {"draft","active","paused"} or x.mode!="draft": raise HTTPException(422,"Le mode brouillon est le seul disponible au pilote.")
- if d.scalar(select(Activity).where(Activity.key==x.key)): raise HTTPException(409,"Cette cl� d�activit� existe d�j�.")
+ if d.scalar(select(Activity).where(Activity.key==x.key)): raise HTTPException(409,"Cette clé d’activité existe déjà.")
  a=Activity(key=x.key,name=x.name,status=x.status,language=x.language,target_profile=json.dumps(x.target_profile,ensure_ascii=False),offers=json.dumps(x.offers,ensure_ascii=False),source_urls=json.dumps(x.source_urls,ensure_ascii=False),knowledge_text=x.knowledge_text,daily_limit=x.daily_limit,channel_label=x.channel_label,mode=x.mode)
  d.add(a);d.commit();d.refresh(a);return activity_data(a)
 @app.patch("/api/activities/{activity_id}")
@@ -186,15 +186,15 @@ def add(x:New,_=Depends(admin),d:Session=Depends(dbdep)):
  if x.consent_status not in CONSENT or x.pipeline_status not in STAGES:raise HTTPException(422,"Statut invalide")
  try:n=phone(x.phone)
  except ValueError as e:raise HTTPException(422,str(e))
- if d.scalar(select(Prospect).where(Prospect.activity_id==x.activity_id,Prospect.phone==n)):raise HTTPException(409,"Num�ro d�j� enregistr� dans cette activit�.")
+ if d.scalar(select(Prospect).where(Prospect.activity_id==x.activity_id,Prospect.phone==n)):raise HTTPException(409,"Numéro déjà enregistré dans cette activité.")
  activity=get_activity(d,x.activity_id)
- if contacts_created_today(d,x.activity_id)>=activity.daily_limit:raise HTTPException(429,"Plafond quotidien atteint pour cette activit�.")
+ if contacts_created_today(d,x.activity_id)>=activity.daily_limit:raise HTTPException(429,"Plafond quotidien atteint pour cette activité.")
  if x.consent_status=="granted" and not x.consent_evidence:raise HTTPException(422,"Une preuve de consentement est obligatoire.")
  p=Prospect(**x.model_dump(exclude={"phone"}),phone=n);d.add(p);d.commit();d.refresh(p);return {**data(p),"activity_id":p.activity_id}
 @app.patch("/api/prospects/{pid}")
 def edit(pid:int,x:Edit,activity_id:int=Query(...,ge=1),_=Depends(admin),d:Session=Depends(dbdep)):
  p=d.get(Prospect,pid)
- if not p or p.activity_id!=activity_id:raise HTTPException(404,"Prospect introuvable dans cette activit�")
+ if not p or p.activity_id!=activity_id:raise HTTPException(404,"Prospect introuvable dans cette activité")
  v=x.model_dump(exclude_unset=True)
  if v.get("consent_status") not in (None,*CONSENT) or v.get("pipeline_status") not in (None,*STAGES):raise HTTPException(422,"Statut invalide")
  if v.get("consent_status",p.consent_status)=="granted" and not v.get("consent_evidence",p.consent_evidence):raise HTTPException(422,"Preuve de consentement obligatoire.")
@@ -226,20 +226,20 @@ async def imp(activity_id:int=Query(1,ge=1),file:UploadFile=File(...),_=Depends(
 @app.get("/api/prospects/{pid}/draft")
 def draft(pid:int,activity_id:int=Query(...,ge=1),_=Depends(admin),d:Session=Depends(dbdep)):
  p=d.get(Prospect,pid)
- if not p or p.activity_id!=activity_id:raise HTTPException(404,"Prospect introuvable dans cette activit�")
- if p.consent_status=="opted_out":raise HTTPException(409,"Ce prospect a demand� � ne plus �tre contact�.")
+ if not p or p.activity_id!=activity_id:raise HTTPException(404,"Prospect introuvable dans cette activité")
+ if p.consent_status=="opted_out":raise HTTPException(409,"Ce prospect a demandé à ne plus être contacté.")
  a=get_activity(d,p.activity_id)
  model=os.getenv("AGENT_AI_MODEL","llama3.2:3b");base=os.getenv("OLLAMA_BASE_URL","http://127.0.0.1:11434").rstrip("/")
- if not a.knowledge_text.strip():raise HTTPException(409,"Ajoutez les faits approuv�s de cette activit� avant de g�n�rer un brouillon.")
- prompt=("R�dige un brouillon WhatsApp commercial en fran�ais, bref, naturel et respectueux. "
-  "Utilise uniquement les faits ci-dessous. N�invente aucun prix, avantage, disponibilit�, promesse ou connaissance sur le destinataire. "
-  "Pr�sente l�exp�diteur comme l��quipe de l�activit� et termine par une question simple. Ne fournis pas de suivi.\\n"
-  f"ACTIVIT�: {a.name}\\nFAITS APPROUV�S: {a.knowledge_text}\\nPROSPECT: commerce={p.name}; secteur={p.business_type or 'inconnu'}; ville={p.city or 'inconnue'}")
+ if not a.knowledge_text.strip():raise HTTPException(409,"Ajoutez les faits approuvés de cette activité avant de générer un brouillon.")
+ prompt=("Rédige un brouillon WhatsApp commercial en français, bref, naturel et respectueux. "
+  "Utilise uniquement les faits ci-dessous. N’invente aucun prix, avantage, disponibilité, promesse ou connaissance sur le destinataire. "
+  "Présente l’expéditeur comme l’équipe de l’activité et termine par une question simple. Ne fournis pas de suivi.\\n"
+  f"ACTIVITÉ: {a.name}\\nFAITS APPROUVÉS: {a.knowledge_text}\\nPROSPECT: commerce={p.name}; secteur={p.business_type or 'inconnu'}; ville={p.city or 'inconnue'}")
  payload=json.dumps({"model":model,"prompt":prompt,"stream":False,"options":{"temperature":0.3}}).encode()
  req=urllib.request.Request(base+"/api/generate",data=payload,headers={"Content-Type":"application/json"},method="POST")
  try:
   with urllib.request.urlopen(req,timeout=45) as response: answer=json.loads(response.read().decode()).get("response","").strip()
- except (urllib.error.URLError,TimeoutError) as exc:raise HTTPException(503,"IA locale indisponible. D�marrez Ollama et v�rifiez le mod�le configur�.") from exc
- if not answer:raise HTTPException(502,"Le mod�le IA n�a pas produit de brouillon.")
- return {"activity_id":a.id,"activity_name":a.name,"phone":p.phone,"message":answer,"provider":"ollama-local","model":model,"send_enabled":False,"note":"Brouillon uniquement; l�envoi WhatsApp n�est pas connect�."}
+ except (urllib.error.URLError,TimeoutError) as exc:raise HTTPException(503,"IA locale indisponible. Démarrez Ollama et vérifiez le modèle configuré.") from exc
+ if not answer:raise HTTPException(502,"Le modèle IA n’a pas produit de brouillon.")
+ return {"activity_id":a.id,"activity_name":a.name,"phone":p.phone,"message":answer,"provider":"ollama-local","model":model,"send_enabled":False,"note":"Brouillon uniquement; l’envoi WhatsApp n’est pas connecté."}
 HTML=(ROOT/"dashboard.html").read_text(encoding="utf-8")

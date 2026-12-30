@@ -108,3 +108,7 @@ Avant modification, les fichiers concernés ont été copiés dans `backups/admi
 Le panneau ajoute une vue PayDunya Sandbox réelle (prestataire sélectionné, activation des nouvelles demandes, présence booléenne des credentials, état non vérifié, méthodes non confirmées) et une action activable uniquement par `super_admin`. Le changement est persisté côté backend, audité et bloque toute nouvelle facture PayDunya lorsqu’il est désactivé. Aucune clé n’est envoyée au frontend; aucun test réseau ou paiement Sandbox n’est simulé.
 
 Validations locales de ce lot : backend complet **147 passés**; Admin `pnpm run build` réussi. La migration est ajoutée localement à Alembic et Supabase, mais n’est pas appliquée au staging. L’application distante a été refusée par l’auto-review, qui demande une confirmation directe pour cette application DDL précise; aucune autre voie n’a été utilisée. Le compte rendu détaillé est dans `CENTRE_SUPER_ADMIN_PAIEMENTS_2026-11-03.md`.
+
+## Publication du thème sombre — 2026-12-30
+
+Le service Render `cime-admin-staging` (branche `codex/cime-commercial-reconcile-seq`) a déployé le commit `6bfedb99968c6cf83e6fa58166e3ba3ecf3d8b47`; le déploiement `dep-dcqhl5g8v5cc7399d2c0` est `live`. La vérification HTTP depuis le terminal n’a pas pu résoudre le domaine; l’état `live` est confirmé par Render, mais le rendu visuel n’a pas été contrôlé ici.

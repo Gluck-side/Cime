@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.auth import CurrentProfile
 from app.config import settings
 from app.db import get_db
+from app.admin_announcements import InAppAnnouncement, InAppAnnouncementRead
 from app.models import (AppNotification, CustomerOrder, Product, PushDevice,
                         StockLevelAlert, StockLevelAlertRead, SupplierOrder,
                         Workspace, WorkspaceMember)
@@ -258,39 +259,59 @@ def dispatch_notifications(authorization: str | None = Header(default=None),
 @router.get("/notifications")
 def list_notifications(profile: CurrentProfile, db: Session = Depends(get_db)):
     workspace_ids = _profile_workspace_ids(profile.id, db)
-    if not workspace_ids:
-        return {"items": []}
+    if workspace_ids:
+        existing_alert_products = select(StockLevelAlert.product_id).where(
+            StockLevelAlert.workspace_id.in_(workspace_ids),
+            StockLevelAlert.active.is_(True))
+        products = db.scalars(select(Product).where(
+            Product.workspace_id.in_(workspace_ids), Product.archived.is_(False),
+            or_(
+                and_(Product.alert_threshold > 0,
+                     Product.stock_quantity <= Product.alert_threshold),
+                Product.id.in_(existing_alert_products),
+            ),
+        ).with_for_update()).all()
+        for product in products:
+            reconcile_stock_alert(db, product)
+        db.commit()
 
-    existing_alert_products = select(StockLevelAlert.product_id).where(
-        StockLevelAlert.workspace_id.in_(workspace_ids),
-        StockLevelAlert.active.is_(True))
-    products = db.scalars(select(Product).where(
-        Product.workspace_id.in_(workspace_ids), Product.archived.is_(False),
-        or_(
-            and_(Product.alert_threshold > 0,
-                 Product.stock_quantity <= Product.alert_threshold),
-            Product.id.in_(existing_alert_products),
-        ),
-    ).with_for_update()).all()
-    for product in products:
-        reconcile_stock_alert(db, product)
-    db.commit()
+        rows = db.execute(
+            select(StockLevelAlert, StockLevelAlertRead.read_at)
+            .outerjoin(StockLevelAlertRead,
+                (StockLevelAlertRead.alert_id == StockLevelAlert.id)
+                & (StockLevelAlertRead.user_id == profile.id))
+            .where(StockLevelAlert.workspace_id.in_(workspace_ids),
+                   StockLevelAlert.active.is_(True))
+            .order_by(StockLevelAlert.created_at.desc()).limit(100)
+        ).all()
+        events = db.scalars(select(AppNotification).where(
+            AppNotification.user_id == profile.id,
+            AppNotification.workspace_id.in_(workspace_ids),
+        ).order_by(AppNotification.created_at.desc()).limit(100)).all()
+    else:
+        rows = []
+        events = []
 
-    rows = db.execute(
-        select(StockLevelAlert, StockLevelAlertRead.read_at)
-        .outerjoin(StockLevelAlertRead,
-            (StockLevelAlertRead.alert_id == StockLevelAlert.id)
-            & (StockLevelAlertRead.user_id == profile.id))
-        .where(StockLevelAlert.workspace_id.in_(workspace_ids),
-               StockLevelAlert.active.is_(True))
-        .order_by(StockLevelAlert.created_at.desc()).limit(100)
+    announcements = db.execute(
+        select(InAppAnnouncement, InAppAnnouncementRead.read_at)
+        .outerjoin(InAppAnnouncementRead,
+            (InAppAnnouncementRead.announcement_id == InAppAnnouncement.id)
+            & (InAppAnnouncementRead.user_id == profile.id))
+        .where(InAppAnnouncement.archived_at.is_(None))
+        .order_by(InAppAnnouncement.created_at.desc()).limit(100)
     ).all()
-    events = db.scalars(select(AppNotification).where(
-        AppNotification.user_id == profile.id,
-        AppNotification.workspace_id.in_(workspace_ids),
-    ).order_by(AppNotification.created_at.desc()).limit(100)).all()
     items = [_serialize_stock(alert, read_at) for alert, read_at in rows]
     items.extend(_serialize_event(event) for event in events)
+    items.extend({
+        "id": str(announcement.id),
+        "title": announcement.title,
+        "body": announcement.body,
+        "kind": announcement.kind,
+        "created_at": announcement.created_at.isoformat(),
+        "archived_at": None,
+        "is_read": read_at is not None,
+        "read_at": read_at.isoformat() if read_at else None,
+    } for announcement, read_at in announcements)
     items.sort(key=lambda row: row["created_at"], reverse=True)
     return {"items": items[:100]}
 
@@ -307,6 +328,21 @@ def mark_notification_read(notification_id: uuid.UUID, profile: CurrentProfile,
             db.commit()
         return {"id": str(notification_id), "is_read": True,
                 "read_at": event.read_at.isoformat()}
+
+    announcement = db.scalar(select(InAppAnnouncement).where(
+        InAppAnnouncement.id == notification_id,
+        InAppAnnouncement.archived_at.is_(None)))
+    if announcement is not None:
+        key = (profile.id, notification_id)
+        receipt = db.get(InAppAnnouncementRead, key)
+        if receipt is None:
+            receipt = InAppAnnouncementRead(user_id=profile.id,
+                                             announcement_id=notification_id)
+            db.add(receipt)
+            db.commit()
+            db.refresh(receipt)
+        return {"id": str(notification_id), "is_read": True,
+                "read_at": receipt.read_at.isoformat()}
 
     workspace_ids = _profile_workspace_ids(profile.id, db)
     alert = db.scalar(select(StockLevelAlert).where(

@@ -35,6 +35,10 @@ def upgrade():
         sa.ForeignKeyConstraint(["announcement_id"], ["in_app_announcements.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("user_id", "announcement_id"),
     )
+    # Mobile and Super Admin clients use the authenticated FastAPI layer only.
+    # Direct Supabase client access to these tables remains closed.
+    op.execute("ALTER TABLE in_app_announcements ENABLE ROW LEVEL SECURITY")
+    op.execute("ALTER TABLE in_app_announcement_reads ENABLE ROW LEVEL SECURITY")
 
 
 def downgrade():
